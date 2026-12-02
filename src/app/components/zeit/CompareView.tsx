@@ -6,6 +6,7 @@ import {
     DEFAULT_TRANSCRIPTION_MODEL,
     MAX_COMPARE_MODELS,
     PROVIDERS,
+    REALTIME_MODELS,
     REASONING_MODELS,
     TRANSCRIPTION_MODELS,
     getReasoningModel,
@@ -38,14 +39,19 @@ import {
     usePersistentState,
 } from "./ModelUi"
 import { EXAMPLE_QUESTIONS } from "./ChatView"
+import { buildVoicePrompt, initialVoiceState, runVoiceModel, toVoicePcm, type VoiceRunState } from "@/app/lib/client/voiceCompare"
+import { getVoiceRoute } from "@/app/lib/voice-routes"
 
 const DEFAULT_COMPARE = ["openai/gpt-4.1-mini", "openai/gpt-5-mini", "google/gemini-2.5-flash"]
+// Speech-to-speech models reached through AI Gateway. The direct OpenAI
+// WebRTC route stays in the Realtime voice tab.
+const VOICE_MODELS = REALTIME_MODELS.filter((model) => model.transport === "gateway")
+const DEFAULT_VOICE = ["openai", "gemini"]
 
 const isCompareSelection = (value: unknown): value is string[] =>
-    Array.isArray(value) &&
-    value.length >= 1 &&
-    value.length <= MAX_COMPARE_MODELS &&
-    value.every((id) => REASONING_MODELS.some((model) => model.id === id))
+    Array.isArray(value) && value.length <= MAX_COMPARE_MODELS && value.every((id) => REASONING_MODELS.some((model) => model.id === id))
+const isVoiceSelection = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.length <= MAX_COMPARE_MODELS && value.every((id) => VOICE_MODELS.some((model) => model.id === id))
 
 interface ModelResult {
     model: string
@@ -57,16 +63,21 @@ interface ModelResult {
 
 interface Run {
     question: string
+    /** True when voice models received the recorded audio rather than text. */
+    spoken: boolean
     models: string[]
+    voiceModels: string[]
     retrieval: RetrievalPayload | null
     retrievalError: string | null
     results: Record<string, ModelResult>
+    voice: Record<string, VoiceRunState>
 }
 
 type TranscriptionRow = { model: string; status: "pending" | "done" | "error"; result?: TranscriptionResult; error?: string }
 
 export function CompareView() {
     const [selected, setSelected] = usePersistentState<string[]>("zeit.compare.models", DEFAULT_COMPARE, isCompareSelection)
+    const [selectedVoice, setSelectedVoice] = usePersistentState<string[]>("zeit.compare.voice", DEFAULT_VOICE, isVoiceSelection)
     const [sttModel, setSttModel] = usePersistentState("zeit.stt.model", DEFAULT_TRANSCRIPTION_MODEL, isTranscriptionId)
     const [ttsModel, setTtsModel] = usePersistentState("zeit.tts.model", DEFAULT_SPEECH_MODEL, isSpeechId)
     const [ttsVoice, setTtsVoice] = usePersistentState("zeit.tts.voice", getSpeechModel(DEFAULT_SPEECH_MODEL)?.voices[0]?.id ?? "", isString)
@@ -81,9 +92,41 @@ export function CompareView() {
 
     useEffect(() => () => abortRef.current?.abort(), [])
 
+    const totalSelected = selected.length + selectedVoice.length
+
     function toggleModel(id: string, checked: boolean) {
         if (checked && selected.length < MAX_COMPARE_MODELS) setSelected([...selected, id])
-        if (!checked && selected.length > 1) setSelected(selected.filter((candidate) => candidate !== id))
+        if (!checked && totalSelected > 1) setSelected(selected.filter((candidate) => candidate !== id))
+    }
+
+    function toggleVoice(id: string, checked: boolean) {
+        if (checked && selectedVoice.length < MAX_COMPARE_MODELS) setSelectedVoice([...selectedVoice, id])
+        if (!checked && totalSelected > 1) setSelectedVoice(selectedVoice.filter((candidate) => candidate !== id))
+    }
+
+    function patchVoice(profile: string, state: VoiceRunState) {
+        setRun((current) => (current ? { ...current, voice: { ...current.voice, [profile]: state } } : current))
+    }
+
+    /** Run every selected voice model on the shared context, concurrently. */
+    async function runVoiceModels(voiceModels: string[], retrieval: RetrievalPayload, prompt: string, pcm: Int16Array | null, signal: AbortSignal) {
+        await Promise.all(
+            voiceModels.map((profile) => {
+                const route = getVoiceRoute(profile)
+                const option = VOICE_MODELS.find((model) => model.id === profile)
+                if (!route || !option) return Promise.resolve()
+                return runVoiceModel({
+                    profile,
+                    model: route.model,
+                    label: option.label,
+                    voice: route.voice,
+                    instructions: buildVoicePrompt(retrieval, `${option.label} by ${route.provider}`),
+                    question: pcm ? { audio: pcm } : { text: prompt },
+                    signal,
+                    onUpdate: (state) => patchVoice(profile, state),
+                })
+            }),
+        )
     }
 
     function patchResult(model: string, patch: (result: ModelResult) => Partial<ModelResult>) {
@@ -92,33 +135,76 @@ export function CompareView() {
         )
     }
 
-    async function compare(text: string) {
+    async function compare(text: string, recording?: Blob) {
         const prompt = text.trim()
         if (!prompt || busy) return
         const models = REASONING_MODELS.map((model) => model.id).filter((id) => selected.includes(id))
+        const voiceModels = VOICE_MODELS.map((model) => model.id).filter((id) => selectedVoice.includes(id))
+        if (!models.length && !voiceModels.length) return
+        for (const state of Object.values(run?.voice ?? {})) if (state.audioUrl) URL.revokeObjectURL(state.audioUrl)
         setRun({
             question: prompt,
+            spoken: !!recording && voiceModels.length > 0,
             models,
+            voiceModels,
             retrieval: null,
             retrievalError: null,
             results: Object.fromEntries(models.map((model) => [model, { model, text: "", status: "pending" }])),
+            voice: Object.fromEntries(voiceModels.map((profile) => [profile, initialVoiceState()])),
         })
         setBusy(true)
         const controller = new AbortController()
         abortRef.current = controller
+        // Voice models hear the same recording when there is one.
+        const pcm = recording && voiceModels.length ? await toVoicePcm(recording).catch(() => null) : null
+        let voiceRun: Promise<void> = Promise.resolve()
+        const failVoice = (message: string) =>
+            setRun((current) =>
+                current
+                    ? { ...current, voice: Object.fromEntries(Object.entries(current.voice).map(([profile, state]) => [profile, state.status === "done" ? state : { ...state, status: "error" as const, error: message }])) }
+                    : current,
+            )
+
+        if (!models.length) {
+            // Voice only: retrieve once here, then hand the same passages to every voice model.
+            try {
+                const response = await fetch(`/api/docs/search?q=${encodeURIComponent(prompt)}`, { cache: "no-store", signal: controller.signal })
+                const data = await response.json().catch(() => null)
+                if (!response.ok || !Array.isArray(data?.documents)) throw new Error(typeof data?.error === "string" ? data.error : "Search is temporarily unavailable. Please try again.")
+                const retrieval = data as RetrievalPayload
+                setRun((current) => (current ? { ...current, retrieval } : current))
+                await runVoiceModels(voiceModels, retrieval, prompt, pcm, controller.signal)
+            } catch (failure) {
+                const message = controller.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : "Search failed."
+                setRun((current) => (current ? { ...current, retrievalError: current.retrieval ? null : message } : current))
+                failVoice(message)
+            } finally {
+                if (abortRef.current === controller) abortRef.current = null
+                setBusy(false)
+            }
+            return
+        }
+
         try {
             await streamChat(
                 models,
                 [{ role: "user", content: prompt }],
                 (event) => {
-                    if (event.type === "retrieval") setRun((current) => (current ? { ...current, retrieval: event } : current))
+                    if (event.type === "retrieval") {
+                        setRun((current) => (current ? { ...current, retrieval: event } : current))
+                        if (voiceModels.length) voiceRun = runVoiceModels(voiceModels, event, prompt, pcm, controller.signal)
+                    }
                     else if (event.type === "delta") patchResult(event.model, (result) => ({ status: "streaming", text: result.text + event.text }))
                     else if (event.type === "done") patchResult(event.model, () => ({ status: "done", metrics: event.metrics }))
                     else if (event.type === "error" && event.model) patchResult(event.model, () => ({ status: "error", error: { code: event.code, message: event.message } }))
-                    else if (event.type === "error") setRun((current) => (current ? { ...current, retrievalError: event.message } : current))
+                    else if (event.type === "error") {
+                        setRun((current) => (current ? { ...current, retrievalError: event.message } : current))
+                        failVoice(event.message)
+                    }
                 },
                 controller.signal,
             )
+            await voiceRun
         } catch (failure) {
             const message = controller.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : "The request failed."
             setRun((current) =>
@@ -148,6 +234,7 @@ export function CompareView() {
                       }
                     : current,
             )
+            await voiceRun
             if (abortRef.current === controller) abortRef.current = null
             setBusy(false)
         }
@@ -174,7 +261,7 @@ export function CompareView() {
         const primary = settled.find((row) => row.model === sttModel && row.result?.text.trim()) ?? settled.find((row) => row.result?.text.trim())
         if (primary?.result) {
             setQuestion(primary.result.text)
-            await compare(primary.result.text)
+            await compare(primary.result.text, wav)
         }
     }
 
@@ -187,6 +274,14 @@ export function CompareView() {
     const bestTtft = best((metrics) => metrics.timeToFirstTokenMs)
     const bestTotal = best((metrics) => metrics.totalMs)
     const bestCost = best((metrics) => metrics.costUsd)
+    const voiceResults = run ? run.voiceModels.map((profile) => ({ profile, state: run.voice[profile] })) : []
+    const voiceFinished = voiceResults.filter(({ state }) => state.status === "done")
+    const bestVoice = (pick: (state: VoiceRunState) => number | null) => {
+        const values = voiceFinished.map(({ state }) => pick(state)).filter((value): value is number => value !== null)
+        return values.length > 1 ? Math.min(...values) : null
+    }
+    const bestFirstAudio = bestVoice((state) => state.metrics.firstAudioMs)
+    const bestVoiceTotal = bestVoice((state) => state.metrics.totalMs)
 
     return (
         <div className="compare-scroll">
@@ -194,7 +289,7 @@ export function CompareView() {
                 <section aria-labelledby="compare-models-title">
                     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                         <h1 id="compare-models-title" className="section-title">
-                            Models to compare <span className="font-normal text-[var(--text-tertiary)]">· {selected.length} of {MAX_COMPARE_MODELS}</span>
+                            Text models <span className="font-normal text-[var(--text-tertiary)]">· {selected.length} of {MAX_COMPARE_MODELS}</span>
                         </h1>
                         <span className="text-xs text-[var(--text-tertiary)]">Retrieval runs once; every model gets the identical context.</span>
                     </div>
@@ -206,13 +301,41 @@ export function CompareView() {
                                     <input
                                         type="checkbox"
                                         checked={checked}
-                                        disabled={busy || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && selected.length === 1)}
+                                        disabled={busy || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
                                         onChange={(event) => toggleModel(model.id, event.target.checked)}
                                     />
                                     <span className="min-w-0">
                                         <span className="flex flex-wrap items-center gap-1.5">
                                             <span className="font-medium">{model.label}</span>
                                             {model.requiresCredits && <span className="tag tag-amber">credits</span>}
+                                        </span>
+                                        <span className="block text-xs text-[var(--text-tertiary)]">{PROVIDERS[model.provider].label}</span>
+                                    </span>
+                                </label>
+                            )
+                        })}
+                    </div>
+                    <div className="mb-2 mt-4 flex flex-wrap items-baseline justify-between gap-2">
+                        <h2 className="section-title">
+                            Voice models <span className="font-normal text-[var(--text-tertiary)]">· speech-to-speech · {selectedVoice.length} of {VOICE_MODELS.length}</span>
+                        </h2>
+                        <span className="text-xs text-[var(--text-tertiary)]">Each answers in its own voice. Speak your question and every voice model hears the same recording.</span>
+                    </div>
+                    <div className="model-picker">
+                        {VOICE_MODELS.map((model) => {
+                            const checked = selectedVoice.includes(model.id)
+                            return (
+                                <label key={model.id} className="model-option">
+                                    <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={busy || (!checked && selectedVoice.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
+                                        onChange={(event) => toggleVoice(model.id, event.target.checked)}
+                                    />
+                                    <span className="min-w-0">
+                                        <span className="flex flex-wrap items-center gap-1.5">
+                                            <span className="font-medium">{model.label}</span>
+                                            <span className="tag tag-blue">voice</span>
                                         </span>
                                         <span className="block text-xs text-[var(--text-tertiary)]">{PROVIDERS[model.provider].label}</span>
                                     </span>
@@ -280,7 +403,7 @@ export function CompareView() {
                                 <p className="field-hint">A recording is transcribed by every speech-to-text model; this one&apos;s transcript becomes the question.</p>
                             </div>
                             <div>
-                                <label className="control-label" htmlFor="compare-tts">Text-to-speech for every answer</label>
+                                <label className="control-label" htmlFor="compare-tts">Text-to-speech for text-model answers</label>
                                 <SpeechModelSelect
                                     id="compare-tts"
                                     model={ttsModel}
@@ -290,7 +413,7 @@ export function CompareView() {
                                         setTtsVoice(nextVoice)
                                     }}
                                 />
-                                <p className="field-hint">The same speech model and voice read every answer, so differences come from the text.</p>
+                                <p className="field-hint">The same speech model and voice read every text answer, so differences come from the text. Voice models use their own voices.</p>
                             </div>
                         </div>
                     </details>
@@ -340,7 +463,7 @@ export function CompareView() {
                                 <>
                                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
                                         Shared context: {run.retrieval.documents.length} documents from <span className="model-id">{run.retrieval.index}</span> ({run.retrieval.strategy}) in{" "}
-                                        {formatMs(run.retrieval.latencyMs)}. Each model received the same system prompt, passages and token limit, and ran concurrently.
+                                        {formatMs(run.retrieval.latencyMs)}. Every model received these same passages and ran concurrently{run.spoken ? "; voice models heard your recording" : ""}.
                                     </p>
                                     <SourcesPanel retrieval={run.retrieval} label="Shared sources" />
                                 </>
@@ -378,6 +501,44 @@ export function CompareView() {
                                             <div className="answer-foot">
                                                 <AnswerMetricsList metrics={result.metrics} />
                                                 {result.text && <SpeakButton text={result.text} model={ttsModel} voice={voice} />}
+                                            </div>
+                                        )}
+                                    </article>
+                                )
+                            })}
+                            {voiceResults.map(({ profile, state }) => {
+                                const option = VOICE_MODELS.find((model) => model.id === profile)
+                                const busyState = state.status === "connecting" || state.status === "waiting" || state.status === "speaking"
+                                return (
+                                    <article key={profile} className="answer-card" aria-busy={busyState} data-voice-model={profile}>
+                                        <div className="answer-head">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                                {option && <ProviderBadge provider={option.provider} />}
+                                                <span className="text-sm font-medium">{option?.label ?? profile}</span>
+                                                <span className="tag tag-blue">voice</span>
+                                            </div>
+                                            {state.status === "connecting" && <span className="tag">Connecting…</span>}
+                                            {state.status === "waiting" && <span className="tag">Listening…</span>}
+                                            {state.status === "speaking" && <span className="tag tag-blue">Speaking</span>}
+                                            {state.status === "done" && <span className="tag tag-green">Done</span>}
+                                            {state.status === "error" && <span className="tag tag-amber">{state.error === "Stopped." ? "Stopped" : "Error"}</span>}
+                                        </div>
+                                        <div className="answer-body">
+                                            <p className="model-id mb-2">{option?.model ?? profile}</p>
+                                            {state.heard && <p className="voice-line mb-2">Heard: &ldquo;{state.heard}&rdquo;</p>}
+                                            {state.transcript && <p className={`answer${state.status === "speaking" ? " caret" : ""}`}>{state.transcript}</p>}
+                                            {state.audioUrl && <audio className="mt-3 w-full" controls src={state.audioUrl} aria-label={`${option?.label ?? profile} spoken answer`} />}
+                                            {state.error && <p className={`notice ${state.error === "Stopped." ? "notice-warn" : "notice-error"} ${state.transcript ? "mt-3" : ""}`} role="alert">{state.error}</p>}
+                                        </div>
+                                        {(state.metrics.firstAudioMs !== null || state.metrics.connectMs !== null) && (
+                                            <div className="answer-foot">
+                                                <dl className="metrics" aria-label="Voice metrics">
+                                                    <div className="metric"><dt>Connect</dt><dd>{formatMs(state.metrics.connectMs)}</dd></div>
+                                                    <div className="metric"><dt>First audio</dt><dd>{formatMs(state.metrics.firstAudioMs)}</dd></div>
+                                                    <div className="metric"><dt>Total</dt><dd>{formatMs(state.metrics.totalMs)}</dd></div>
+                                                    <div className="metric"><dt>Answer audio</dt><dd>{state.metrics.audioSeconds ? `${state.metrics.audioSeconds.toFixed(1)} s` : "—"}</dd></div>
+                                                    {state.metrics.inputTokens !== null && <div className="metric"><dt>Tokens</dt><dd>{formatTokens(state.metrics.inputTokens)} in / {formatTokens(state.metrics.outputTokens)} out</dd></div>}
+                                                </dl>
                                             </div>
                                         )}
                                     </article>
@@ -431,6 +592,45 @@ export function CompareView() {
                                     </table>
                                 </div>
                                 <p className="field-hint">Green marks the best value when two or more models finished. Cost is reported by AI Gateway when available.</p>
+                            </section>
+                        )}
+
+                        {voiceFinished.length > 0 && (
+                            <section className="card-solid p-3" aria-labelledby="voice-summary-title">
+                                <h2 id="voice-summary-title" className="section-title mb-2">Voice summary</h2>
+                                <div className="overflow-x-auto">
+                                    <table className="summary-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Voice model</th>
+                                                {run.spoken && <th>Heard the question as</th>}
+                                                <th>First audio</th>
+                                                <th>Total time</th>
+                                                <th>Answer audio</th>
+                                                <th>Tokens in / out</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {voiceResults.map(({ profile, state }) => (
+                                                <tr key={profile}>
+                                                    <td>{VOICE_MODELS.find((model) => model.id === profile)?.label ?? profile}</td>
+                                                    {state.status === "done" ? (
+                                                        <>
+                                                            {run.spoken && <td className="!whitespace-normal">{state.heard || "—"}</td>}
+                                                            <td className={`num${state.metrics.firstAudioMs === bestFirstAudio ? " best" : ""}`}>{formatMs(state.metrics.firstAudioMs)}</td>
+                                                            <td className={`num${state.metrics.totalMs === bestVoiceTotal ? " best" : ""}`}>{formatMs(state.metrics.totalMs)}</td>
+                                                            <td className="num">{state.metrics.audioSeconds ? `${state.metrics.audioSeconds.toFixed(1)} s` : "—"}</td>
+                                                            <td className="num">{formatTokens(state.metrics.inputTokens)} / {formatTokens(state.metrics.outputTokens)}</td>
+                                                        </>
+                                                    ) : (
+                                                        <td colSpan={run.spoken ? 5 : 4} className="text-[var(--text-tertiary)]">{state.status === "error" ? state.error : "In progress…"}</td>
+                                                    )}
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p className="field-hint">First audio is measured from sending the question to the first audio the model returns. Each voice model answers from the same retrieved passages.</p>
                             </section>
                         )}
                     </>
