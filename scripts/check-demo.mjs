@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 
 // Run against the intended deployment; never print session tokens or upstream error bodies.
-const argument = process.argv[2]
+// Add --models to also make small paid AI Gateway calls (chat per reasoning model,
+// text-to-speech, and speech-to-text on the generated audio).
+const argument = process.argv.slice(2).find((value) => !value.startsWith("--"))
+const liveModels = process.argv.includes("--models")
 let base
 try {
     base = new URL(argument)
@@ -9,7 +12,7 @@ try {
         throw new Error("Invalid URL")
     }
 } catch {
-    console.error("Usage: node scripts/check-demo.mjs https://your-deployment.example")
+    console.error("Usage: node scripts/check-demo.mjs https://your-deployment.example [--models]")
     process.exit(2)
 }
 
@@ -21,13 +24,15 @@ const safeTitle = (title) =>
         .replace(/\s+/g, " ")
         .slice(0, 110)
 
-async function check(label, path, method, validate) {
+async function check(label, path, method, validate, init = {}) {
     let status = "unavailable"
     try {
         const response = await fetch(new URL(path, base), {
             method,
+            body: init.body,
             headers: {
                 Accept: path === "/" ? "text/html" : "application/json",
+                ...init.headers,
                 ...(process.env.DEMO_PASSWORD
                     ? { Authorization: `Basic ${Buffer.from(`demo:${process.env.DEMO_PASSWORD}`).toString("base64")}` }
                     : {}),
@@ -93,6 +98,63 @@ for (const query of searches) {
     })
 }
 
-const total = 2 + searches.length
+let total = 2 + searches.length
+
+if (liveModels) {
+    const { REASONING_MODELS, TRANSCRIPTION_MODELS, SPEECH_MODELS } = await loadRegistry()
+    const question = "How do preview environment variables work?"
+    for (const model of REASONING_MODELS) {
+        total += 1
+        await check(`chat ${model.id}`, "/api/chat", "POST", async (response) => {
+            const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line))
+            const done = events.find((event) => event.type === "done")
+            const error = events.find((event) => event.type === "error")
+            const text = events.filter((event) => event.type === "delta").map((event) => event.text).join("")
+            if (error || !done || !text.trim()) throw new Error(error?.message ?? "No answer")
+            const m = done.metrics
+            return `ttft=${m.timeToFirstTokenMs}ms total=${m.totalMs}ms tokens=${m.inputTokens}/${m.outputTokens} cost=${m.costUsd ?? "n/a"} cites=${/\[\d+\]/.test(text)}`
+        }, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models: [model.id], messages: [{ role: "user", content: question }] }) })
+    }
+    let sample
+    for (const model of SPEECH_MODELS) {
+        total += 1
+        await check(`speech ${model.id}`, "/api/voice/speech", "POST", async (response) => {
+            const audio = new Uint8Array(await response.arrayBuffer())
+            if (audio.byteLength < 1000) throw new Error("No audio")
+            if (model.id === "openai/tts-1") sample = { audio, type: response.headers.get("content-type") }
+            return `type=${response.headers.get("content-type")} bytes=${audio.byteLength} latency=${response.headers.get("x-zeit-latency-ms")}ms`
+        }, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.id, voice: model.voices[0]?.id, text: "Preview deployments get their own environment variables." }) })
+    }
+    for (const model of TRANSCRIPTION_MODELS) {
+        total += 1
+        const form = new FormData()
+        form.set("model", model.id)
+        form.set("audio", new Blob([sample?.audio ?? new Uint8Array()], { type: sample?.type ?? "audio/mpeg" }), "sample.mp3")
+        await check(`transcription ${model.id}`, "/api/voice/transcribe", "POST", async (response) => {
+            const data = await response.json()
+            if (!/preview/i.test(data.text ?? "")) throw new Error("Unexpected transcript")
+            return `latency=${data.latencyMs}ms text=${safeTitle(data.text)}`
+        }, { body: form })
+    }
+}
+
+async function loadRegistry() {
+    // The registry is TypeScript; read the model ids without a build step.
+    const { readFile } = await import("node:fs/promises")
+    const source = await readFile(new URL("../src/app/lib/models.ts", import.meta.url), "utf8")
+    const block = (name) => source.slice(source.indexOf(`export const ${name}`), source.indexOf("\n]\n", source.indexOf(`export const ${name}`)))
+    const ids = (name) => [...block(name).matchAll(/\bid: "([a-z0-9-]+\/[a-zA-Z0-9.-]+)"/g)].map((match) => match[1])
+    const voices = (name) => Object.fromEntries(block(name).split(/\n {4}\{/).map((entry) => {
+        const id = entry.match(/\bid: "([a-z0-9-]+\/[a-zA-Z0-9.-]+)"/)?.[1]
+        const voice = entry.match(/voices: \[\s*\{ id: "([^"]+)"/)?.[1]
+        return [id, voice]
+    }).filter(([id]) => id))
+    const speechVoices = voices("SPEECH_MODELS")
+    return {
+        REASONING_MODELS: ids("REASONING_MODELS").map((id) => ({ id })),
+        TRANSCRIPTION_MODELS: ids("TRANSCRIPTION_MODELS").map((id) => ({ id })),
+        SPEECH_MODELS: ids("SPEECH_MODELS").map((id) => ({ id, voices: speechVoices[id] ? [{ id: speechVoices[id] }] : [] })),
+    }
+}
 console.log(`${failures ? "FAIL" : "PASS"} demo checks: ${total - failures}/${total} passed`)
 process.exitCode = failures ? 1 : 0
