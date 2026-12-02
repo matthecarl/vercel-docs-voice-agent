@@ -67,7 +67,7 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 | `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |
 | `POST /api/session`, `POST /api/session/gateway?agent=` | Short-lived realtime credentials (direct OpenAI / AI Gateway) |
 
-Every model call logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and an OpenTelemetry span. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
+Every model call logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer, and are traced through `/api/telemetry`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
 
 ## Validation
 

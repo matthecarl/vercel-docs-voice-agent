@@ -19,6 +19,7 @@
         "lint": "eslint ."
     },
     "dependencies": {
+        "@ai-sdk/otel": "1.0.182",
         "@elastic/elasticsearch": "^8.17.1",
         "@elastic/opentelemetry-instrumentation-openai": "^0.5.1",
         "@elastic/opentelemetry-node": "^1.18.0",
@@ -41,7 +42,7 @@
         "@opentelemetry/sdk-node": "^0.222.0",
         "@opentelemetry/sdk-trace-node": "^2.11.0",
         "@opentelemetry/semantic-conventions": "^1.21.0",
-        "ai": "7.0.172",
+        "ai": "7.0.182",
         "babel-plugin-react-compiler": "^1.0.0",
         "formdata-node": "^6.0.3",
         "husky": "^9.1.7",

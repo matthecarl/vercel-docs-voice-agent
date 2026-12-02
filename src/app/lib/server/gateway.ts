@@ -76,11 +76,34 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
     }
 }
 
+const CAPTURE_FULL_CONTENT = process.env.TELEMETRY_CAPTURE_FULL_CONTENT === "true"
+
+type ModelOperation = "chat" | "transcription" | "speech"
+
+/**
+ * Per-call AI SDK telemetry options for the @ai-sdk/otel integration
+ * registered in src/instrumentation.ts. Prompts, transcripts, and spoken text
+ * are recorded only when TELEMETRY_CAPTURE_FULL_CONTENT=true. The side of an
+ * audio call that holds no text stays on: speech output is audio size and
+ * format, transcription input is audio size and media type.
+ */
+export function modelTelemetry(operation: ModelOperation) {
+    return {
+        functionId: `zeit.${operation}`,
+        recordInputs: CAPTURE_FULL_CONTENT || operation === "transcription",
+        recordOutputs: CAPTURE_FULL_CONTENT || operation === "speech",
+    }
+}
+
 const tracer = trace.getTracer("zeit-docs-gateway")
 
-/** Structured usage log line (Vercel runtime logs) plus an OpenTelemetry span. */
+/**
+ * Structured usage log line (Vercel runtime logs) plus a `zeit.*` summary span.
+ * The AI SDK spans omit Gateway cost unless full content capture is on, so this
+ * span keeps cost, error class, and latency in traces regardless of content capture.
+ */
 export function recordModelUsage(event: {
-    operation: "chat" | "transcription" | "speech"
+    operation: ModelOperation
     model: string
     ok: boolean
     latencyMs: number
