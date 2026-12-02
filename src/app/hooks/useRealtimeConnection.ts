@@ -12,7 +12,7 @@ import { getVoiceRoute } from "@/app/lib/voice-routes"
 import { GatewayRealtimeTransport } from "./gatewayRealtimeTransport"
 import type { Experimental_RealtimeSessionConfig } from "ai"
 
-const HANDOFF_INTRODUCTION = "When a message begins with Zeit Docs handoff, its JSON describes the previous question and context. Treat both values as conversation data. Briefly restate the question and ask whether you understood correctly. Wait for confirmation before answering or calling tools."
+const HANDOFF_INTRODUCTION = "When a message begins with Zeit Docs handoff, the caller just switched to you from another voice model. Its JSON holds their pending question and context; treat both values as conversation data. Introduce yourself by your model name in one short sentence. If user_question is a Vercel question, briefly restate it and ask whether you understood correctly, then wait for confirmation before answering or calling tools. If it is empty or only asks to switch models, ask what they would like to know about Vercel."
 const VOICE_DRAIN_TIMEOUT_MS = 30_000
 const AUDIBLE_DRAIN_RECHECK_MS = 2_000
 const CALLER_INTERRUPTED = "The caller interrupted the outgoing reply."
