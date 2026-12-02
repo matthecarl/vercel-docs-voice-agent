@@ -89,7 +89,15 @@ Unit tests mock AI Gateway and Elasticsearch. They cover retrieval request shape
 node --env-file=.env.local scripts/check-demo.mjs https://vercel-docs-voice-agent.vercel.app --models
 ```
 
-The checker covers the homepage, a realtime token, two `vercel-docs` searches, and, with `--models`, every registered chat, speech, and transcription model. Models marked `requiresCredits` that return `plan_restricted` are reported as `GATED` rather than failures. The checker does not test microphone capture, audio playback, or realtime speech sessions. Check those in a browser: open **Realtime voice**, select **Connect**, and ask “How do I configure provider fallbacks in AI Gateway?”.
+The checker covers the homepage, a realtime token, two `vercel-docs` searches, and, with `--models`, every registered chat, speech, and transcription model. Models marked `requiresCredits` that return `plan_restricted` are reported as `GATED` rather than failures.
+
+Check every AI Gateway realtime voice model end to end (token → WebSocket → typed question → `searchVercelDocs` tool call → spoken answer with transcript):
+
+```sh
+node scripts/check-realtime.mjs https://vercel-docs-voice-agent.vercel.app
+```
+
+Neither script uses a microphone. To check capture and playback, open **Realtime voice** in a browser, select **Connect**, and ask “How do I configure provider fallbacks in AI Gateway?”. Local Gateway realtime sessions need `AI_GATEWAY_REALTIME_API_KEY` (or `AI_GATEWAY_API_KEY`) in `.env.local`. Without one, `/api/session/gateway` returns 503 and only the direct OpenAI route connects.
 
 ## Deployment
 
