@@ -15,6 +15,7 @@ import {
 } from "@/app/lib/models"
 import {
     citedRanks,
+    evaluateAnswer,
     formatCost,
     formatMs,
     formatTokens,
@@ -28,16 +29,22 @@ import {
     AnswerMarkdown,
     AnswerMetricsList,
     ProviderBadge,
+    ReasoningModelSelect,
     RecordButton,
     SourcesPanel,
     SpeakButton,
     SpeechModelSelect,
     TranscriptionModelSelect,
+    isBoolean,
+    isReasoningId,
     isSpeechId,
     isString,
     isTranscriptionId,
     usePersistentState,
 } from "./ModelUi"
+import { DEFAULT_JUDGE_MODEL, VERDICT_LABELS, type AnswerGrade, type AnswerKind, type EvalRecord, type Verdict } from "@/app/lib/evaluation"
+import { evalHistory, newRecordId } from "@/app/lib/client/history"
+import { QualityBars, QualityScatter, type QualityBar, type ScatterPoint } from "./EvalCharts"
 import { EXAMPLE_QUESTIONS } from "./ChatView"
 import { buildVoicePrompt, initialVoiceState, runVoiceModel, toVoicePcm, type VoiceRunState } from "@/app/lib/client/voiceCompare"
 import { getVoiceRoute } from "@/app/lib/voice-routes"
@@ -61,7 +68,17 @@ interface ModelResult {
     error?: { code?: string; message: string }
 }
 
+interface GradeState {
+    status: "pending" | "done" | "error"
+    grade?: AnswerGrade
+    error?: string
+}
+
+/** Grades are keyed by kind and model so text and voice answers never collide. */
+const gradeKey = (kind: AnswerKind, model: string) => `${kind}:${model}`
+
 interface Run {
+    id: string
     question: string
     /** True when voice models received the recorded audio rather than text. */
     spoken: boolean
@@ -71,6 +88,74 @@ interface Run {
     retrievalError: string | null
     results: Record<string, ModelResult>
     voice: Record<string, VoiceRunState>
+    grades: Record<string, GradeState>
+    /** Judge used for this run's grades, or null when grading was off. */
+    judge: string | null
+}
+
+/** What one finished answer needs in order to be graded and kept in Results. */
+interface FinishedAnswer {
+    kind: AnswerKind
+    model: string
+    label: string
+    answer: string
+    firstResponseMs: number | null
+    totalMs: number | null
+    costUsd: number | null
+    outputTokens: number | null
+}
+
+const VERDICT_TAG: Record<Verdict, string> = { correct: "tag-green", partially_correct: "tag-amber", incorrect: "tag-red", declined: "" }
+
+function GradePanel({ state }: { state: GradeState | undefined }) {
+    if (!state) return null
+    if (state.status === "pending") return <div className="grade">Checking against the live Vercel docs…</div>
+    if (state.status === "error" || !state.grade) return <div className="grade text-[var(--red)]">Grading failed: {state.error ?? "no result"}</div>
+    const grade = state.grade
+    const live = grade.sources.filter((source) => source.checked === "live")
+    const newest = live.map((source) => source.lastUpdated).filter(Boolean).sort().at(-1)
+    return (
+        <div className="grade" aria-label="Grade against the Vercel docs">
+            <div className="grade-head">
+                <span className={`tag ${VERDICT_TAG[grade.verdict]}`}>{VERDICT_LABELS[grade.verdict]}</span>
+                <span className="grade-score">{grade.score}/100</span>
+                <span>
+                    correct {grade.correctness}/5 · grounded {grade.groundedness}/5 · complete {grade.completeness}/5 · citations {grade.citations}/5
+                </span>
+            </div>
+            <p className="text-[var(--foreground)]">{grade.summary}</p>
+            {!grade.docsCoverQuestion && (
+                <p className="notice notice-warn">The retrieved pages don&apos;t contain the answer: this is a retrieval gap, not only a model problem.</p>
+            )}
+            {grade.unsupportedClaims.length > 0 && (
+                <details>
+                    <summary className="cursor-pointer">Not supported by the docs ({grade.unsupportedClaims.length})</summary>
+                    <ul>{grade.unsupportedClaims.map((claim, index) => <li key={index}>{claim}</li>)}</ul>
+                </details>
+            )}
+            {grade.missing.length > 0 && (
+                <details>
+                    <summary className="cursor-pointer">Missed from the docs ({grade.missing.length})</summary>
+                    <ul>{grade.missing.map((point, index) => <li key={index}>{point}</li>)}</ul>
+                </details>
+            )}
+            <span className="text-[var(--text-tertiary)]">
+                Checked against {live.length} of {grade.sources.length} live vercel.com/docs pages{newest ? ` (newest updated ${newest})` : ""} · judge {grade.judge.label} · {formatMs(grade.judge.latencyMs)} · {formatCost(grade.judge.costUsd)}
+            </span>
+        </div>
+    )
+}
+
+function QualityCells({ state }: { state: GradeState | undefined }) {
+    if (!state) return <><td className="num">—</td><td>—</td></>
+    if (state.status === "pending") return <><td className="num">…</td><td className="text-[var(--text-tertiary)]">Grading…</td></>
+    if (!state.grade) return <><td className="num">—</td><td className="text-[var(--red)]">Failed</td></>
+    return (
+        <>
+            <td className="num">{state.grade.score}</td>
+            <td><span className={`tag ${VERDICT_TAG[state.grade.verdict]}`}>{VERDICT_LABELS[state.grade.verdict]}</span></td>
+        </>
+    )
 }
 
 type TranscriptionRow = { model: string; status: "pending" | "done" | "error"; result?: TranscriptionResult; error?: string }
@@ -85,12 +170,22 @@ export function CompareView() {
     const [run, setRun] = useState<Run | null>(null)
     const [busy, setBusy] = useState(false)
     const [transcriptions, setTranscriptions] = useState<TranscriptionRow[] | null>(null)
+    const [gradeAnswers, setGradeAnswers] = usePersistentState("zeit.compare.grade", true, isBoolean)
+    const [judge, setJudge] = usePersistentState("zeit.compare.judge", DEFAULT_JUDGE_MODEL, isReasoningId)
     const abortRef = useRef<AbortController | null>(null)
+    // Grading outlives the answer stream (Stop ends answers, not grades); a new run cancels it.
+    const gradeAbortRef = useRef<AbortController | null>(null)
 
     const speech = getSpeechModel(ttsModel)
     const voice = speech?.voices.some((candidate) => candidate.id === ttsVoice) ? ttsVoice : (speech?.voices[0]?.id ?? "")
 
-    useEffect(() => () => abortRef.current?.abort(), [])
+    useEffect(
+        () => () => {
+            abortRef.current?.abort()
+            gradeAbortRef.current?.abort()
+        },
+        [],
+    )
 
     const totalSelected = selected.length + selectedVoice.length
 
@@ -109,12 +204,20 @@ export function CompareView() {
     }
 
     /** Run every selected voice model on the shared context, concurrently. */
-    async function runVoiceModels(voiceModels: string[], retrieval: RetrievalPayload, prompt: string, pcm: Int16Array | null, signal: AbortSignal) {
+    async function runVoiceModels(
+        voiceModels: string[],
+        retrieval: RetrievalPayload,
+        prompt: string,
+        pcm: Int16Array | null,
+        signal: AbortSignal,
+        onFinished: (answer: FinishedAnswer) => void,
+    ) {
         await Promise.all(
             voiceModels.map((profile) => {
                 const route = getVoiceRoute(profile)
                 const option = VOICE_MODELS.find((model) => model.id === profile)
                 if (!route || !option) return Promise.resolve()
+                let finished = false
                 return runVoiceModel({
                     profile,
                     model: route.model,
@@ -123,10 +226,63 @@ export function CompareView() {
                     instructions: buildVoicePrompt(retrieval, `${option.label} by ${route.provider}`),
                     question: pcm ? { audio: pcm } : { text: prompt },
                     signal,
-                    onUpdate: (state) => patchVoice(profile, state),
+                    onUpdate: (state) => {
+                        patchVoice(profile, state)
+                        if (state.status !== "done" || finished) return
+                        finished = true
+                        onFinished({
+                            kind: "voice",
+                            model: profile,
+                            label: option.label,
+                            answer: state.transcript,
+                            firstResponseMs: state.metrics.firstAudioMs,
+                            totalMs: state.metrics.totalMs,
+                            costUsd: null,
+                            outputTokens: state.metrics.outputTokens,
+                        })
+                    },
                 })
             }),
         )
+    }
+
+    function patchGrade(runId: string, key: string, state: GradeState) {
+        setRun((current) => (current && current.id === runId ? { ...current, grades: { ...current.grades, [key]: state } } : current))
+    }
+
+    /**
+     * Keep a finished answer in this browser's Results history, grading it first
+     * against the live Vercel docs when grading is on.
+     */
+    function settleAnswer(
+        context: { runId: string; question: string; retrieval: RetrievalPayload; judge: string | null; signal: AbortSignal },
+        finished: FinishedAnswer,
+    ) {
+        const { answer, ...measured } = finished
+        const base: Omit<EvalRecord, "score" | "verdict" | "docsCoverQuestion" | "judge"> = {
+            ...measured,
+            id: newRecordId(),
+            at: new Date().toISOString(),
+            question: context.question,
+        }
+        const keep = (grade: AnswerGrade | null) =>
+            evalHistory.upsert({ ...base, score: grade?.score ?? null, verdict: grade?.verdict ?? null, docsCoverQuestion: grade?.docsCoverQuestion ?? null, judge: grade?.judge.model ?? null })
+        if (!context.judge || !answer.trim()) {
+            keep(null)
+            return
+        }
+        const key = gradeKey(finished.kind, finished.model)
+        patchGrade(context.runId, key, { status: "pending" })
+        evaluateAnswer({ question: context.question, answer, kind: finished.kind, model: finished.model, judge: context.judge, documents: context.retrieval.documents }, context.signal)
+            .then((grade) => {
+                patchGrade(context.runId, key, { status: "done", grade })
+                keep(grade)
+            })
+            .catch((failure) => {
+                if (context.signal.aborted) return
+                patchGrade(context.runId, key, { status: "error", error: failure instanceof Error ? failure.message : "Grading failed." })
+                keep(null)
+            })
     }
 
     function patchResult(model: string, patch: (result: ModelResult) => Partial<ModelResult>) {
@@ -142,7 +298,17 @@ export function CompareView() {
         const voiceModels = VOICE_MODELS.map((model) => model.id).filter((id) => selectedVoice.includes(id))
         if (!models.length && !voiceModels.length) return
         for (const state of Object.values(run?.voice ?? {})) if (state.audioUrl) URL.revokeObjectURL(state.audioUrl)
+        const runId = newRecordId()
+        const runJudge = gradeAnswers ? judge : null
+        gradeAbortRef.current?.abort()
+        const gradeController = new AbortController()
+        gradeAbortRef.current = gradeController
+        const settle = (retrieval: RetrievalPayload) => (finished: FinishedAnswer) =>
+            settleAnswer({ runId, question: prompt, retrieval, judge: runJudge, signal: gradeController.signal }, finished)
         setRun({
+            id: runId,
+            grades: {},
+            judge: runJudge,
             question: prompt,
             spoken: !!recording && voiceModels.length > 0,
             models,
@@ -173,7 +339,7 @@ export function CompareView() {
                 if (!response.ok || !Array.isArray(data?.documents)) throw new Error(typeof data?.error === "string" ? data.error : "Search is temporarily unavailable. Please try again.")
                 const retrieval = data as RetrievalPayload
                 setRun((current) => (current ? { ...current, retrieval } : current))
-                await runVoiceModels(voiceModels, retrieval, prompt, pcm, controller.signal)
+                await runVoiceModels(voiceModels, retrieval, prompt, pcm, controller.signal, settle(retrieval))
             } catch (failure) {
                 const message = controller.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : "Search failed."
                 setRun((current) => (current ? { ...current, retrievalError: current.retrieval ? null : message } : current))
@@ -185,17 +351,38 @@ export function CompareView() {
             return
         }
 
+        // Answer text as streamed, so a finished answer can be graded without reading React state.
+        const texts: Record<string, string> = {}
+        let sharedRetrieval: RetrievalPayload | null = null
         try {
             await streamChat(
                 models,
                 [{ role: "user", content: prompt }],
                 (event) => {
                     if (event.type === "retrieval") {
+                        sharedRetrieval = event
                         setRun((current) => (current ? { ...current, retrieval: event } : current))
-                        if (voiceModels.length) voiceRun = runVoiceModels(voiceModels, event, prompt, pcm, controller.signal)
+                        if (voiceModels.length) voiceRun = runVoiceModels(voiceModels, event, prompt, pcm, controller.signal, settle(event))
                     }
-                    else if (event.type === "delta") patchResult(event.model, (result) => ({ status: "streaming", text: result.text + event.text }))
-                    else if (event.type === "done") patchResult(event.model, () => ({ status: "done", metrics: event.metrics }))
+                    else if (event.type === "delta") {
+                        texts[event.model] = (texts[event.model] ?? "") + event.text
+                        patchResult(event.model, (result) => ({ status: "streaming", text: result.text + event.text }))
+                    }
+                    else if (event.type === "done") {
+                        patchResult(event.model, () => ({ status: "done", metrics: event.metrics }))
+                        if (sharedRetrieval) {
+                            settle(sharedRetrieval)({
+                                kind: "text",
+                                model: event.model,
+                                label: getReasoningModel(event.model)?.label ?? event.model,
+                                answer: texts[event.model] ?? "",
+                                firstResponseMs: event.metrics.timeToFirstTokenMs,
+                                totalMs: event.metrics.totalMs,
+                                costUsd: event.metrics.costUsd,
+                                outputTokens: event.metrics.outputTokens,
+                            })
+                        }
+                    }
                     else if (event.type === "error" && event.model) patchResult(event.model, () => ({ status: "error", error: { code: event.code, message: event.message } }))
                     else if (event.type === "error") {
                         setRun((current) => (current ? { ...current, retrievalError: event.message } : current))
@@ -282,6 +469,41 @@ export function CompareView() {
     }
     const bestFirstAudio = bestVoice((state) => state.metrics.firstAudioMs)
     const bestVoiceTotal = bestVoice((state) => state.metrics.totalMs)
+
+    // Scorecard: one bar per answer, and quality against time to first response for graded ones.
+    const scored = [
+        ...results.map((result) => ({
+            key: gradeKey("text", result.model),
+            label: getReasoningModel(result.model)?.label ?? result.model,
+            kind: "text" as const,
+            firstMs: result.metrics?.timeToFirstTokenMs ?? null,
+        })),
+        ...voiceResults.map(({ profile, state }) => ({
+            key: gradeKey("voice", profile),
+            label: VOICE_MODELS.find((model) => model.id === profile)?.label ?? profile,
+            kind: "voice" as const,
+            firstMs: state.metrics.firstAudioMs,
+        })),
+    ].map((row) => ({ ...row, grade: run?.grades[row.key] }))
+    const qualityRows: QualityBar[] = scored.map((row) => ({
+        key: row.key,
+        label: row.label,
+        kind: row.kind,
+        score: row.grade?.grade?.score ?? null,
+        pending: row.grade?.status === "pending" ? "…" : row.grade?.status === "error" ? "failed" : "—",
+        note: row.grade?.grade?.summary,
+    }))
+    const scatterPoints: ScatterPoint[] = scored
+        .filter((row) => row.grade?.grade && row.firstMs !== null)
+        .map((row) => ({
+            key: row.key,
+            label: row.label,
+            kind: row.kind,
+            x: row.firstMs!,
+            y: row.grade!.grade!.score,
+            detail: VERDICT_LABELS[row.grade!.grade!.verdict],
+        }))
+    const anyGrade = scored.some((row) => row.grade)
 
     return (
         <div className="compare-scroll">
@@ -417,6 +639,27 @@ export function CompareView() {
                             </div>
                         </div>
                     </details>
+                    <details className="sources">
+                        <summary>Grading · {gradeAnswers ? `on · judge ${getReasoningModel(judge)?.label ?? judge}` : "off"}</summary>
+                        <div className="grid gap-3 pb-2 sm:grid-cols-2">
+                            <div>
+                                <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
+                                    <span>Grade every answer against the live Vercel docs</span>
+                                    <input type="checkbox" className="peer sr-only" checked={gradeAnswers} onChange={(event) => setGradeAnswers(event.target.checked)} disabled={busy} />
+                                    <span className="switch-track" aria-hidden="true" />
+                                </label>
+                                <p className="field-hint">
+                                    A judge model reads each answer, the passages the model was given, and the current vercel.com/docs page for each source, then scores correctness,
+                                    groundedness, completeness, and citations. Each grade is one extra model call.
+                                </p>
+                            </div>
+                            <div>
+                                <label className="control-label" htmlFor="compare-judge">Judge model</label>
+                                <ReasoningModelSelect id="compare-judge" value={judge} onChange={setJudge} disabled={busy || !gradeAnswers} />
+                                <p className="field-hint">A judge can favor answers from its own provider. Re-run with a judge from another provider to cross-check close results.</p>
+                            </div>
+                        </div>
+                    </details>
                 </form>
 
                 {transcriptions && (
@@ -501,6 +744,7 @@ export function CompareView() {
                                             <div className="answer-foot">
                                                 <AnswerMetricsList metrics={result.metrics} />
                                                 {result.text && <SpeakButton text={result.text} model={ttsModel} voice={voice} />}
+                                                <GradePanel state={run.grades[gradeKey("text", result.model)]} />
                                             </div>
                                         )}
                                     </article>
@@ -539,12 +783,32 @@ export function CompareView() {
                                                     <div className="metric"><dt>Answer audio</dt><dd>{state.metrics.audioSeconds ? `${state.metrics.audioSeconds.toFixed(1)} s` : "—"}</dd></div>
                                                     {state.metrics.inputTokens !== null && <div className="metric"><dt>Tokens</dt><dd>{formatTokens(state.metrics.inputTokens)} in / {formatTokens(state.metrics.outputTokens)} out</dd></div>}
                                                 </dl>
+                                                <GradePanel state={run.grades[gradeKey("voice", profile)]} />
                                             </div>
                                         )}
                                     </article>
                                 )
                             })}
                         </div>
+                        )}
+
+                        {run.judge && anyGrade && (
+                            <section className="card-solid p-3" aria-labelledby="scorecard-title">
+                                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                                    <h2 id="scorecard-title" className="section-title">Scorecard</h2>
+                                    <span className="text-xs text-[var(--text-tertiary)]">
+                                        Graded by {getReasoningModel(run.judge)?.label ?? run.judge} against the live vercel.com/docs pages for the shared sources
+                                    </span>
+                                </div>
+                                <div className="viz-grid-2">
+                                    <QualityBars title="Quality score (0–100)" rows={qualityRows} />
+                                    {scatterPoints.length > 0 && <QualityScatter title="Quality vs. time to first response" xLabel="Time to first token or audio" points={scatterPoints} />}
+                                </div>
+                                <p className="field-hint">
+                                    Quality weights correctness 40%, groundedness 30%, completeness 20%, citations 10%. Up and to the left on the scatter is better: a good answer,
+                                    sooner. One run is a sample; the Results tab keeps medians across runs.
+                                </p>
+                            </section>
                         )}
 
                         {finished.length > 0 && (
@@ -561,6 +825,8 @@ export function CompareView() {
                                                 <th>Output tokens</th>
                                                 <th>Cost</th>
                                                 <th>Sources cited</th>
+                                                {run.judge && <th>Quality</th>}
+                                                {run.judge && <th>Verdict</th>}
                                                 <th>Served by</th>
                                             </tr>
                                         </thead>
@@ -580,10 +846,11 @@ export function CompareView() {
                                                                 <td className="num">{formatTokens(metrics.outputTokens)}</td>
                                                                 <td className={`num${metrics.costUsd === bestCost ? " best" : ""}`}>{formatCost(metrics.costUsd)}</td>
                                                                 <td className="num">{cited} / {run.retrieval?.documents.length ?? 0}</td>
+                                                                {run.judge && <QualityCells state={run.grades[gradeKey("text", result.model)]} />}
                                                                 <td>{metrics.resolvedProvider ?? "—"}</td>
                                                             </>
                                                         ) : (
-                                                            <td colSpan={7} className="text-[var(--text-tertiary)]">{result.status === "error" ? result.error?.message : "In progress…"}</td>
+                                                            <td colSpan={run.judge ? 9 : 7} className="text-[var(--text-tertiary)]">{result.status === "error" ? result.error?.message : "In progress…"}</td>
                                                         )}
                                                     </tr>
                                                 )
@@ -608,6 +875,8 @@ export function CompareView() {
                                                 <th>Total time</th>
                                                 <th>Answer audio</th>
                                                 <th>Tokens in / out</th>
+                                                {run.judge && <th>Quality</th>}
+                                                {run.judge && <th>Verdict</th>}
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -621,9 +890,10 @@ export function CompareView() {
                                                             <td className={`num${state.metrics.totalMs === bestVoiceTotal ? " best" : ""}`}>{formatMs(state.metrics.totalMs)}</td>
                                                             <td className="num">{state.metrics.audioSeconds ? `${state.metrics.audioSeconds.toFixed(1)} s` : "—"}</td>
                                                             <td className="num">{formatTokens(state.metrics.inputTokens)} / {formatTokens(state.metrics.outputTokens)}</td>
+                                                            {run.judge && <QualityCells state={run.grades[gradeKey("voice", profile)]} />}
                                                         </>
                                                     ) : (
-                                                        <td colSpan={run.spoken ? 5 : 4} className="text-[var(--text-tertiary)]">{state.status === "error" ? state.error : "In progress…"}</td>
+                                                        <td colSpan={(run.spoken ? 5 : 4) + (run.judge ? 2 : 0)} className="text-[var(--text-tertiary)]">{state.status === "error" ? state.error : "In progress…"}</td>
                                                     )}
                                                 </tr>
                                             ))}
