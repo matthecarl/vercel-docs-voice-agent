@@ -269,6 +269,14 @@ test("handoff can recover the question from transcript and failed transfers do n
     assert.equal(failed.sent[1].response, undefined)
 })
 
+test("an explicit empty user_question is not replaced by the caller's switch request", () => {
+    const { handler, sent } = eventFixture({}, [{ role: "user", title: "Switch me to Medicare please." }])
+    handler({ type: "response.done", response: { output: [{ type: "function_call", name: "transferAgents", call_id: "switch", arguments: JSON.stringify({ destination_agent: "Medicare", user_question: "", conversation_context: "Answered the preview deployment question." }) }] } })
+    const output = JSON.parse(sent[1].item.output)
+    assert.equal(output.did_transfer, true)
+    assert.equal(output.user_question, "")
+})
+
 test("handoff skips simultaneous outgoing tools before exactly one specialist introduction", () => {
     const { handler, sent } = eventFixture()
     handler({ type: "response.done", response: { output: [

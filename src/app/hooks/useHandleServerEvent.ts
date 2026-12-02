@@ -164,7 +164,11 @@ export function useHandleServerEvent({
         const recentUserQuestion = [...transcriptItems].reverse().find(
             (item) => item.role === "user" && !item.isHidden && item.title && !/^\[(Transcribing\.\.\.|inaudible)\]$/.test(item.title),
         )?.title
-        const userQuestion = handoffText(args.user_question, 600) || handoffText(recentUserQuestion, 600) || conversationContext.slice(0, 600)
+        // An explicit empty user_question means nothing is pending (for example the caller only
+        // asked to switch). Fall back to the latest caller turn only when the model omitted it.
+        const userQuestion = typeof args.user_question === "string"
+            ? handoffText(args.user_question, 600)
+            : handoffText(recentUserQuestion, 600) || conversationContext.slice(0, 600)
         console.log(`[TRANSFER] Request to transfer to agent: ${destinationAgent ?? "unresolved"}`)
 
         // Find the requested agent config
