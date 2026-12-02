@@ -22,8 +22,9 @@ export function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl
     const requiresAccess = pathname.startsWith("/api/support/")
         || /^\/api\/(?:session(?:\/gateway)?|sendEmail|telemetry)\/?$/.test(pathname)
-    // Development switch: skip the demo login entirely, except on Vercel production.
-    const bypass = process.env.DEMO_ACCESS_BYPASS === "true" && process.env.VERCEL_ENV !== "production"
+    // Skip the demo login entirely, in any environment. While on, anyone with the URL can
+    // start paid voice sessions, send email, and start handoffs. Unset it to restore the login.
+    const bypass = process.env.DEMO_ACCESS_BYPASS === "true"
     if (!bypass && (requiresAccess || process.env.DEMO_PASSWORD_ENABLED !== "false")) {
         const password = process.env.DEMO_PASSWORD
         if (!password || password.trim().length < 16) {

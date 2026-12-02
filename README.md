@@ -18,6 +18,7 @@ The active demo uses:
 
 | Variable | Purpose |
 | --- | --- |
+| `DEMO_ACCESS_BYPASS` | Optional. Set exactly `true` to turn off the demo login everywhere, including voice, email, and handoff routes. Anyone with the URL can then start paid sessions. Unset it to restore the login |
 | `DEMO_PASSWORD_ENABLED` | Optional. Set exactly `false` to allow public access to the app shell and search routes |
 | `DEMO_PASSWORD` | Random password of at least 16 characters for reviewer access and protected APIs. Login username is `demo` |
 | `OPENAI_API_KEY` | Server-side OpenAI key with Realtime access and available quota |
