@@ -1,151 +1,98 @@
-# FedFlow — voice support and cited handoffs
+# Zeit Docs — compare AI models on the Vercel docs
 
-A Next.js application for voice and typed conversations through direct OpenAI Realtime and Vercel AI Gateway, grounded in an existing Elasticsearch knowledge base. After a BioGuide research conversation, a reviewer approves a transcript excerpt and requests a durable draft handoff with official congressional sources and a proposed next step.
+Zeit Docs is a model-agnostic experimentation app. Every model answers from the same knowledge source: the existing `vercel-docs` Elasticsearch index (2,089 Vercel documentation pages). Swap reasoning, speech-to-text, text-to-speech, and realtime voice models without touching retrieval, then compare them side by side on identical context.
 
-![Screenshot of the Realtime API Agents Demo](public/screenshot.png)
+All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) except the optional direct OpenAI Realtime route. Credentials stay on the server.
+
+## What you can do
+
+| View | What it does |
+| --- | --- |
+| **Chat** | Pick any registered reasoning model. Each question searches `vercel-docs` once, then the model streams an answer with `[n]` citations linked to the source pages. Every answer shows time to first token, total time, tokens, cost, retrieval time, and the provider that served it. Speak a question (record → speech-to-text → answer) and play answers through any speech model. |
+| **Compare** | Pick up to four models. Retrieval runs once and every model receives the identical system prompt, passages, and token limit, concurrently. Answers appear side by side with a summary table that highlights the best latency and cost. A spoken question is transcribed by every speech-to-text model, so you can compare transcripts of the same recording. Every answer is read by the same speech model and voice. |
+| **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. |
+
+Deep links: `/?view=compare`, `/?view=realtime`.
+
+## Models
+
+The model registry is [`src/app/lib/models.ts`](src/app/lib/models.ts). To add a Gateway model, append an entry with its AI Gateway id; the UI, API validation, and live checks pick it up. Realtime voice routes live in [`src/app/lib/voice-routes.ts`](src/app/lib/voice-routes.ts).
+
+| Capability | Models |
+| --- | --- |
+| Reasoning (chat / compare) | `openai/gpt-4.1-mini` (default), `openai/gpt-5-mini`, `openai/gpt-5.4-mini`†, `google/gemini-2.5-flash`, `google/gemini-2.5-flash-lite`, `google/gemini-3.5-flash`†, `spacexai/grok-4.3`†, `spacexai/grok-4.20-non-reasoning`†, `anthropic/claude-haiku-5.5`† |
+| Speech-to-text | `openai/gpt-4o-mini-transcribe`, `elevenlabs/scribe-v2`, `google/gemini-3.5-transcribe` |
+| Text-to-speech | `openai/tts-1`, `elevenlabs/eleven-flash-v2.5`, `elevenlabs/eleven-v3`, `google/gemini-3.8-flash-tts`†, `spacexai/grok-tts` |
+| Realtime voice | `openai/gpt-realtime-2.1`, `google/gemini-3.8-live`, `spacexai/grok-voice-3.0`, `elevenlabs/eleven-realtime-v1-max` (AI Gateway WebSocket); `gpt-realtime-2.1-mini` (direct OpenAI WebRTC) |
+
+† Marked `requiresCredits`. On an AI Gateway team without credits these return HTTP 403 `no_providers_available` (observed 2026-12-02). The app shows them with a **credits** tag and reports a plan error in that model's card only; other models in the same comparison still answer. Add AI Gateway credits to the Vercel team to enable them.
+
+Capabilities differ by provider: ElevenLabs has no reasoning model, and xAI speech-to-text is only offered as a streaming model, so Grok is not in the recorded-utterance STT list.
 
 ## Local setup
 
-Use Node.js 22 or newer and npm. Install the locked dependencies:
+Use Node.js 22 or newer.
 
 ```sh
 npm ci
 ```
 
-For local development, configure the following server-side variables in an untracked `.env.local`. Use this table as the active configuration reference. If the file already exists, update its existing keys rather than creating conflicting definitions. Never put API keys in `NEXT_PUBLIC_*` variables or commit real environment files.
-
-The active demo uses:
+Configure server-side variables in an untracked `.env.local`. Never put keys in `NEXT_PUBLIC_*` variables.
 
 | Variable | Purpose |
 | --- | --- |
-| `DEMO_ACCESS_BYPASS` | Optional. Set exactly `true` to turn off the demo login everywhere, including voice, email, and handoff routes. Anyone with the URL can then start paid sessions. Unset it to restore the login |
-| `DEMO_PASSWORD_ENABLED` | Optional. Set exactly `false` to allow public access to the app shell and search routes |
-| `DEMO_PASSWORD` | Random password of at least 16 characters for reviewer access and protected APIs. Login username is `demo` |
-| `OPENAI_API_KEY` | Server-side OpenAI key with Realtime access and available quota |
-| `OPENAI_REALTIME_MODEL` | Optional for direct OpenAI Realtime. Defaults to `gpt-realtime-2.1-mini` |
-| `ELASTICSEARCH_CAPSTONE_URL` | Elasticsearch HTTPS endpoint |
-| `ELASTICSEARCH_CAPSTONE_API_KEY` | Encoded API key permitted to read the required indices and use their inference services |
-| `HANDOFF_RECEIPT_SECRET` | Random secret of at least 32 characters for signing handoff receipts. Configure it separately in Preview and local development |
-| `AI_GATEWAY_REALTIME_API_KEY` | Server-side Gateway key for the four specialist voice routes. Store it in the intended Preview environment |
-| `AI_GATEWAY_API_KEY` | Local fallback for Gateway voice and handoff generation. The deployed handoff uses Vercel OIDC |
+| `ELASTICSEARCH_CAPSTONE_URL` | Elasticsearch HTTPS endpoint that holds the `vercel-docs` index |
+| `ELASTICSEARCH_CAPSTONE_API_KEY` | API key that can read `vercel-docs` and use its `semantic_text` inference endpoint |
+| `AI_GATEWAY_API_KEY` | AI Gateway key for chat, compare, speech-to-text, and text-to-speech. If unset, `AI_GATEWAY_REALTIME_API_KEY` is used, then Vercel OIDC (`vercel env pull` / deployed functions) |
+| `AI_GATEWAY_REALTIME_API_KEY` | AI Gateway key used to mint short-lived realtime voice tokens |
+| `OPENAI_API_KEY` | OpenAI key for the direct WebRTC realtime route |
+| `OPENAI_REALTIME_MODEL` | Optional. Direct realtime model, default `gpt-realtime-2.1-mini` |
+| `DEMO_PASSWORD` | Basic-auth password (username `demo`, 16+ characters) protecting model routes |
+| `DEMO_PASSWORD_ENABLED` | Optional. `false` makes the app shell and search public |
+| `DEMO_ACCESS_BYPASS` | Optional. Exactly `true` turns the demo login off everywhere, including paid model routes |
 
 ```sh
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), sign in as `demo` with your `DEMO_PASSWORD`, then select **Connect** and allow microphone access. The Greeter opens by default. Choose a specialist from **Agent** or ask the Greeter to transfer you. If the browser blocks audio autoplay, select **Enable audio**. Microphone access requires localhost or HTTPS. **Try sample call** opens the handoff form without starting a voice session.
+Open [http://localhost:3000](http://localhost:3000). Microphone features need localhost or HTTPS.
 
-Typed messages use the active voice session and currently require a working microphone. Denied/unavailable microphone access, or a connection timeout while waiting for the microphone, opens a recovery dialog. Allow access in browser/site and device settings, then use **Refresh and try again** or **I've enabled my microphone — reconnect**. Refreshing alone does not clear a saved permission denial. Use **Try sample call** to exercise the handoff without a microphone.
+## API
 
-HTTP Basic authentication is on by default. Voice credential issuance, handoffs, email delivery, and telemetry always require the demo login. The framework-generated Workflow queue callback uses its own authentication. User-facing API responses are private and uncached. Browsers remember Basic credentials. Use a private window for reviewer testing and close it after the demo. Rotating the password requires a new deployment. Older deployments retain their configuration and access settings.
-
-## Voice models
-
-| Agent | Model | Voice connection |
-| --- | --- | --- |
-| Greeter | `gpt-realtime-2.1-mini` | Direct OpenAI WebRTC |
-| IRS | `elevenlabs/eleven-realtime-v1-max` | AI Gateway WebSocket |
-| VA | `google/gemini-3.8-live` | AI Gateway WebSocket |
-| Medicare | `spacexai/grok-voice-3.0` | AI Gateway WebSocket |
-| BioGuide | `openai/gpt-realtime-2.1` | AI Gateway WebSocket |
-
-The server selects the model and issues a short-lived session credential. The browser connects to the selected service with that credential. In hands-free mode, speaking while the agent talks interrupts the reply, and FedFlow sends what you said to the agent. The direct OpenAI routes, including Elastic and Vercel, also offer push-to-talk: holding the button keeps the reply playing until you start speaking.
-
-The transcript stays visible during a specialist transfer. When the voice route changes, FedFlow starts a new session with the caller’s question and relevant conversation context. The outgoing agent announces an obvious transfer without asking for routing approval. The receiving specialist introduces itself, summarizes the question, and asks for confirmation before retrieving an answer. Its introductory response disables tool calls for that turn only. After confirmation or correction, it searches using the resolved question and context. Generated wording can vary.
-
-## Assessment walkthrough
-
-1. With BioGuide selected, ask “What congressional offices did John Quincy Adams hold, and when?”
-2. Select **Draft handoff** and review the excerpt. Submit only demo material. Without a microphone, use **Try sample call** to supply a synthetic excerpt while using the same live search and model.
-3. Open the sources in the completed draft and check the suggested next step against them. To test recovery, refresh while the draft is pending. The signed receipt in this browser tab restores the same Workflow run.
-
-The browser submits the approved excerpt to the handoff workflow. Vercel Workflows checkpoints the post-call retrieval and generation steps. The AI SDK uses GPT-5 mini through AI Gateway and the application resolves citations to official Biographical Directory profiles from the existing `person` index. The live audio session is separate and ends when the page reloads. Drafts require human review before being used in a research brief.
-
-See [assessment notes](docs/assessment.md) for architecture, evaluation, rollout, and the reviewer script.
-
-## Vercel features in this demo
-
-| Feature | Where it is used |
+| Route | Purpose |
 | --- | --- |
-| AI SDK | Structured handoff generation and model usage data in `src/app/workflows/support-handoff.ts` |
-| AI Gateway | Live WebSocket sessions for IRS, VA, Medicare, and BioGuide, plus the `openai/gpt-5-mini` handoff draft |
-| Workflows | Checkpointed retrieval and generation, bounded retries, and recovery of the same handoff run after a tab refresh |
-| Vercel Functions | Next.js server routes for short-lived Realtime credentials, external Elasticsearch retrieval, and starting or reading handoff runs |
-| Preview Deployments | Commit-specific review and validation before production promotion |
-| Vercel Board — development only | Private, unsynced coordination between the coding and review agents that built the demo |
+| `GET /api/docs/search?q=` | Hybrid (BM25 + semantic, RRF) search of `vercel-docs`; returns ranked documents with titles, URLs, and passages |
+| `POST /api/chat` | `{ models: string[1..4], messages }` → NDJSON stream: `retrieval`, then per-model `start` / `delta` / `done` (metrics) / `error`, then `end` |
+| `POST /api/voice/transcribe` | Multipart `audio` + `model` → transcript with latency |
+| `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |
+| `POST /api/session`, `POST /api/session/gateway?agent=` | Short-lived realtime credentials (direct OpenAI / AI Gateway) |
 
-Board is development tooling. Runtime support data comes from Elasticsearch, the approved browser excerpt, and the handoff Workflow. See [architecture](architecture.md) for the separate voice and handoff paths.
+Every model call logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and an OpenTelemetry span. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
 
-## Data sources
-
-These are existing Elasticsearch indices, not live calls to the source websites. The application does not crawl or populate them during setup. It queries the public `semantic_text` interface and returns retrieved passages and available source URLs.
-
-| Agent | Application route | Index | Semantic field |
-| --- | --- | --- | --- |
-| Elastic | `/api/elasticsearch` | `search-labs-blogs` | `body_semantic` |
-| VA | `/api/va` | `search-va` | `semantic_text` |
-| Medicare | `/api/medicare` | `search-medicare` | `semantic_text` |
-| IRS | `/api/irs` | `search-irs` | `semantic_text` |
-| BioGuide | `/api/bioguide` | `person` | `profileText_semantic` |
-| Vercel | `/api/vercel` | `vercel-docs` | `content_semantic` |
-
-Vercel is a transfer-only specialist: the app still opens on the Greeter, and any agent can hand a Vercel platform question to it.
-
-VA, IRS, BioGuide, and Vercel combine lexical and semantic retrieval using reciprocal rank fusion. The other routes use semantic retrieval. The indices must contain the expected fields, and their mapped inference endpoints must have healthy model allocations. Green index health does not establish inference readiness.
-
-First retrieval verification after starting the app:
-
-```sh
-curl --user demo --fail-with-body 'http://localhost:3000/api/bioguide?q=John%20Quincy%20Adams'
-```
-
-Enter the demo password at curl's prompt. When `DEMO_PASSWORD_ENABLED=false`, omit `--user demo` to skip that prompt. A successful response contains a `results` array. Review the returned passages and sources as well as the HTTP status.
-
-## Validation and demo rehearsal
+## Validation
 
 ```sh
 npm run lint
-node --test tests/*.test.cjs
-npm run build
-npm start
 ```
-
-Tests exercise API validation, retrieval behavior, event handling, handoffs, telemetry safety, and connection cleanup with mocked external services. They do not establish live credentials, deployed model health, or microphone/audio behavior.
-
-Verify a running local server or deployment with the repeatable API smoke check:
 
 ```sh
-node --env-file=.env.local scripts/check-demo.mjs https://your-preview-deployment.vercel.app
+node --test tests/*.test.cjs
 ```
 
-This checks the homepage, creates one short-lived Realtime token without printing it, and verifies nonempty results from all six Elasticsearch search routes. It exits nonzero on any failure and sends no email. Microphone capture, audio playback, interruption, and agent handoffs still require the browser rehearsal below.
+```sh
+npm run build
+```
 
-Before recording:
+Unit tests mock AI Gateway and Elasticsearch. They cover retrieval request shape, retrieve-once fan-out, per-model error isolation, voice validation, realtime transport, and access control. For live checks against a running server or deployment:
 
-1. Open the app, confirm the Greeter is selected, and select **Connect**. Check for **Live conversation**.
-2. Select BioGuide and ask the question above. Confirm retrieval returns the correct member, an official congressional profile link, and a spoken answer.
-3. Type a follow-up and confirm the transcript and audio complete.
-4. Ask to switch to VA or another agent, then ask a relevant question. Check the answer and source links.
-5. Speak during an audible hands-free reply and confirm the reply stops and the agent answers what you said. On a direct OpenAI route, hold the talk button without speaking and confirm the reply keeps playing, then speak and confirm it stops.
-6. Disconnect and reconnect. Confirm microphone capture stops after disconnect and no repeated automatic retries occur on errors.
-7. Use **Try sample call**, generate a handoff, refresh while pending, and verify the recovered result and its citations.
+```sh
+node --env-file=.env.local scripts/check-demo.mjs https://vercel-docs-voice-agent.vercel.app --models
+```
 
-The conversation transcript includes messages and expandable tool details. The agent selector changes the active agent; the event panel helps diagnose requests and responses. Keep diagnostic panels closed for the recording when they are not needed.
+The checker covers the homepage, a realtime token, two `vercel-docs` searches, and, with `--models`, every registered chat, speech, and transcription model. Models marked `requiresCredits` that return `plan_restricted` are reported as `GATED` rather than failures. The checker does not test microphone capture, audio playback, or realtime speech sessions. Check those in a browser: open **Realtime voice**, select **Connect**, and ask “How do I configure provider fallbacks in AI Gateway?”.
 
-## Vercel deployment
+## Deployment
 
-Set the required environment variables on the intended Vercel project and environment. Preview and Production settings are separate. `NEXT_PUBLIC_*` settings are included at build time, so updating them requires a new deployment.
+The Vercel project `vercel-docs-voice-agent` deploys `main` to production at <https://vercel-docs-voice-agent.vercel.app>. Set the variables above per environment; `NEXT_PUBLIC_*` values need a rebuild. A Vercel **Ready** state means the build succeeded, not that model or Elasticsearch calls work. Run the live checker after each deploy.
 
-The assessment preview exports OpenTelemetry over HTTP/protobuf to Elastic APM. Configure `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, and `ENABLE_OTEL=true` for the assessment branch. `TELEMETRY_CAPTURE_FULL_CONTENT=true` includes sanitized transcript text on the exported spans. Use public or synthetic conversation material in the preview.
-
-Build and test a preview before promoting it. Verify the project, deployment URL, Git commit, domain alias, and runtime behavior; Vercel **Ready** means the deployment built, not that OpenAI or Elasticsearch requests work. This README describes configuration and validation, not the current deployment or cluster-upgrade status.
-
-## Extending the agents
-
-Agent prompts, tool schemas, and tool implementations live in [`src/app/agentConfigs`](src/app/agentConfigs). Start with [`bioguideAgent.ts`](src/app/agentConfigs/semanticSearch/bioguideAgent.ts). Retrieval routes live under `src/app/api`; the shared search implementation is [`utility.ts`](src/app/api/utility.ts).
-
-The browser connects to OpenAI Realtime or AI Gateway using a short-lived credential. Tool calls run through the matching Next.js retrieval route to Elasticsearch. The handoff flow is approved excerpt → Next.js route → Workflow → Elasticsearch retrieval → AI Gateway generation → reviewed draft.
-
-
-
-The responsive conversation shell fills the available viewport height. Conversation and diagnostics scroll independently; the message composer and connection controls remain visible. Logs use a side panel on wide screens and a dedicated view on narrow screens (toggle Logs off to return). Input autofocus is disabled so a phone keyboard only opens when requested.
+See [architecture](architecture.md) for the request flows.

@@ -24,6 +24,17 @@ const safeTitle = (title) =>
         .replace(/\s+/g, " ")
         .slice(0, 110)
 
+let gated = 0
+
+class CheckError extends Error {
+    constructor(message, code) {
+        super(message)
+        this.code = code
+    }
+}
+
+// init.gated marks registry models flagged requiresCredits: a plan_restricted
+// answer from AI Gateway is the expected result on a team without credits.
 async function check(label, path, method, validate, init = {}) {
     let status = "unavailable"
     try {
@@ -42,12 +53,17 @@ async function check(label, path, method, validate, init = {}) {
         })
         status = response.status
         if (status !== 200) {
-            await response.body?.cancel()
-            throw new Error("Unexpected HTTP status")
+            const data = await response.json().catch(() => null)
+            throw new CheckError("Unexpected HTTP status", data?.code)
         }
         const detail = await validate(response)
         console.log(`PASS ${label} HTTP=${status}${detail ? ` ${detail}` : ""}`)
-    } catch {
+    } catch (error) {
+        if (init.gated && error?.code === "plan_restricted") {
+            gated += 1
+            console.log(`GATED ${label} HTTP=${status} plan_restricted (needs AI Gateway credits)`)
+            return
+        }
         failures += 1
         console.error(`FAIL ${label} HTTP=${status}`)
     }
@@ -110,10 +126,10 @@ if (liveModels) {
             const done = events.find((event) => event.type === "done")
             const error = events.find((event) => event.type === "error")
             const text = events.filter((event) => event.type === "delta").map((event) => event.text).join("")
-            if (error || !done || !text.trim()) throw new Error(error?.message ?? "No answer")
+            if (error || !done || !text.trim()) throw new CheckError(error?.message ?? "No answer", error?.code)
             const m = done.metrics
             return `ttft=${m.timeToFirstTokenMs}ms total=${m.totalMs}ms tokens=${m.inputTokens}/${m.outputTokens} cost=${m.costUsd ?? "n/a"} cites=${/\[\d+\]/.test(text)}`
-        }, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models: [model.id], messages: [{ role: "user", content: question }] }) })
+        }, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models: [model.id], messages: [{ role: "user", content: question }] }), gated: model.requiresCredits })
     }
     let sample
     for (const model of SPEECH_MODELS) {
@@ -123,7 +139,7 @@ if (liveModels) {
             if (audio.byteLength < 1000) throw new Error("No audio")
             if (model.id === "openai/tts-1") sample = { audio, type: response.headers.get("content-type") }
             return `type=${response.headers.get("content-type")} bytes=${audio.byteLength} latency=${response.headers.get("x-zeit-latency-ms")}ms`
-        }, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.id, voice: model.voices[0]?.id, text: "Preview deployments get their own environment variables." }) })
+        }, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: model.id, voice: model.voices[0]?.id, text: "Preview deployments get their own environment variables." }), gated: model.requiresCredits })
     }
     for (const model of TRANSCRIPTION_MODELS) {
         total += 1
@@ -143,18 +159,20 @@ async function loadRegistry() {
     const { readFile } = await import("node:fs/promises")
     const source = await readFile(new URL("../src/app/lib/models.ts", import.meta.url), "utf8")
     const block = (name) => source.slice(source.indexOf(`export const ${name}`), source.indexOf("\n]\n", source.indexOf(`export const ${name}`)))
-    const ids = (name) => [...block(name).matchAll(/\bid: "([a-z0-9-]+\/[a-zA-Z0-9.-]+)"/g)].map((match) => match[1])
-    const voices = (name) => Object.fromEntries(block(name).split(/\n {4}\{/).map((entry) => {
-        const id = entry.match(/\bid: "([a-z0-9-]+\/[a-zA-Z0-9.-]+)"/)?.[1]
-        const voice = entry.match(/voices: \[\s*\{ id: "([^"]+)"/)?.[1]
-        return [id, voice]
-    }).filter(([id]) => id))
-    const speechVoices = voices("SPEECH_MODELS")
+    const entries = (name) =>
+        block(name)
+            .split(/\n {4}\{/)
+            .map((entry) => ({
+                id: entry.match(/\bid: "([a-z0-9-]+\/[a-zA-Z0-9.-]+)"/)?.[1],
+                voice: entry.match(/voices: \[\s*\{ id: "([^"]+)"/)?.[1],
+                requiresCredits: /requiresCredits: true/.test(entry),
+            }))
+            .filter((entry) => entry.id)
     return {
-        REASONING_MODELS: ids("REASONING_MODELS").map((id) => ({ id })),
-        TRANSCRIPTION_MODELS: ids("TRANSCRIPTION_MODELS").map((id) => ({ id })),
-        SPEECH_MODELS: ids("SPEECH_MODELS").map((id) => ({ id, voices: speechVoices[id] ? [{ id: speechVoices[id] }] : [] })),
+        REASONING_MODELS: entries("REASONING_MODELS"),
+        TRANSCRIPTION_MODELS: entries("TRANSCRIPTION_MODELS"),
+        SPEECH_MODELS: entries("SPEECH_MODELS").map((entry) => ({ ...entry, voices: entry.voice ? [{ id: entry.voice }] : [] })),
     }
 }
-console.log(`${failures ? "FAIL" : "PASS"} demo checks: ${total - failures}/${total} passed`)
+console.log(`${failures ? "FAIL" : "PASS"} demo checks: ${total - failures - gated}/${total - gated} passed${gated ? `, ${gated} gated by the AI Gateway plan` : ""}`)
 process.exitCode = failures ? 1 : 0

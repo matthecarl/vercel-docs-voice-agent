@@ -1,7 +1,7 @@
 {
-    "name": "realtime-elastic",
+    "name": "zeit-docs",
     "version": "0.13.3",
-    "description": "Realtime Elastic search agent built with Next.js and OpenAI integration.",
+    "description": "Compare AI models on one shared Vercel docs knowledge source, with grounded chat, voice, and AI Gateway.",
     "repository": {
         "type": "git",
         "url": "https://github.com/matthecarl/FedFlow.git"
