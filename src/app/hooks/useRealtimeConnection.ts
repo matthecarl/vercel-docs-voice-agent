@@ -6,7 +6,8 @@ import type { WebRtcMicrophoneGate, WebRtcPlaybackWatch } from "@/app/lib/webrtc
 import { useTranscript } from "@/app/contexts/TranscriptContext"
 import { useEvent } from "@/app/contexts/EventContext"
 import { useHandleServerEvent } from "./useHandleServerEvent"
-import { recordServerEvent } from "../lib/client-telemetry"
+import { recordRealtimeTrace, recordServerEvent } from "../lib/client-telemetry"
+import { RealtimeTraceRecorder } from "@/app/lib/realtimeTrace"
 import { RealtimeResponseCoordinator } from "@/app/lib/realtimeResponseCoordinator"
 import { getVoiceRoute } from "@/app/lib/voice-routes"
 import { GatewayRealtimeTransport } from "./gatewayRealtimeTransport"
@@ -60,6 +61,7 @@ export function useRealtimeConnection({
     const pendingSwitchRef = useRef<DeferredVoiceSwitch | null>(null)
     const [isVoiceSwitchPending, setIsVoiceSwitchPending] = useState(false)
     const gatewayRef = useRef<GatewayRealtimeTransport | null>(null)
+    const traceRef = useRef<RealtimeTraceRecorder | null>(null)
     const gatewayStreamRef = useRef<MediaStream | null>(null)
     const routeAgentRef = useRef<string | null>(null)
     const modelRef = useRef<string | undefined>(undefined)
@@ -282,6 +284,7 @@ export function useRealtimeConnection({
     function sendWireEvent(eventObj: any, eventNameSuffix = "") {
         if (channelIsOpen()) {
             logClientEvent(eventObj, eventNameSuffix)
+            traceRef.current?.observeClient(eventObj)
 
             try {
                 // If this is a special event type, record it for telemetry
@@ -348,6 +351,16 @@ export function useRealtimeConnection({
         )
         const route = getVoiceRoute(agentName)
         routeAgentRef.current = agentName
+        traceRef.current?.end("replaced")
+        const voiceTrace = new RealtimeTraceRecorder({
+            traceSessionId: uuidv4(),
+            agent: agentName,
+            send: {
+                turn: (turn) => recordRealtimeTrace("realtime_turn", turn),
+                session: (session, { beacon }) => recordRealtimeTrace("realtime_session", session, { beacon }),
+            },
+        })
+        traceRef.current = voiceTrace
         modelRef.current = route?.model
         if (handoffRef.current?.agent !== agentName) handoffRef.current = null
         autoConnectAttemptedRef.current = true
@@ -391,6 +404,7 @@ export function useRealtimeConnection({
 
         const handleVoiceEvent = (message: any) => {
             if (controller.signal.aborted) return
+            voiceTrace.observeServer(message)
             try {
                 if (message.type === "input_audio_buffer.speech_started") {
                     cancelPendingVoiceSwitch(CALLER_INTERRUPTED)
@@ -577,6 +591,9 @@ export function useRealtimeConnection({
         cancelPendingVoiceSwitch()
         handleServerEventRef.current({ type: "session.disconnected" })
         const pending = connectionAbortRef.current
+        // An abort with an Error reason is a timeout or connection failure, not a hang-up.
+        traceRef.current?.end(pending?.signal.aborted && pending.signal.reason instanceof Error ? "error" : "disconnect")
+        traceRef.current = null
         connectionAbortRef.current = null
         pending?.abort()
         setOpenedAgentName(null)
@@ -952,6 +969,16 @@ export function useRealtimeConnection({
         pcRef.current?.getSenders().forEach((sender) => sender.track?.stop())
         pcRef.current?.close()
         if (audioElementRef.current) audioElementRef.current.srcObject = null
+    }, [])
+
+    // Close the session span when the tab goes away mid-call.
+    useEffect(() => {
+        const unload = () => {
+            traceRef.current?.end("page_unload", { beacon: true })
+            traceRef.current = null
+        }
+        window.addEventListener("pagehide", unload)
+        return () => window.removeEventListener("pagehide", unload)
     }, [])
 
     // Configure once per agent/PTT change. A handoff continues from the tool output instead of injecting "hi".

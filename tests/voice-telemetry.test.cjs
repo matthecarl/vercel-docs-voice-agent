@@ -16,6 +16,13 @@ function telemetryFixture(env = {}) {
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
             "@/app/lib/semconv": load("src/app/lib/semconv.ts"),
+            "@/app/lib/server/realtime-trace": load("src/app/lib/server/realtime-trace.ts", {
+                dependencies: {
+                    "node:crypto": require("node:crypto"),
+                    "@opentelemetry/api": require("@opentelemetry/api"),
+                    "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
+                },
+            }),
             "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
             perf_hooks: require("node:perf_hooks"),
             "@opentelemetry/api": {
@@ -136,4 +143,26 @@ test("a mixed batch preserves per-event provider, default OpenAI, and transcript
     const tokenMetric = metrics.find(({ name }) => name === METRIC_GEN_AI_CLIENT_TOKEN_USAGE)
     assert.equal(tokenMetric.attributes[ATTR_GEN_AI_SYSTEM], "openai")
     assert.equal(tokenMetric.attributes[ATTR_GEN_AI_RESPONSE_MODEL], direct)
+})
+
+test("realtime turns become step, chat, and execute_tool spans; forged turns are rejected", async () => {
+    const { post, spans } = telemetryFixture()
+    const t0 = Date.now() - 10_000
+    const turn = {
+        traceSessionId: "5a0c2b8e-1d4f-4c6a-9e7b-0123456789ab", agent: "grok", step: 2, responseId: "resp_9",
+        startedAt: t0, firstChunkAt: t0 + 300, chatEndedAt: t0 + 900, endedAt: t0 + 1400,
+        status: "completed", finishReason: "tool-calls", usage: { inputTokens: 9, outputTokens: 4 },
+        tools: [{ callId: "call_9", name: "searchVercelDocs", startedAt: t0 + 900, endedAt: t0 + 1400, ok: true, completed: true }],
+    }
+    assert.equal((await post({ eventType: "realtime_turn", eventData: turn })).status, 200)
+    assert.deepEqual(spans.map(({ name }) => name).sort(), ["chat spacexai/grok-voice-3.0", "execute_tool searchVercelDocs", "step 2"])
+    const chat = spans.find(({ name }) => name.startsWith("chat")).attributes
+    assert.equal(chat["gen_ai.provider.name"], "gateway")
+    assert.equal(chat["zeit.realtime.upstream_provider"], "xai")
+
+    spans.length = 0
+    for (const forged of [{ ...turn, agent: "attacker" }, { ...turn, endedAt: t0 - 1 }, { ...turn, usage: { inputTokens: 1.5 } }]) {
+        assert.equal((await post({ eventType: "realtime_turn", eventData: forged })).status, 400)
+    }
+    assert.deepEqual(spans, [])
 })

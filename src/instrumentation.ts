@@ -10,6 +10,14 @@ export async function register() {
         return
     }
 
+    // AI SDK calls (streamText, transcribe, generateSpeech) emit GenAI spans
+    // through the global OpenTelemetry API. Without a registered SDK, whether
+    // NodeSDK below or EDOT via --require, the spans are no-ops.
+    // Realtime voice sessions are not covered: they run in the browser and are
+    // traced through /api/telemetry instead.
+    const [{ registerTelemetry }, { OpenTelemetry }] = await Promise.all([import("ai"), import("@ai-sdk/otel")])
+    registerTelemetry(new OpenTelemetry({ usage: true, providerMetadata: true }))
+
     if (
         process.env.ENABLE_OTEL !== "false" &&
         process.env.OTEL_EXPORTER_OTLP_ENDPOINT &&

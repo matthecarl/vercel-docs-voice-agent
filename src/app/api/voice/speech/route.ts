@@ -1,7 +1,7 @@
 import { generateSpeech } from "ai"
 import { getSpeechModel, modelDisplayName } from "@/app/lib/models"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
-import { describeModelError, getGateway, recordModelUsage } from "@/app/lib/server/gateway"
+import { describeModelError, getGateway, modelTelemetry, recordModelUsage } from "@/app/lib/server/gateway"
 import { toSpeakableText } from "@/app/lib/server/grounding"
 
 export const maxDuration = 60
@@ -42,6 +42,7 @@ export async function POST(request: Request) {
             ...(voice && { voice }),
             outputFormat: "mp3",
             maxRetries: 1,
+            telemetry: modelTelemetry("speech"),
             abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]),
         })
         const latencyMs = Math.round(performance.now() - started)

@@ -330,7 +330,8 @@ test("connection timeout leaves Connecting even while microphone permission rema
             "@/app/contexts/TranscriptContext": { useTranscript: () => ({ addTranscriptBreadcrumb() {} }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent: event => events.push(event), logServerEvent() {} }) },
             "./useHandleServerEvent": { useHandleServerEvent: () => ({ current() {} }) },
-            "../lib/client-telemetry": {},
+            "../lib/client-telemetry": { recordRealtimeTrace() {} },
+            "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
         },
         globals: {
             window: {}, AbortController,
@@ -366,6 +367,7 @@ test("response.done metadata reaches telemetry endpoint without transcript captu
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/semconv": semconv,
             "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
+            "@/app/lib/server/realtime-trace": { REALTIME_TRACE_EVENTS: new Set() },
             perf_hooks: require("node:perf_hooks"),
             "@opentelemetry/api": {
                 ...tracing,
@@ -424,7 +426,8 @@ for (const failure of [
                 '@/app/contexts/TranscriptContext': { useTranscript: () => ({ addTranscriptBreadcrumb() {} }) },
                 '@/app/contexts/EventContext': { useEvent: () => ({ logClientEvent() {}, logServerEvent() {} }) },
                 './useHandleServerEvent': { useHandleServerEvent: () => ({ current() {} }) },
-                '../lib/client-telemetry': {},
+                '../lib/client-telemetry': { recordRealtimeTrace() {} },
+                '@/app/lib/realtimeTrace': load('src/app/lib/realtimeTrace.ts'),
             },
             globals: {
                 window: {}, AbortController, DOMException,
@@ -469,7 +472,8 @@ test("typed input waits for greeting cancellation acknowledgement before creatin
             "@/app/contexts/TranscriptContext": { useTranscript: () => ({ addTranscriptBreadcrumb() {} }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent: (event) => { if (event.stage === "data_channel_open") channelReady = true }, logServerEvent() {} }) },
             "./useHandleServerEvent": { useHandleServerEvent: props => { sendEvent = props.sendClientEvent; return { current() {} } } },
-            "../lib/client-telemetry": { recordServerEvent() {} },
+            "../lib/client-telemetry": { recordServerEvent() {}, recordRealtimeTrace() {} },
+            "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
         },
         globals: {
             window: {}, AbortController, document: { createElement: () => ({ pause() {} }) },
@@ -520,7 +524,8 @@ function automaticConnectionFixture({ fail = false, agents = [{ name: "openai-di
             "@/app/contexts/TranscriptContext": { useTranscript: () => ({ addTranscriptBreadcrumb() {} }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent() {}, logServerEvent() {} }) },
             "./useHandleServerEvent": { useHandleServerEvent: () => ({ current() {} }) },
-            "../lib/client-telemetry": {},
+            "../lib/client-telemetry": { recordRealtimeTrace() {} },
+            "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
         },
         globals: {
             window: {}, AbortController, DOMException,
@@ -703,7 +708,8 @@ function voiceTransferFixture() {
             },
             "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent() {}, logServerEvent() {} }) },
             "./useHandleServerEvent": { useHandleServerEvent(params) { serverHandler = params; return { current() {} } } },
-            "../lib/client-telemetry": { recordServerEvent() {} },
+            "../lib/client-telemetry": { recordServerEvent() {}, recordRealtimeTrace() {} },
+            "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
         },
         globals: {
             window: {}, AbortController, DOMException,

@@ -1,6 +1,6 @@
 import { transcribe } from "ai"
 import { getTranscriptionModel, modelDisplayName } from "@/app/lib/models"
-import { describeModelError, getGateway, recordModelUsage } from "@/app/lib/server/gateway"
+import { describeModelError, getGateway, modelTelemetry, recordModelUsage } from "@/app/lib/server/gateway"
 
 export const maxDuration = 60
 
@@ -36,6 +36,7 @@ export async function POST(request: Request) {
             model: getGateway().transcriptionModel(model.id),
             audio: new Uint8Array(await audio.arrayBuffer()),
             maxRetries: 1,
+            telemetry: modelTelemetry("transcription"),
             abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]),
         })
         const latencyMs = Math.round(performance.now() - started)

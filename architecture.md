@@ -24,7 +24,7 @@ flowchart LR
 
 - Retrieval runs once per request and returns the top five documents with their highlighted `content_semantic` passages. The same numbered excerpts go into every model's system prompt, so a comparison only varies the model.
 - Each model streams independently. One model's failure (for example `plan_restricted` on a team without AI Gateway credits) is reported in its own card and does not stop the others.
-- Metrics per answer: retrieval latency, time to first token, total time, input/output/reasoning tokens, Gateway-reported cost, resolved provider, and generation id. They are also logged server-side as `[zeit.usage]` lines and OpenTelemetry spans.
+- Metrics per answer: retrieval latency, time to first token, total time, input/output/reasoning tokens, Gateway-reported cost, resolved provider, and generation id. They are also logged server-side as `[zeit.usage]` lines and `zeit.*` OpenTelemetry spans; the AI SDK `@ai-sdk/otel` integration adds GenAI semantic-convention spans for chat, transcription, and speech calls. Realtime voice turns are reported by the browser (`lib/realtimeTrace.ts`) and recorded by `/api/telemetry` (`lib/server/realtime-trace.ts`) as `invoke_agent` > `step` > `chat` / `execute_tool` spans in the same shape.
 
 ## Voice
 

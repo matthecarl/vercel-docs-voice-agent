@@ -3,7 +3,7 @@ import { getReasoningModel, MAX_COMPARE_MODELS, modelDisplayName, type Reasoning
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { retrieveVercelDocs, RetrievalError } from "@/app/lib/server/retrieval"
 import { buildGroundedSystemPrompt, readChatTurns, retrievalQuery, type ChatTurn } from "@/app/lib/server/grounding"
-import { describeModelError, getGateway, readGatewayMetadata, recordModelUsage } from "@/app/lib/server/gateway"
+import { describeModelError, getGateway, modelTelemetry, readGatewayMetadata, recordModelUsage } from "@/app/lib/server/gateway"
 
 export const maxDuration = 120
 
@@ -103,6 +103,7 @@ async function runModel(
             messages: turns,
             maxOutputTokens: 1500,
             maxRetries: 1,
+            telemetry: modelTelemetry("chat"),
             abortSignal: AbortSignal.any([requestSignal, AbortSignal.timeout(MODEL_TIMEOUT_MS)]),
             ...(model.providerOptions && { providerOptions: model.providerOptions }),
         })
