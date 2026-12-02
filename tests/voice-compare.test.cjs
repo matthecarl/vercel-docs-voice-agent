@@ -183,6 +183,14 @@ test("Gemini keeps server VAD: recorded audio is padded with silence and never c
     assert.equal(state.transcript, "Use the order option.")
 })
 
+test("joinTranscript keeps spoken segments apart without splitting words", () => {
+    const { joinTranscript } = loadModule([])
+    assert.equal(joinTranscript("Let's walk through it.", "Use the order option."), "Let's walk through it. Use the order option.")
+    assert.equal(joinTranscript("Use the ord", "er option."), "Use the order option.")
+    assert.equal(joinTranscript("Version 2.", "5 works"), "Version 2.5 works")
+    assert.equal(joinTranscript("", "Hello"), "Hello")
+})
+
 test("runVoiceModel reports model errors in state instead of throwing", async () => {
     const sent = []
     const { runVoiceModel } = loadModule(sent, (event) =>

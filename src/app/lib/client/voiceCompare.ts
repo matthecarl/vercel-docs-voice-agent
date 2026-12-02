@@ -87,6 +87,11 @@ export async function toVoicePcm(recording: Blob): Promise<Int16Array> {
     return pcm
 }
 
+/** Append a transcript delta, keeping a space between spoken segments ("…smoothly.You" → "…smoothly. You"). */
+export function joinTranscript(transcript: string, delta: string): string {
+    return /[.!?:]$/.test(transcript) && /^[A-Z]/.test(delta) ? `${transcript} ${delta}` : transcript + delta
+}
+
 function withTrailingSilence(pcm: Int16Array): Int16Array {
     const padded = new Int16Array(pcm.length + TRAILING_SILENCE_SAMPLES)
     padded.set(pcm)
@@ -255,7 +260,7 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
                                 },
                             })
                         } else if ((event.type === "audio-transcript-delta" || event.type === "text-delta") && typeof event.delta === "string") {
-                            update({ transcript: state.transcript + event.delta })
+                            update({ transcript: joinTranscript(state.transcript, event.delta) })
                         } else if (event.type === "audio-transcript-done" || event.type === "text-done") {
                             // Some models speak in several segments; keep them apart.
                             if (!state.transcript) update({ transcript: String(event.transcript ?? event.text ?? "") })
