@@ -73,6 +73,7 @@ const searches = [
     ["Medicare", "medicare", "When can I enroll in Medicare?"],
     ["IRS", "irs", "How do I file a federal income tax return?"],
     ["BioGuide", "bioguide", "Abraham Lincoln"],
+    ["Vercel", "vercel", "How do preview environment variables work?"],
 ]
 for (const [label, endpoint, query] of searches) {
     await check(`${label} search`, `/api/${endpoint}?q=${encodeURIComponent(query)}`, "GET", async (response) => {

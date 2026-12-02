@@ -25,7 +25,7 @@ flowchart LR
 
 The OpenAI, Gateway, and Elasticsearch API keys remain server-side. The browser receives a short-lived credential for its selected voice route and sends retrieval tool calls through the Next.js search API. A model change starts a new voice session. FedFlow retains the transcript and supplies the receiving specialist with the transfer question and context.
 
-The assessment uses the existing congressional `person` index and its `profileText_semantic` field. The other specialist routes read their configured indices on the same external service. The app does not crawl source sites, populate indices, or replace Elasticsearch ingestion and relevance management.
+The assessment uses the existing congressional `person` index and its `profileText_semantic` field. The other specialist routes, including the transfer-only Vercel specialist and its `vercel-docs` index, read their configured indices on the same external service. The app does not crawl source sites, populate indices, or replace Elasticsearch ingestion and relevance management.
 
 ## Durable support handoff
 

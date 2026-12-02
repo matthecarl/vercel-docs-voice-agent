@@ -70,6 +70,31 @@ test("partial or timed-out search is not reported as complete", async () => {
     assert.equal((await api.handleSearch(request("benefits"), options)).status, 503)
 })
 
+test("Vercel docs route runs hybrid search on the pre-chunked index and cites the page URL", async () => {
+    const url = "https://vercel.com/docs/environment-variables"
+    const { api, calls } = searchFixture([
+        {
+            _id: url,
+            _source: { title: "Environment variables", url },
+            highlight: { content_semantic: ["Environment variables > Preview environment variables"] },
+        },
+    ])
+    const route = load("src/app/api/vercel/route.ts", { dependencies: { "../utility": api } })
+    const { results } = await (await route.GET(request("preview env vars"))).json()
+    const [lexical, semantic] = calls[0].retriever.rrf.retrievers
+    assert.equal(calls[0].index, "vercel-docs")
+    // Copy into this realm: the loader evaluates the module in its own VM context.
+    assert.deepEqual([...lexical.standard.query.multi_match.fields], ["title^3", "description^2", "content"])
+    assert.equal(semantic.standard.query.semantic.field, "content_semantic")
+    assert.deepEqual(results[0], {
+        source_id: url,
+        title: "Environment variables",
+        body_content: "Environment variables > Preview environment variables",
+        url,
+        additional_urls: [],
+    })
+})
+
 test("email rejects malformed payloads and forwards only validated fields", async () => {
     const sent = []
     let upstreamStatus = 200

@@ -48,7 +48,7 @@ HTTP Basic authentication is on by default. Voice credential issuance, handoffs,
 | Medicare | `spacexai/grok-voice-3.0` | AI Gateway WebSocket |
 | BioGuide | `openai/gpt-realtime-2.1` | AI Gateway WebSocket |
 
-The server selects the model and issues a short-lived session credential. The browser connects to the selected service with that credential. In hands-free mode, speaking while the agent talks interrupts the reply, and FedFlow sends what you said to the agent. The direct OpenAI routes, including Elastic, also offer push-to-talk: holding the button keeps the reply playing until you start speaking.
+The server selects the model and issues a short-lived session credential. The browser connects to the selected service with that credential. In hands-free mode, speaking while the agent talks interrupts the reply, and FedFlow sends what you said to the agent. The direct OpenAI routes, including Elastic and Vercel, also offer push-to-talk: holding the button keeps the reply playing until you start speaking.
 
 The transcript stays visible during a specialist transfer. When the voice route changes, FedFlow starts a new session with the caller’s question and relevant conversation context. The outgoing agent announces an obvious transfer without asking for routing approval. The receiving specialist introduces itself, summarizes the question, and asks for confirmation before retrieving an answer. Its introductory response disables tool calls for that turn only. After confirmation or correction, it searches using the resolved question and context. Generated wording can vary.
 
@@ -86,8 +86,11 @@ These are existing Elasticsearch indices, not live calls to the source websites.
 | Medicare | `/api/medicare` | `search-medicare` | `semantic_text` |
 | IRS | `/api/irs` | `search-irs` | `semantic_text` |
 | BioGuide | `/api/bioguide` | `person` | `profileText_semantic` |
+| Vercel | `/api/vercel` | `vercel-docs` | `content_semantic` |
 
-VA, IRS, and BioGuide combine lexical and semantic retrieval using reciprocal rank fusion. The other routes use semantic retrieval. The indices must contain the expected fields, and their mapped inference endpoints must have healthy model allocations. Green index health does not establish inference readiness.
+Vercel is a transfer-only specialist: the app still opens on the Greeter, and any agent can hand a Vercel platform question to it.
+
+VA, IRS, BioGuide, and Vercel combine lexical and semantic retrieval using reciprocal rank fusion. The other routes use semantic retrieval. The indices must contain the expected fields, and their mapped inference endpoints must have healthy model allocations. Green index health does not establish inference readiness.
 
 First retrieval verification after starting the app:
 
@@ -114,7 +117,7 @@ Verify a running local server or deployment with the repeatable API smoke check:
 node --env-file=.env.local scripts/check-demo.mjs https://your-preview-deployment.vercel.app
 ```
 
-This checks the homepage, creates one short-lived Realtime token without printing it, and verifies nonempty results from all five Elasticsearch search routes. It exits nonzero on any failure and sends no email. Microphone capture, audio playback, interruption, and agent handoffs still require the browser rehearsal below.
+This checks the homepage, creates one short-lived Realtime token without printing it, and verifies nonempty results from all six Elasticsearch search routes. It exits nonzero on any failure and sends no email. Microphone capture, audio playback, interruption, and agent handoffs still require the browser rehearsal below.
 
 Before recording:
 

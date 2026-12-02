@@ -162,6 +162,13 @@ async function searchDocuments(
 
 const searchLabs = { index: "search-labs-blogs", semanticField: "body_semantic" }
 
+// Built by scripts/vercel-docs-index.mjs: one doc per page (_id is the URL), pre-chunked content_semantic.
+const vercelDocsSearch: SearchOptions = {
+    index: "vercel-docs",
+    semanticField: "content_semantic",
+    lexicalFields: ["title^3", "description^2", "content"],
+}
+
 function bioGuideNameLookup(query: string): string {
     // Give the strict name lookup a clean phrase from a voice question. When
     // there are multiple plausible names, leave the question intact for RRF.
@@ -224,4 +231,4 @@ async function handleSearch(
 }
 
 export type { SearchResult }
-export { handleSearch, searchDocuments, searchLabs, bioGuideSearch, extractBioGuideResults, extractBodyContentAndUrls }
+export { handleSearch, searchDocuments, searchLabs, vercelDocsSearch, bioGuideSearch, extractBioGuideResults, extractBodyContentAndUrls }

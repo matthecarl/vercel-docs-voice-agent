@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// Score retrieval strategies for the Vercel docs index against a set of questions
+// with known answer pages (scripts/vercel-docs-eval.json).
+//
+//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,hybrid] [--verbose]
+//
+// Questions whose expected pages are not in the index are skipped, so a partial
+// test index can be scored too.
+import { readFile } from "node:fs/promises"
+import { parseArgs } from "node:util"
+import { Client } from "@elastic/elasticsearch"
+
+const { values } = parseArgs({
+    options: {
+        index: { type: "string", default: "vercel-docs" },
+        variants: { type: "string" },
+        reranker: { type: "string", default: ".jina-reranker-v3" },
+        verbose: { type: "boolean", default: false },
+    },
+})
+
+const SIZE = 10
+const LEXICAL_FIELDS = ["title^3", "description^2", "content"]
+
+const bm25 = (q) => ({ standard: { query: { multi_match: { query: q, fields: LEXICAL_FIELDS } } } })
+const semantic = (q) => ({ standard: { query: { semantic: { field: "content_semantic", query: q } } } })
+const hybrid = (q, window) => ({ rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window } })
+// Weighted blend: min-max normalize each score list to 0-1, then sum with weights.
+const linear = (q, semanticWeight) => ({
+    linear: {
+        retrievers: [
+            { retriever: semantic(q), weight: semanticWeight, normalizer: "minmax" },
+            { retriever: bm25(q), weight: 1 - semanticWeight, normalizer: "minmax" },
+        ],
+        rank_window_size: 50,
+    },
+})
+const rerankOver = (retriever, q) => ({
+    text_similarity_reranker: {
+        retriever,
+        field: "content",
+        inference_id: values.reranker,
+        inference_text: q,
+        rank_window_size: 50,
+        // Send each page's 2 best chunks so long pages are not truncated by the reranker. The
+        // default chunks fill the reranker's window, and 50 pages of them can exceed its
+        // 200,000-token request limit, so keep them small.
+        chunk_rescorer: { size: 2, chunking_settings: { strategy: "sentence", max_chunk_size: 250, sentence_overlap: 0 } },
+    },
+})
+
+const VARIANTS = {
+    bm25,
+    semantic,
+    // rank_window_size defaults to size, which is what the index script's search does today.
+    hybrid: (q) => hybrid(q, SIZE),
+    hybrid_w50: (q) => hybrid(q, 50),
+    linear_70: (q) => linear(q, 0.7),
+    linear_85: (q) => linear(q, 0.85),
+    rerank: (q) => rerankOver(hybrid(q, 50), q),
+    rerank_semantic: (q) => rerankOver(semantic(q), q),
+}
+
+const node = process.env.ELASTICSEARCH_CAPSTONE_URL
+const apiKey = process.env.ELASTICSEARCH_CAPSTONE_API_KEY
+if (!node || !apiKey) throw new Error("Set ELASTICSEARCH_CAPSTONE_URL and ELASTICSEARCH_CAPSTONE_API_KEY")
+const client = new Client({ node, auth: { apiKey }, requestTimeout: 60000 })
+
+const variantNames = values.variants ? values.variants.split(",") : Object.keys(VARIANTS)
+for (const name of variantNames) if (!VARIANTS[name]) throw new Error(`Unknown variant ${name}`)
+
+const questions = JSON.parse(await readFile(new URL("./vercel-docs-eval.json", import.meta.url), "utf8"))
+const allExpected = [...new Set(questions.flatMap((q) => q.expected))]
+const present = await client.search({ index: values.index, size: allExpected.length, _source: false, query: { ids: { values: allExpected } } })
+const inIndex = new Set(present.hits.hits.map((hit) => hit._id))
+const scored = questions.filter((q) => q.expected.some((url) => inIndex.has(url)))
+console.log(`index ${values.index} | questions scored ${scored.length} of ${questions.length} (others have no answer page in the index)\n`)
+
+// The reranker on EIS is rate limited, so back off and retry on 429.
+async function searchWithRetry(request) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await client.search(request)
+        } catch (error) {
+            if (error.meta?.statusCode !== 429 || attempt >= 5) throw error
+            await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** attempt))
+        }
+    }
+}
+
+const results = {}
+for (const name of variantNames) {
+    results[name] = []
+    for (const q of scored) {
+        try {
+            const response = await searchWithRetry({ index: values.index, size: SIZE, _source: ["title"], retriever: VARIANTS[name](q.question) })
+            const ids = response.hits.hits.map((hit) => hit._id)
+            const rank = ids.findIndex((id) => q.expected.includes(id)) + 1 // 0 = not in top SIZE
+            results[name].push({ q, rank, top: response.hits.hits.slice(0, 3).map((hit) => hit._source.title) })
+        } catch (error) {
+            // Count a failed search as a miss, and say so, rather than lose the whole run.
+            console.error(`${name}: search failed for "${q.question}": ${error.meta?.statusCode ?? ""} ${error.message}`)
+            results[name].push({ q, rank: 0, top: ["(search failed)"], failed: true })
+        }
+    }
+    const failed = results[name].filter((r) => r.failed).length
+    if (failed) console.error(`${name}: ${failed} searches failed and count as misses`)
+}
+
+const pct = (n, d) => (d ? `${((100 * n) / d).toFixed(0)}%` : "-")
+const summarize = (rows) => {
+    const n = rows.length
+    const hit = (k) => rows.filter((r) => r.rank && r.rank <= k).length
+    const mrr = rows.reduce((sum, r) => sum + (r.rank ? 1 / r.rank : 0), 0) / (n || 1)
+    return { "@1": pct(hit(1), n), "@5": pct(hit(5), n), "@10": pct(hit(10), n), MRR: mrr.toFixed(3) }
+}
+
+console.log("Recall@k (right page in top k) and MRR@10, all questions:")
+console.table(Object.fromEntries(variantNames.map((name) => [name, summarize(results[name])])))
+
+console.log("Recall@5 by question type:")
+const types = [...new Set(scored.map((q) => q.type))]
+console.table(
+    Object.fromEntries(
+        variantNames.map((name) => [
+            name,
+            Object.fromEntries(types.map((t) => [`${t} (${scored.filter((q) => q.type === t).length})`, summarize(results[name].filter((r) => r.q.type === t))["@5"]])),
+        ]),
+    ),
+)
+
+if (values.verbose) {
+    for (const name of variantNames) {
+        const misses = results[name].filter((r) => r.rank !== 1)
+        if (!misses.length) continue
+        console.log(`\n${name}: not ranked #1`)
+        for (const r of misses) console.log(`  [${r.rank || "miss"}] ${r.q.question}\n        top 3: ${r.top.join(" | ")}`)
+    }
+}
