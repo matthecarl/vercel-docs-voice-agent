@@ -68,34 +68,31 @@ await check("realtime session", "/api/session", "POST", async (response) => {
 })
 
 const searches = [
-    ["Elastic", "elasticsearch", "How does semantic search work in Elasticsearch?"],
-    ["VA", "va", "How do veterans apply for health care benefits?"],
-    ["Medicare", "medicare", "When can I enroll in Medicare?"],
-    ["IRS", "irs", "How do I file a federal income tax return?"],
-    ["BioGuide", "bioguide", "Abraham Lincoln"],
-    ["Vercel", "vercel", "How do preview environment variables work?"],
+    "How do preview environment variables work?",
+    "How does Vercel AI Gateway handle model routing and provider fallbacks?",
 ]
-for (const [label, endpoint, query] of searches) {
-    await check(`${label} search`, `/api/${endpoint}?q=${encodeURIComponent(query)}`, "GET", async (response) => {
+for (const query of searches) {
+    await check(`vercel-docs search: ${query}`, `/api/docs/search?q=${encodeURIComponent(query)}`, "GET", async (response) => {
         const data = await response.json()
         if (
-            !Array.isArray(data.results) ||
-            !data.results.length ||
-            !data.results.every(
-                (result) =>
-                    result &&
-                    typeof result.title === "string" &&
-                    typeof result.body_content === "string" &&
-                    result.body_content.trim().length &&
-                    (result.url === null || typeof result.url === "string") &&
-                    Array.isArray(result.additional_urls),
+            data.index !== "vercel-docs" ||
+            !Array.isArray(data.documents) ||
+            !data.documents.length ||
+            !data.documents.every(
+                (doc) =>
+                    doc &&
+                    typeof doc.title === "string" &&
+                    Array.isArray(doc.passages) &&
+                    doc.passages.length &&
+                    (doc.url === null || typeof doc.url === "string"),
             )
         ) {
-            throw new Error("Expected nonempty normalized search results")
+            throw new Error("Expected nonempty Vercel docs results")
         }
-        return `count=${data.results.length} title=${safeTitle(data.results[0].title)}`
+        return `count=${data.documents.length} latencyMs=${data.latencyMs} top=${safeTitle(data.documents[0].title)}`
     })
 }
 
-console.log(`${failures ? "FAIL" : "PASS"} demo checks: ${7 - failures}/7 passed`)
+const total = 2 + searches.length
+console.log(`${failures ? "FAIL" : "PASS"} demo checks: ${total - failures}/${total} passed`)
 process.exitCode = failures ? 1 : 0

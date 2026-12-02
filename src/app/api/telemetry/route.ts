@@ -84,7 +84,7 @@ const SAMPLING_RATE = parseFloat(process.env.TELEMETRY_SAMPLING_RATE || "1.0") /
 const voiceProviders = new Map<string, string>(
     Object.values(VOICE_ROUTES).map(({ model, provider }) => [model, provider.toLowerCase()]),
 )
-const directModel = process.env.OPENAI_REALTIME_MODEL || VOICE_ROUTES.greeter.model
+const directModel = process.env.OPENAI_REALTIME_MODEL || VOICE_ROUTES["openai-direct"].model
 if (!voiceProviders.has(directModel)) voiceProviders.set(directModel, "openai")
 
 function voiceAttributes(eventData: Record<string, unknown>): Attributes {

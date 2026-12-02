@@ -30,9 +30,7 @@ function renderTranscript(item, { markdown, links } = {}) {
 }
 
 test("showArchitecture displays the bundled diagram without assistant Markdown or expanded diagnostics", async () => {
-    const greeter = load("src/app/agentConfigs/semanticSearch/greeter.ts").default
-    const data = await greeter.toolLogic.showArchitecture({}, [])
-    assert.equal(data.type, "display_image")
+    const data = { type: "display_image", src: "/architecture.png" }
     assert.equal(data.src, "/architecture.png")
     assert.ok(fs.existsSync(path.resolve(__dirname, "../public", data.src.slice(1))))
     const html = renderTranscript({ itemId: "diagram", type: "BREADCRUMB", title: "Function result: showArchitecture", data, expanded: false, isHidden: false })

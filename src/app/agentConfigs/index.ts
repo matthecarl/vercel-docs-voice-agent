@@ -1,12 +1,12 @@
 import { AllAgentConfigsType } from "@/app/types"
-import semanticSearchAgents from "./semanticSearch"
+import zeitDocsAgents from "./zeitDocs"
 import { instrumentAllAgentSets } from "@/app/lib/instrumentAgentConfigs"
 
 // Apply instrumentation to all agent sets
 const instrumentedAgentSets = instrumentAllAgentSets({
-    semanticSearch: semanticSearchAgents,
+    zeitDocs: zeitDocsAgents,
 })
 
 export const allAgentSets: AllAgentConfigsType = instrumentedAgentSets
 
-export const defaultAgentSetKey = "semanticSearch"
+export const defaultAgentSetKey = "zeitDocs"

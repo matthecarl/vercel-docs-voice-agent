@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react"
 
-export default function MicrophoneRequiredDialog({ onRetry, onSample }: { onRetry: () => void; onSample: () => void }) {
+export default function MicrophoneRequiredDialog({ onRetry, onDismiss }: { onRetry: () => void; onDismiss: () => void }) {
     const dialogRef = useRef<HTMLDialogElement>(null)
 
     useEffect(() => {
@@ -32,10 +32,10 @@ export default function MicrophoneRequiredDialog({ onRetry, onSample }: { onRetr
         >
             <p className="text-sm font-bold uppercase tracking-widest text-red-700">Microphone access required</p>
             <h1 id="microphone-required-title" className="mt-3 text-3xl font-bold leading-tight sm:text-4xl">
-                Enable your microphone for the call.
+                Enable your microphone for realtime voice.
             </h1>
             <p id="microphone-required-description" className="mt-5 text-lg leading-relaxed">
-                Realtime calls need microphone access, including when you type into the call. You can draft a handoff from a sample call without it.
+                Realtime voice sessions need microphone access, including when you type into a live session. Text chat and model comparison work without it.
             </p>
             <ol className="mt-6 list-decimal space-y-3 pl-6 text-base leading-relaxed">
                 <li>If a microphone permission prompt is open, choose <strong>Allow</strong>.</li>
@@ -47,7 +47,7 @@ export default function MicrophoneRequiredDialog({ onRetry, onSample }: { onRetr
                 <button className="btn btn-primary w-full justify-center" onClick={onRetry}>
                     I&apos;ve enabled my microphone — reconnect
                 </button>
-                <button className="btn btn-soft w-full justify-center" onClick={onSample}>Try sample call</button>
+                <button className="btn btn-soft w-full justify-center" onClick={onDismiss}>Use text chat instead</button>
             </div>
         </dialog>
     )

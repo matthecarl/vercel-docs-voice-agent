@@ -17,13 +17,12 @@ function matches(actual: string, expected: string): boolean {
 }
 
 export function proxy(request: NextRequest) {
-    // Require demo access for handoffs, voice credentials, email, and telemetry
-    // even when the rest of the app is public.
+    // Require demo access for paid model calls (chat, voice credentials, speech)
+    // and telemetry even when the rest of the app is public.
     const { pathname } = request.nextUrl
-    const requiresAccess = pathname.startsWith("/api/support/")
-        || /^\/api\/(?:session(?:\/gateway)?|sendEmail|telemetry)\/?$/.test(pathname)
+    const requiresAccess = /^\/api\/(?:session(?:\/gateway)?|chat|voice\/(?:transcribe|speech)|telemetry)\/?$/.test(pathname)
     // Skip the demo login entirely, in any environment. While on, anyone with the URL can
-    // start paid voice sessions, send email, and start handoffs. Unset it to restore the login.
+    // start paid model and voice sessions. Unset it to restore the login.
     const bypass = process.env.DEMO_ACCESS_BYPASS === "true"
     if (!bypass && (requiresAccess || process.env.DEMO_PASSWORD_ENABLED !== "false")) {
         const password = process.env.DEMO_PASSWORD
@@ -44,7 +43,7 @@ export function proxy(request: NextRequest) {
                     ...privateHeaders,
                     // A background telemetry request should never open a sign-in prompt.
                     ...(!/^\/api\/telemetry\/?$/.test(pathname) && {
-                        "WWW-Authenticate": 'Basic realm="FedFlow demo", charset="UTF-8"',
+                        "WWW-Authenticate": 'Basic realm="Zeit Docs demo", charset="UTF-8"',
                     }),
                 },
             })
@@ -67,7 +66,7 @@ export function proxy(request: NextRequest) {
     }
 
     // The password is only for this gate; downstream handlers must not log or
-    // forward it to OpenAI, Elasticsearch, or telemetry.
+    // forward it to AI Gateway, OpenAI, Elasticsearch, or telemetry.
     const headers = new Headers(request.headers)
     headers.delete("authorization")
     const response = NextResponse.next({ request: { headers } })
@@ -78,7 +77,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-    // The SDK's queue callback uses Vercel's consumer authentication. Keep all
-    // app routes and unused Workflow webhook paths behind the demo gate.
-    matcher: "/((?!\\.well-known/workflow/v1/flow/?$).*)",
+    // Gate every path, including static assets, while the demo login is on.
+    matcher: "/:path*",
 }

@@ -8,14 +8,11 @@ import { Header } from "./components/Header"
 import { Main } from "./components/Main"
 import BottomToolbar from "./components/BottomToolbar"
 import MicrophoneRequiredDialog from "./components/MicrophoneRequiredDialog"
-import { SupportHandoffDialog } from "./components/SupportHandoffDialog"
 
 // Custom hooks
 import { useAgentSelection } from "./hooks/useAgentSelection"
 import { useRealtimeConnection } from "./hooks/useRealtimeConnection"
 import { useEventsPaneState } from "./hooks/useEventsPaneState"
-import { SUPPORT_AGENT, useSupportHandoff } from "./hooks/useSupportHandoff"
-import { useTranscript } from "./contexts/TranscriptContext"
 
 // Loading component for Suspense
 function Loading() {
@@ -63,8 +60,6 @@ function Logic() {
         useAgentSelection()
 
     const { isEventsPaneExpanded, setIsEventsPaneExpanded } = useEventsPaneState()
-    const { transcriptItems } = useTranscript()
-    const handoff = useSupportHandoff(transcriptItems)
 
     const {
         sessionStatus,
@@ -107,19 +102,18 @@ function Logic() {
 
             {isVoiceSwitchPending && (
                 <div className="app-container app-alert" role="status">
-                    <div className="audio-notice">Waiting for this reply to finish before switching specialists.</div>
+                    <div className="audio-notice">Waiting for this reply to finish before switching models.</div>
                 </div>
             )}
 
-            {microphoneRequired && !handoff.open && (
-                <MicrophoneRequiredDialog onRetry={onToggleConnection} onSample={handoff.openSample} />
+            {microphoneRequired && (
+                <MicrophoneRequiredDialog onRetry={onToggleConnection} onDismiss={() => window.location.reload()} />
             )}
-            <SupportHandoffDialog handoff={handoff} />
 
             {audioPlaybackBlocked && (
                 <div className="app-container app-alert" role="status">
                     <div className="audio-notice">
-                        <span>You’re connected. Tap to hear your specialist.</span>
+                        <span>You’re connected. Tap to hear the model.</span>
                         <button className="btn btn-primary" onClick={retryAudioPlayback}>Enable audio</button>
                     </div>
                 </div>
@@ -147,11 +141,6 @@ function Logic() {
                 isEventsPaneExpanded={isEventsPaneExpanded}
                 sessionStatus={sessionStatus}
                 selectedAgentName={selectedAgentName}
-                canDraftHandoff={selectedAgentName === SUPPORT_AGENT && handoff.canDraft}
-                hasHandoffRun={handoff.hasRun}
-                onDraftHandoff={handoff.openCall}
-                onViewHandoff={handoff.view}
-                onSampleCall={handoff.openSample}
             />
 
             <BottomToolbar

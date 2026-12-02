@@ -1,5 +1,4 @@
 import type { NextConfig } from "next"
-import { withWorkflow } from "workflow/next"
 import packageJson from "./package.json"
 
 const nextConfig: NextConfig = {
@@ -10,4 +9,4 @@ const nextConfig: NextConfig = {
     productionBrowserSourceMaps: true,
 }
 
-export default withWorkflow(nextConfig)
+export default nextConfig

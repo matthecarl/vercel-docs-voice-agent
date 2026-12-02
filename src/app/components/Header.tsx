@@ -1,6 +1,7 @@
 import React from "react"
 import Image from "next/image"
 import { AgentConfig } from "@/app/types"
+import { getVoiceRoute } from "@/app/lib/voice-routes"
 
 interface HeaderProps {
     selectedAgentName: string
@@ -23,9 +24,9 @@ export function Header({ selectedAgentName, selectedAgentConfigSet, onAgentChang
                 </div>
                 {selectedAgentConfigSet && (
                     <div className="header-controls">
-                        <label htmlFor="agent-select" className="control-label">Agent</label>
+                        <label htmlFor="agent-select" className="control-label">Model</label>
                         <select id="agent-select" value={selectedAgentName} onChange={onAgentChange} disabled={agentSelectionDisabled} className="select">
-                            {selectedAgentConfigSet.map((agent) => <option key={agent.name} value={agent.name}>{agent.name === "greeter" ? "Greeter" : agent.name}</option>)}
+                            {selectedAgentConfigSet.map((agent) => <option key={agent.name} value={agent.name}>{getVoiceRoute(agent.name)?.label ?? agent.name}</option>)}
                         </select>
                     </div>
                 )}
