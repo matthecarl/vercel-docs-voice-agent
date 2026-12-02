@@ -61,7 +61,7 @@ The receiving model introduces itself and picks up the caller's pending question
                 user_question: {
                     type: "string",
                     description:
-                        "The caller's pending Vercel question for the next model, resolving references from earlier turns. Use an empty string when the caller only asked to switch.",
+                        "A Vercel question the caller asked that has not been answered yet, resolving references from earlier turns. Use an empty string when the last question was already answered or the caller only asked to switch.",
                 },
                 destination_agent: {
                     type: "string",
@@ -80,7 +80,7 @@ function transferInstructions(name: VoiceProfileId, destinations: VoiceProfileId
 You are ${VOICE_ROUTES[name].label} by ${VOICE_ROUTES[name].provider}. If asked which model you are, say so.
 The caller can switch to another realtime voice model by voice at any time: ${destinations.map((other) => VOICE_ROUTES[other].label).join(", ")}.
 - When the caller asks to switch, talk to, or try another model, say one short sentence such as "Switching you to Gemini now." and call transferAgents in the same turn. Do not ask for confirmation and do not call searchVercelDocs in that response.
-- Put the caller's pending Vercel question in user_question (empty if they only asked to switch) and what has been answered so far in conversation_context.
+- Put only an unanswered Vercel question in user_question. Leave it empty when you already answered the last question or the caller only asked to switch. Summarize what has been answered so far in conversation_context.
 - Never switch on your own initiative; every model answers from the same Vercel docs.
 - If the caller asks for a model that is not available, name the available ones.
 `
