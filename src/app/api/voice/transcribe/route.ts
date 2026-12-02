@@ -1,5 +1,5 @@
 import { transcribe } from "ai"
-import { getTranscriptionModel, providerLabel } from "@/app/lib/models"
+import { getTranscriptionModel, modelDisplayName } from "@/app/lib/models"
 import { describeModelError, getGateway, recordModelUsage } from "@/app/lib/server/gateway"
 
 export const maxDuration = 60
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
             { headers },
         )
     } catch (error) {
-        const failure = describeModelError(error, `${providerLabel(model.provider)} ${model.label}`)
+        const failure = describeModelError(error, modelDisplayName(model))
         recordModelUsage({
             operation: "transcription",
             model: model.id,

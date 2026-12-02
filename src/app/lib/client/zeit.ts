@@ -1,0 +1,249 @@
+// Browser helpers for Zeit Docs: chat/compare streaming, recorded-utterance
+// transcription, and speech playback. All model calls go through server routes;
+// no credentials reach the browser.
+
+export interface RetrievedDocument {
+    rank: number
+    id: string
+    title: string
+    url: string | null
+    score: number | null
+    passages: string[]
+}
+
+export interface RetrievalPayload {
+    query: string
+    index: string
+    strategy: string
+    latencyMs: number
+    documents: RetrievedDocument[]
+}
+
+export interface AnswerMetrics {
+    retrievalMs: number
+    timeToFirstTokenMs: number | null
+    totalMs: number
+    inputTokens: number | null
+    outputTokens: number | null
+    totalTokens: number | null
+    reasoningTokens: number | null
+    costUsd: number | null
+    finishReason: string | null
+    responseModel: string | null
+    resolvedProvider: string | null
+    generationId: string | null
+}
+
+export type ChatStreamEvent =
+    | ({ type: "retrieval" } & RetrievalPayload)
+    | { type: "start"; model: string; provider: string; label: string }
+    | { type: "delta"; model: string; text: string }
+    | { type: "done"; model: string; metrics: AnswerMetrics }
+    | { type: "error"; model?: string; scope?: "retrieval"; code?: string; message: string; partial?: boolean }
+    | { type: "end" }
+
+export interface ChatTurnPayload {
+    role: "user" | "assistant"
+    content: string
+}
+
+/** POST /api/chat and dispatch each NDJSON event as it arrives. */
+export async function streamChat(
+    models: string[],
+    messages: ChatTurnPayload[],
+    onEvent: (event: ChatStreamEvent) => void,
+    signal?: AbortSignal,
+): Promise<void> {
+    const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ models, messages }),
+        signal,
+        cache: "no-store",
+    })
+    if (!response.ok || !response.body) {
+        const data = await response.json().catch(() => null)
+        throw new Error(typeof data?.error === "string" ? data.error : `The request failed (HTTP ${response.status}).`)
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    for (;;) {
+        const { value, done } = await reader.read()
+        buffer += decoder.decode(value, { stream: !done })
+        let newline = buffer.indexOf("\n")
+        while (newline >= 0) {
+            const line = buffer.slice(0, newline).trim()
+            buffer = buffer.slice(newline + 1)
+            if (line) onEvent(JSON.parse(line) as ChatStreamEvent)
+            newline = buffer.indexOf("\n")
+        }
+        if (done) break
+    }
+    if (buffer.trim()) onEvent(JSON.parse(buffer) as ChatStreamEvent)
+}
+
+export interface TranscriptionResult {
+    text: string
+    model: string
+    provider: string
+    latencyMs: number
+    language: string | null
+    durationSeconds: number | null
+}
+
+export async function transcribeRecording(audio: Blob, model: string, signal?: AbortSignal): Promise<TranscriptionResult> {
+    const form = new FormData()
+    form.set("model", model)
+    form.set("audio", audio, "utterance.wav")
+    const response = await fetch("/api/voice/transcribe", { method: "POST", body: form, signal, cache: "no-store" })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "Transcription failed.")
+    return data as TranscriptionResult
+}
+
+export interface SpeechResult {
+    url: string
+    model: string
+    voice: string
+    latencyMs: number
+    bytes: number
+}
+
+export async function synthesizeSpeech(text: string, model: string, voice: string | undefined, signal?: AbortSignal): Promise<SpeechResult> {
+    const response = await fetch("/api/voice/speech", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, model, voice }),
+        signal,
+        cache: "no-store",
+    })
+    if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(typeof data?.error === "string" ? data.error : "Speech generation failed.")
+    }
+    const blob = await response.blob()
+    return {
+        url: URL.createObjectURL(blob),
+        model: response.headers.get("x-zeit-model") ?? model,
+        voice: response.headers.get("x-zeit-voice") ?? voice ?? "default",
+        latencyMs: Number(response.headers.get("x-zeit-latency-ms")) || 0,
+        bytes: blob.size,
+    }
+}
+
+// ---- Recording -------------------------------------------------------------
+
+const TARGET_SAMPLE_RATE = 16_000
+export const MAX_RECORDING_MS = 60_000
+
+/** Re-encode any browser recording as 16 kHz mono 16-bit WAV, which every STT model accepts. */
+export async function toWav(recording: Blob): Promise<Blob> {
+    const AudioContextClass = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const context = new AudioContextClass()
+    let decoded: AudioBuffer
+    try {
+        decoded = await context.decodeAudioData(await recording.arrayBuffer())
+    } finally {
+        void context.close()
+    }
+    const length = Math.max(1, Math.ceil(decoded.duration * TARGET_SAMPLE_RATE))
+    const offline = new OfflineAudioContext(1, length, TARGET_SAMPLE_RATE)
+    const source = offline.createBufferSource()
+    source.buffer = decoded
+    source.connect(offline.destination)
+    source.start()
+    const samples = (await offline.startRendering()).getChannelData(0)
+
+    const buffer = new ArrayBuffer(44 + samples.length * 2)
+    const view = new DataView(buffer)
+    const writeString = (offset: number, value: string) => {
+        for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i))
+    }
+    writeString(0, "RIFF")
+    view.setUint32(4, 36 + samples.length * 2, true)
+    writeString(8, "WAVE")
+    writeString(12, "fmt ")
+    view.setUint32(16, 16, true)
+    view.setUint16(20, 1, true)
+    view.setUint16(22, 1, true)
+    view.setUint32(24, TARGET_SAMPLE_RATE, true)
+    view.setUint32(28, TARGET_SAMPLE_RATE * 2, true)
+    view.setUint16(32, 2, true)
+    view.setUint16(34, 16, true)
+    writeString(36, "data")
+    view.setUint32(40, samples.length * 2, true)
+    for (let i = 0; i < samples.length; i += 1) {
+        const sample = Math.max(-1, Math.min(1, samples[i]))
+        view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
+    }
+    return new Blob([buffer], { type: "audio/wav" })
+}
+
+export class UtteranceRecorder {
+    private recorder: MediaRecorder | null = null
+    private stream: MediaStream | null = null
+    private chunks: Blob[] = []
+    private timer: ReturnType<typeof setTimeout> | null = null
+    startedAt = 0
+
+    async start(onAutoStop: () => void): Promise<void> {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+        this.chunks = []
+        this.recorder = new MediaRecorder(this.stream)
+        this.recorder.addEventListener("dataavailable", (event) => {
+            if (event.data.size) this.chunks.push(event.data)
+        })
+        this.recorder.start()
+        this.startedAt = Date.now()
+        this.timer = setTimeout(onAutoStop, MAX_RECORDING_MS)
+    }
+
+    async stop(): Promise<Blob> {
+        const recorder = this.recorder
+        if (!recorder) throw new Error("Not recording.")
+        const stopped = new Promise<void>((resolve) => recorder.addEventListener("stop", () => resolve(), { once: true }))
+        if (recorder.state !== "inactive") recorder.stop()
+        await stopped
+        this.release()
+        const recording = new Blob(this.chunks, { type: recorder.mimeType || "audio/webm" })
+        if (recording.size < 1000) throw new Error("No speech was recorded.")
+        return toWav(recording)
+    }
+
+    cancel() {
+        if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop()
+        this.release()
+    }
+
+    private release() {
+        if (this.timer) clearTimeout(this.timer)
+        this.timer = null
+        this.stream?.getTracks().forEach((track) => track.stop())
+        this.stream = null
+        this.recorder = null
+    }
+}
+
+// ---- Formatting ------------------------------------------------------------
+
+export function formatMs(value: number | null | undefined): string {
+    if (value === null || value === undefined) return "—"
+    return value >= 1000 ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)} s` : `${Math.round(value)} ms`
+}
+
+export function formatCost(value: number | null | undefined): string {
+    if (value === null || value === undefined) return "—"
+    if (value === 0) return "$0"
+    return value < 0.01 ? `$${value.toFixed(5)}` : `$${value.toFixed(3)}`
+}
+
+export function formatTokens(value: number | null | undefined): string {
+    if (value === null || value === undefined) return "—"
+    return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
+}
+
+/** Citation numbers used in an answer, e.g. "[1][3]" → {1, 3}. */
+export function citedRanks(text: string): Set<number> {
+    return new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((match) => Number(match[1])))
+}

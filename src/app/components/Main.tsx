@@ -2,7 +2,7 @@ import React from "react"
 import Transcript from "./Transcript"
 import Events from "./Events"
 import AudioDancerComponent from "./AudioDancerComponent"
-import { SessionStatus } from "@/app/types"
+import { AgentConfig, SessionStatus } from "@/app/types"
 import { getVoiceRoute } from "@/app/lib/voice-routes"
 
 interface MainProps {
@@ -15,6 +15,9 @@ interface MainProps {
     isEventsPaneExpanded: boolean
     sessionStatus: SessionStatus
     selectedAgentName: string
+    selectedAgentConfigSet: AgentConfig[] | null
+    onAgentChange: (agentName: string) => void
+    agentSelectionDisabled: boolean
 }
 
 export function Main({
@@ -27,6 +30,9 @@ export function Main({
     isEventsPaneExpanded,
     sessionStatus,
     selectedAgentName,
+    selectedAgentConfigSet,
+    onAgentChange,
+    agentSelectionDisabled,
 }: MainProps) {
     const sessionLabel = sessionStatus === "CONNECTED" ? "Live conversation" : sessionStatus === "CONNECTING" ? "Connecting voice…" : "Session paused"
     const statusDot = sessionStatus === "CONNECTED" ? "bg-emerald-500" : sessionStatus === "CONNECTING" ? "bg-amber-500" : "bg-slate-300"
@@ -40,8 +46,25 @@ export function Main({
                         <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot}`} />
                         {sessionLabel}
                     </span>
-                    <span className="agent-badge">Realtime voice</span>
-                    {route && <span className="text-sm text-slate-600">{route.provider} · {route.label}</span>}
+                    {selectedAgentConfigSet && (
+                        <select
+                            aria-label="Realtime voice model"
+                            className="select realtime-select"
+                            value={selectedAgentName}
+                            onChange={(event) => onAgentChange(event.target.value)}
+                            disabled={agentSelectionDisabled}
+                        >
+                            {selectedAgentConfigSet.map((agent) => {
+                                const option = getVoiceRoute(agent.name)
+                                return (
+                                    <option key={agent.name} value={agent.name}>
+                                        {option ? `${option.provider} · ${option.label}` : agent.name}
+                                    </option>
+                                )
+                            })}
+                        </select>
+                    )}
+                    {route && <span className="model-id">{route.model} · {route.transport === "gateway" ? "AI Gateway" : "direct WebRTC"}</span>}
                 </div>
                 <div className="handoff-actions" role="group" aria-label="Voice activity">
                     <div className="session-visual" aria-hidden="true">

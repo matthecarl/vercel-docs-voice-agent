@@ -1,5 +1,5 @@
 import { streamText } from "ai"
-import { getReasoningModel, MAX_COMPARE_MODELS, providerLabel, type ReasoningModel } from "@/app/lib/models"
+import { getReasoningModel, MAX_COMPARE_MODELS, modelDisplayName, type ReasoningModel } from "@/app/lib/models"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { retrieveVercelDocs, RetrievalError } from "@/app/lib/server/retrieval"
 import { buildGroundedSystemPrompt, readChatTurns, retrievalQuery, type ChatTurn } from "@/app/lib/server/grounding"
@@ -86,7 +86,7 @@ async function runModel(
     send: (event: Record<string, unknown>) => void,
     retrievalLatencyMs: number,
 ) {
-    const label = `${providerLabel(model.provider)} ${model.label}`
+    const label = modelDisplayName(model)
     const started = performance.now()
     let firstTokenMs: number | undefined
     let text = ""

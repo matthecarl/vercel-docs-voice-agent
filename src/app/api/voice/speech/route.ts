@@ -1,5 +1,5 @@
 import { generateSpeech } from "ai"
-import { getSpeechModel, providerLabel } from "@/app/lib/models"
+import { getSpeechModel, modelDisplayName } from "@/app/lib/models"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { describeModelError, getGateway, recordModelUsage } from "@/app/lib/server/gateway"
 import { toSpeakableText } from "@/app/lib/server/grounding"
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
             },
         })
     } catch (error) {
-        const failure = describeModelError(error, `${providerLabel(model.provider)} ${model.label}`)
+        const failure = describeModelError(error, modelDisplayName(model))
         recordModelUsage({
             operation: "speech",
             model: model.id,

@@ -128,17 +128,6 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                                 </div>
                             )
                         } else if (type === "BREADCRUMB") {
-                            if (title === "Function result: showArchitecture" && data?.type === "display_image" && data.src === "/architecture.png") {
-                                return (
-                                    <figure key={itemId} className="overflow-hidden rounded-xl border border-slate-200 bg-white p-3">
-                                        <figcaption className="mb-3 text-sm font-semibold text-slate-900">Application architecture</figcaption>
-                                        <a href="/architecture.png" target="_blank" rel="noopener noreferrer" aria-label="Open architecture diagram at full size">
-                                            <Image src="/architecture.png" alt="Application architecture diagram" width={1526} height={1462} sizes="(max-width: 1024px) 100vw, 760px" className="h-auto w-full" />
-                                        </a>
-                                        <p className="mt-2 text-xs text-slate-500">Select the diagram to open it at full size.</p>
-                                    </figure>
-                                )
-                            }
                             return (
                                 <div
                                     key={itemId}

@@ -1,5 +1,7 @@
 import type { Config } from "tailwindcss"
 
+// Geist-inspired palette (https://vercel.com/geist): neutral grays, black
+// primary actions, and Vercel blue for links and focus.
 export default {
     content: [
         "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
@@ -11,19 +13,20 @@ export default {
             colors: {
                 background: "var(--background)",
                 foreground: "var(--foreground)",
-                primary: "#153385", // Deep Blue
-                secondary: "#48EFCF", // Teal
-                accent: "#FEC514", // Yellow
-                light: "#F5F7FA", // Light Gray
-                dark: "#101C3F", // Navy
-                pink: "#F04E98", // Bright Pink
-                coral: "#FF957D", // Soft Coral
-                blue: "#0B64DD", // Vivid Blue
+                primary: "#000000",
+                secondary: "#50E3C2",
+                accent: "#F5A623",
+                light: "#FAFAFA",
+                dark: "#0A0A0A",
+                pink: "#E5484D",
+                coral: "#FF6166",
+                blue: "#0070F3",
             },
             fontFamily: {
-                inter: ["Inter", "sans-serif"],
-                mono: ["Space Mono", "monospace"],
-                mierb: ["MierB", "sans-serif"],
+                sans: ["var(--font-geist-sans)", "system-ui", "sans-serif"],
+                inter: ["var(--font-geist-sans)", "system-ui", "sans-serif"],
+                mono: ["var(--font-geist-mono)", "ui-monospace", "monospace"],
+                mierb: ["var(--font-geist-sans)", "system-ui", "sans-serif"],
             },
         },
     },

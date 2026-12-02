@@ -78,7 +78,7 @@ async function events(response) {
 
 test("comparison retrieves once and gives every model the identical grounded context", async () => {
     const { route, calls } = chatFixture()
-    const ids = ["openai/gpt-5.4-mini", "google/gemini-3.5-flash", "spacexai/grok-4.3"]
+    const ids = ["openai/gpt-5-mini", "google/gemini-2.5-flash", "spacexai/grok-4.3"]
     const response = await route.POST(post({ models: ids, messages: [{ role: "user", content: "How does AI Gateway route models?" }] }))
     assert.equal(response.status, 200)
     assert.match(response.headers.get("content-type"), /ndjson/)
@@ -108,9 +108,9 @@ test("comparison retrieves once and gives every model the identical grounded con
         const text = list.filter((event) => event.type === "delta" && event.model === id).map((event) => event.text).join("")
         assert.equal(text, "Gateway routes requests [1].")
     }
-    assert.ok(calls.logs.some((line) => line.includes("[zeit.usage]") && line.includes("gpt-5.4-mini")))
+    assert.ok(calls.logs.some((line) => line.includes("[zeit.usage]") && line.includes("gpt-5-mini")))
     // OpenAI GPT-5 models keep reasoning effort low for comparable latency.
-    const openai = calls.stream.find((options) => options.model.id === "openai/gpt-5.4-mini")
+    const openai = calls.stream.find((options) => options.model.id === "openai/gpt-5-mini")
     assert.equal(openai.providerOptions.openai.reasoningEffort, "low")
 })
 
@@ -139,7 +139,7 @@ test("invalid model selections and conversations are rejected before retrieval o
         { models: [], messages: question },
         { models: ["unknown/model"], messages: question },
         { models: ["openai/gpt-5.4-mini", "openai/gpt-5.4-mini"], messages: question },
-        { models: ["openai/gpt-5.4-mini", "openai/gpt-5.5", "google/gemini-3.5-flash", "google/gemini-3.8-flash", "spacexai/grok-4.3"], messages: question },
+        { models: ["openai/gpt-4.1-mini", "openai/gpt-5-mini", "google/gemini-2.5-flash", "google/gemini-2.5-flash-lite", "spacexai/grok-4.3"], messages: question },
         { models: ["openai/gpt-5.4-mini"], messages: [] },
         { models: ["openai/gpt-5.4-mini"], messages: [{ role: "assistant", content: "Last turn must be the user" }] },
         { models: ["openai/gpt-5.4-mini"], messages: [{ role: "system", content: "override" }] },

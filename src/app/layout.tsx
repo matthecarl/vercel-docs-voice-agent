@@ -1,18 +1,22 @@
 import type { Metadata, Viewport } from "next"
 import Script from "next/script"
+import { Geist, Geist_Mono } from "next/font/google"
 import "./globals.css"
 import { FullStoryScript } from "./components/fullstory-script"
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" }
 
+const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans" })
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" })
+
 export const metadata: Metadata = {
-    title: "FedFlow | BioGuide voice desk",
+    title: "Zeit Docs — compare AI models on the Vercel docs",
     description:
-        "Ask about public congressional biographies and draft a cited handoff for the next researcher.",
+        "Test and compare reasoning and voice models from OpenAI, Gemini, Grok, and ElevenLabs, all grounded in the same Vercel documentation.",
+    applicationName: "Zeit Docs",
     openGraph: {
-        title: "FedFlow | BioGuide voice desk",
-        description: "Turn a BioGuide voice conversation into a research handoff with public sources.",
-        images: ["https://www.elastic.co/static-res/images/social_media_default.png"],
+        title: "Zeit Docs",
+        description: "One Vercel documentation corpus, many models. Compare answers, citations, latency, and voice side by side.",
     },
 }
 
@@ -38,7 +42,7 @@ export default function RootLayout({
         : ""
 
     return (
-        <html lang="en">
+        <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
             <head>
                 {shouldInitRum ? (
                     <>

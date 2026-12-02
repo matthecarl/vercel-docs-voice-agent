@@ -1,0 +1,422 @@
+"use client"
+
+import React, { useEffect, useRef, useState } from "react"
+import ReactMarkdown from "react-markdown"
+import { remarkTranscriptLinks } from "@/app/lib/transcript-links"
+import {
+    PROVIDERS,
+    REASONING_MODELS,
+    SPEECH_MODELS,
+    TRANSCRIPTION_MODELS,
+    getSpeechModel,
+    type ProviderId,
+} from "@/app/lib/models"
+import {
+    MAX_RECORDING_MS,
+    UtteranceRecorder,
+    citedRanks,
+    formatCost,
+    formatMs,
+    formatTokens,
+    synthesizeSpeech,
+    type AnswerMetrics,
+    type RetrievalPayload,
+    type RetrievedDocument,
+    type SpeechResult,
+} from "@/app/lib/client/zeit"
+
+const PROVIDER_COLORS: Record<ProviderId, string> = {
+    openai: "#10a37f",
+    google: "#4285f4",
+    xai: "#0a0a0a",
+    elevenlabs: "#7c3aed",
+    anthropic: "#d97757",
+}
+
+export function VercelMark({ size = 22 }: { size?: number }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 76 65" aria-hidden="true">
+            <path d="M37.5274 0L75.0548 65H0L37.5274 0Z" fill="currentColor" />
+        </svg>
+    )
+}
+
+export function ProviderBadge({ provider }: { provider: ProviderId }) {
+    return (
+        <span className="provider-badge">
+            <span className="provider-dot" style={{ background: PROVIDER_COLORS[provider] }} />
+            {PROVIDERS[provider].label}
+        </span>
+    )
+}
+
+/** Persist a small UI preference in localStorage after hydration. */
+export function usePersistentState<T extends string | boolean | string[]>(
+    key: string,
+    initial: T,
+    isValid: (value: unknown) => value is T,
+): [T, (value: T) => void] {
+    const [value, setValue] = useState<T>(initial)
+    useEffect(() => {
+        try {
+            const raw = localStorage.getItem(key)
+            if (raw === null) return
+            const parsed: unknown = JSON.parse(raw)
+            if (isValid(parsed)) setValue(parsed)
+        } catch {
+            // Ignore unreadable preferences.
+        }
+    }, [key])
+    const update = (next: T) => {
+        setValue(next)
+        try {
+            localStorage.setItem(key, JSON.stringify(next))
+        } catch {
+            // Storage can be unavailable (private mode); keep the in-memory value.
+        }
+    }
+    return [value, update]
+}
+
+export const isReasoningId = (value: unknown): value is string => REASONING_MODELS.some((model) => model.id === value)
+export const isTranscriptionId = (value: unknown): value is string => TRANSCRIPTION_MODELS.some((model) => model.id === value)
+export const isSpeechId = (value: unknown): value is string => SPEECH_MODELS.some((model) => model.id === value)
+export const isString = (value: unknown): value is string => typeof value === "string"
+export const isBoolean = (value: unknown): value is boolean => typeof value === "boolean"
+
+function groupByProvider<T extends { provider: ProviderId }>(items: T[]) {
+    const groups = new Map<ProviderId, T[]>()
+    for (const item of items) groups.set(item.provider, [...(groups.get(item.provider) ?? []), item])
+    return [...groups.entries()]
+}
+
+export function ReasoningModelSelect({ id, value, onChange, disabled }: { id: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+    return (
+        <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
+            {groupByProvider(REASONING_MODELS).map(([provider, models]) => (
+                <optgroup key={provider} label={PROVIDERS[provider].label}>
+                    {models.map((model) => (
+                        <option key={model.id} value={model.id}>
+                            {model.label}
+                            {model.requiresCredits ? " (Gateway credits)" : ""}
+                        </option>
+                    ))}
+                </optgroup>
+            ))}
+        </select>
+    )
+}
+
+export function TranscriptionModelSelect({ id, value, onChange, disabled }: { id: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+    return (
+        <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
+            {TRANSCRIPTION_MODELS.map((model) => (
+                <option key={model.id} value={model.id}>
+                    {PROVIDERS[model.provider].label} · {model.label}
+                </option>
+            ))}
+        </select>
+    )
+}
+
+export function SpeechModelSelect({
+    id,
+    model,
+    voice,
+    onChange,
+    disabled,
+}: {
+    id: string
+    model: string
+    voice: string
+    onChange: (model: string, voice: string) => void
+    disabled?: boolean
+}) {
+    const selected = getSpeechModel(model)
+    return (
+        <div className="space-y-2">
+            <select
+                id={id}
+                className="select"
+                value={model}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.value, getSpeechModel(event.target.value)?.voices[0]?.id ?? "")}
+            >
+                {SPEECH_MODELS.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                        {PROVIDERS[candidate.provider].label} · {candidate.label}
+                        {candidate.requiresCredits ? " (Gateway credits)" : ""}
+                    </option>
+                ))}
+            </select>
+            <select
+                aria-label="Voice"
+                className="select"
+                value={voice}
+                disabled={disabled || !selected?.voices.length}
+                onChange={(event) => onChange(model, event.target.value)}
+            >
+                {selected?.voices.length ? (
+                    selected.voices.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                            Voice: {candidate.label}
+                        </option>
+                    ))
+                ) : (
+                    <option value="">Voice: provider default</option>
+                )}
+            </select>
+        </div>
+    )
+}
+
+/** Markdown answer with [n] citations linked to the retrieved document. */
+export function AnswerMarkdown({ text, documents, streaming }: { text: string; documents: RetrievedDocument[]; streaming?: boolean }) {
+    const linked = text.replace(/\[(\d{1,2})\](?!\()/g, (match, rank: string) =>
+        documents[Number(rank) - 1] ? `[\\[${rank}\\]](#cite-${rank})` : match,
+    )
+    return (
+        <div className={`answer${streaming ? " caret" : ""}`}>
+            <ReactMarkdown
+                remarkPlugins={streaming ? undefined : [remarkTranscriptLinks]}
+                components={{
+                    img: () => null,
+                    a: ({ href, children }) => {
+                        const cite = href?.match(/^#cite-(\d+)$/)
+                        if (cite) {
+                            const doc = documents[Number(cite[1]) - 1]
+                            return doc?.url ? (
+                                <a className="cite" href={doc.url} target="_blank" rel="noopener noreferrer" title={doc.title}>
+                                    {cite[1]}
+                                </a>
+                            ) : (
+                                <span className="cite" title={doc?.title}>{cite[1]}</span>
+                            )
+                        }
+                        return (
+                            <a href={href} target="_blank" rel="noopener noreferrer">
+                                {children}
+                            </a>
+                        )
+                    },
+                }}
+            >
+                {linked}
+            </ReactMarkdown>
+        </div>
+    )
+}
+
+export function SourcesPanel({
+    retrieval,
+    answerText,
+    defaultOpen = false,
+    label,
+}: {
+    retrieval: RetrievalPayload
+    answerText?: string
+    defaultOpen?: boolean
+    label?: string
+}) {
+    const cited = answerText ? citedRanks(answerText) : new Set<number>()
+    return (
+        <details className="sources" open={defaultOpen}>
+            <summary>
+                {label ?? "Sources"} · {retrieval.documents.length} documents
+                {answerText ? ` · ${cited.size} cited` : ""}
+            </summary>
+            <div className="pb-2">
+                {retrieval.documents.map((doc) => (
+                    <div key={doc.id} className="source">
+                        <div className="source-title">
+                            <span className="source-rank">[{doc.rank}]</span>
+                            {doc.url ? (
+                                <a href={doc.url} target="_blank" rel="noopener noreferrer">
+                                    {doc.title}
+                                </a>
+                            ) : (
+                                <span>{doc.title}</span>
+                            )}
+                            {cited.has(doc.rank) && <span className="tag tag-blue">cited</span>}
+                        </div>
+                        {doc.url && <div className="source-url">{doc.url}</div>}
+                        {doc.passages.map((passage, index) => (
+                            <p key={index} className="passage">
+                                {passage}
+                            </p>
+                        ))}
+                    </div>
+                ))}
+                {!retrieval.documents.length && <p className="notice">No matching documentation was found.</p>}
+            </div>
+        </details>
+    )
+}
+
+export function Metric({ label, value, best }: { label: string; value: string; best?: boolean }) {
+    return (
+        <div className={`metric${best ? " metric-best" : ""}`}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+        </div>
+    )
+}
+
+export function AnswerMetricsList({ metrics }: { metrics: AnswerMetrics }) {
+    return (
+        <dl className="metrics" aria-label="Response metrics">
+            <Metric label="TTFT" value={formatMs(metrics.timeToFirstTokenMs)} />
+            <Metric label="Total" value={formatMs(metrics.totalMs)} />
+            <Metric label="Tokens" value={`${formatTokens(metrics.inputTokens)} in / ${formatTokens(metrics.outputTokens)} out`} />
+            {!!metrics.reasoningTokens && <Metric label="Reasoning" value={formatTokens(metrics.reasoningTokens)} />}
+            <Metric label="Cost" value={formatCost(metrics.costUsd)} />
+            <Metric label="Retrieval" value={formatMs(metrics.retrievalMs)} />
+            {metrics.resolvedProvider && <Metric label="Served by" value={metrics.resolvedProvider} />}
+        </dl>
+    )
+}
+
+/** Synthesize speech for an answer with the selected speech model and play it. */
+export function SpeakButton({
+    text,
+    model,
+    voice,
+    autoPlay,
+    disabled,
+}: {
+    text: string
+    model: string
+    voice: string
+    autoPlay?: boolean
+    disabled?: boolean
+}) {
+    const [loading, setLoading] = useState(false)
+    const [result, setResult] = useState<(SpeechResult & { key: string }) | null>(null)
+    const [error, setError] = useState<string | null>(null)
+    const audioRef = useRef<HTMLAudioElement | null>(null)
+    const autoPlayedRef = useRef(false)
+    // Audio is cached per model, voice and text; changing any of them generates new audio.
+    const key = `${model}|${voice}|${text}`
+    const current = result?.key === key ? result : null
+
+    async function play() {
+        if (current) {
+            audioRef.current?.play().catch(() => undefined)
+            return
+        }
+        setLoading(true)
+        setError(null)
+        try {
+            const speech = await synthesizeSpeech(text, model, voice || undefined)
+            setResult({ ...speech, key })
+            requestAnimationFrame(() => audioRef.current?.play().catch(() => undefined))
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : "Speech generation failed.")
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    useEffect(() => {
+        if (autoPlay && !disabled && !autoPlayedRef.current && text.trim()) {
+            autoPlayedRef.current = true
+            void play()
+        }
+    }, [autoPlay, disabled, text])
+
+    useEffect(() => () => {
+        if (result) URL.revokeObjectURL(result.url)
+    }, [result])
+
+    const speech = getSpeechModel(model)
+    return (
+        <div className="voice-line">
+            <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={() => void play()} disabled={disabled || loading || !text.trim()}>
+                {loading ? "Generating audio…" : current ? "Play again" : "Listen"}
+            </button>
+            <span>
+                {speech ? `${PROVIDERS[speech.provider].label} · ${speech.label}` : model}
+                {voice ? ` · ${speech?.voices.find((candidate) => candidate.id === voice)?.label ?? voice}` : ""}
+            </span>
+            {current && <span className="tag">TTS {formatMs(current.latencyMs)}</span>}
+            {error && <span className="text-[var(--red)]">{error}</span>}
+            {current && <audio ref={audioRef} src={current.url} className="hidden" />}
+        </div>
+    )
+}
+
+/** Click to start recording, click again to stop. Returns a 16 kHz WAV blob. */
+export function RecordButton({ onRecorded, disabled, label = "Speak" }: { onRecorded: (wav: Blob) => void; disabled?: boolean; label?: string }) {
+    const recorderRef = useRef<UtteranceRecorder | null>(null)
+    const [state, setState] = useState<"idle" | "recording" | "processing">("idle")
+    const [elapsed, setElapsed] = useState(0)
+    const [error, setError] = useState<string | null>(null)
+
+    useEffect(() => {
+        if (state !== "recording") return
+        const timer = setInterval(() => setElapsed(Date.now() - (recorderRef.current?.startedAt ?? Date.now())), 250)
+        return () => clearInterval(timer)
+    }, [state])
+
+    useEffect(() => () => recorderRef.current?.cancel(), [])
+
+    async function stop() {
+        const recorder = recorderRef.current
+        if (!recorder) return
+        setState("processing")
+        try {
+            onRecorded(await recorder.stop())
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : "Recording failed.")
+        } finally {
+            recorderRef.current = null
+            setState("idle")
+        }
+    }
+
+    async function toggle() {
+        setError(null)
+        if (state === "recording") return stop()
+        if (state !== "idle") return
+        try {
+            const recorder = new UtteranceRecorder()
+            recorderRef.current = recorder
+            await recorder.start(() => void stop())
+            setElapsed(0)
+            setState("recording")
+        } catch {
+            recorderRef.current = null
+            setError("Allow microphone access to ask by voice.")
+        }
+    }
+
+    return (
+        <div className="flex flex-col items-start gap-1">
+            <button
+                type="button"
+                className="btn btn-soft record-btn"
+                data-recording={state === "recording"}
+                onClick={() => void toggle()}
+                disabled={disabled || state === "processing"}
+                aria-label={state === "recording" ? "Stop recording" : "Record a spoken question"}
+            >
+                <MicIcon />
+                {state === "recording"
+                    ? `Stop · ${Math.floor(elapsed / 1000)}s / ${MAX_RECORDING_MS / 1000}s`
+                    : state === "processing"
+                      ? "Processing…"
+                      : label}
+            </button>
+            {error && <span className="text-xs text-[var(--red)]">{error}</span>}
+        </div>
+    )
+}
+
+function MicIcon() {
+    return (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3" />
+            <path d="M5 10a7 7 0 0 0 14 0M12 17v5" />
+        </svg>
+    )
+}

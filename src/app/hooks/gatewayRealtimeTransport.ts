@@ -71,7 +71,7 @@ interface GatewayTransportOptions {
     onError: () => void
 }
 
-/** Translate the Gateway events consumed by FedFlow's shared transcript and tool dispatcher. */
+/** Translate the Gateway events consumed by the shared transcript and tool dispatcher. */
 export class GatewayRealtimeTransport {
     readyState: RTCDataChannelState = "connecting"
     private session: GatewaySession

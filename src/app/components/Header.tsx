@@ -1,35 +1,57 @@
 import React from "react"
-import Image from "next/image"
-import { AgentConfig } from "@/app/types"
-import { getVoiceRoute } from "@/app/lib/voice-routes"
+import Link from "next/link"
+import { VercelMark } from "./zeit/ModelUi"
 
-interface HeaderProps {
-    selectedAgentName: string
-    selectedAgentConfigSet: AgentConfig[] | null
-    onAgentChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
-    agentSelectionDisabled: boolean
+export type AppView = "chat" | "compare" | "realtime"
+
+export const APP_VIEWS: { id: AppView; label: string }[] = [
+    { id: "chat", label: "Chat" },
+    { id: "compare", label: "Compare" },
+    { id: "realtime", label: "Realtime voice" },
+]
+
+export function isAppView(value: unknown): value is AppView {
+    return APP_VIEWS.some((view) => view.id === value)
 }
 
-export function Header({ selectedAgentName, selectedAgentConfigSet, onAgentChange, agentSelectionDisabled }: HeaderProps) {
+interface HeaderProps {
+    view: AppView
+    onViewChange: (view: AppView) => void
+}
+
+export function Header({ view, onViewChange }: HeaderProps) {
     return (
         <header className="app-header">
             <div className="app-container header-inner">
-                <div className="brand">
-                    <button onClick={() => window.location.reload()} className="brand-mark" aria-label="Reload application">
-                        <Image src="/elastic-glyph.svg" alt="Elastic" width={28} height={28} />
-                    </button>
-                    <div className="min-w-0">
-                        <div className="font-mierb text-lg leading-tight">FedFlow <span className="brand-caption">/ Support desk</span></div>
-                    </div>
+                <Link href="/" className="brand" aria-label="Zeit Docs home" onClick={() => onViewChange("chat")}>
+                    <span className="brand-mark">
+                        <VercelMark size={20} />
+                    </span>
+                    <span className="brand-slash" aria-hidden="true">/</span>
+                    <span className="brand-name">Zeit Docs</span>
+                </Link>
+                <nav className="tabs" role="tablist" aria-label="Views">
+                    {APP_VIEWS.map((tab) => (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            id={`tab-${tab.id}`}
+                            aria-controls={`view-${tab.id}`}
+                            aria-selected={view === tab.id}
+                            className="tab"
+                            onClick={() => onViewChange(tab.id)}
+                        >
+                            {tab.label}
+                        </button>
+                    ))}
+                </nav>
+                <div className="header-meta">
+                    <span className="kb-pill" title="Every model answers from the same Vercel documentation index">
+                        <span className="kb-dot" aria-hidden="true" />
+                        vercel-docs · shared index
+                    </span>
                 </div>
-                {selectedAgentConfigSet && (
-                    <div className="header-controls">
-                        <label htmlFor="agent-select" className="control-label">Model</label>
-                        <select id="agent-select" value={selectedAgentName} onChange={onAgentChange} disabled={agentSelectionDisabled} className="select">
-                            {selectedAgentConfigSet.map((agent) => <option key={agent.name} value={agent.name}>{getVoiceRoute(agent.name)?.label ?? agent.name}</option>)}
-                        </select>
-                    </div>
-                )}
             </div>
         </header>
     )
