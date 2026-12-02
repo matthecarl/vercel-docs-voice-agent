@@ -78,6 +78,21 @@ async function postTelemetry(eventType: string, eventData: Record<string, unknow
     }
 }
 
+/** Realtime turn and session timings for @ai-sdk/otel-shaped spans. Server only; no RUM mirror. */
+export function recordRealtimeTrace(
+    eventType: "realtime_turn" | "realtime_session",
+    eventData: Record<string, unknown>,
+    { beacon = false } = {},
+): void {
+    if (!isBrowser() || !shouldSendToServer()) return
+    if (beacon && typeof navigator.sendBeacon === "function") {
+        const envelope: ClientTelemetryEnvelope = { eventType, eventData, timestamp: new Date().toISOString(), schemaVersion: "v1" }
+        // The page is unloading: a beacon survives where fetch may not.
+        if (navigator.sendBeacon("/api/telemetry", new Blob([JSON.stringify(envelope)], { type: "application/json" }))) return
+    }
+    postTelemetry(eventType, eventData).catch((error) => console.warn("Realtime trace was not recorded:", normalizeError(error)))
+}
+
 function mirrorRumTransaction(name: string, type: string, labels: Record<string, string | number | boolean>, error?: unknown): void {
     if (!isBrowser() || !shouldSendToRum()) {
         return

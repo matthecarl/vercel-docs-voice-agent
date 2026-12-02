@@ -1,4 +1,11 @@
 import { sanitizeTelemetry } from "@/app/lib/telemetry-safety"
+import {
+    REALTIME_TRACE_EVENTS,
+    getRealtimeTraceIds,
+    parseRealtimeTrace,
+    recordRealtimeSession,
+    recordRealtimeTurn,
+} from "@/app/lib/server/realtime-trace"
 import { VOICE_ROUTES } from "@/app/lib/voice-routes"
 import { NextRequest, NextResponse } from "next/server"
 import {
@@ -69,6 +76,7 @@ const EVENT_TYPES = new Set([
     "token_usage", "tool_call", "realtime_fetch", "response_details", "full_transcript", "user_transcript",
     "response.done", "session.created", "conversation.item.input_audio_transcription.completed", "error",
     "conversation.item.create", "response.cancel", "session.update", "session.update.after.transfer",
+    ...REALTIME_TRACE_EVENTS,
 ])
 
 // Debug logger implementation
@@ -100,6 +108,16 @@ function voiceAttributes(eventData: Record<string, unknown>): Attributes {
 
 // Get a tracer instance
 const tracer = trace.getTracer("gen_ai-realtime-server")
+// Same instrumentation scope as @ai-sdk/otel, whose span shapes these follow.
+const realtimeTracer = trace.getTracer("gen_ai")
+
+/** realtime_turn / realtime_session: spans with their own timing, not sampled per event. */
+function recordRealtimeTrace(eventType: string, eventData: unknown): void {
+    const parsed = parseRealtimeTrace(eventType, eventData)
+    const deps = { tracer: realtimeTracer, directModel, ids: getRealtimeTraceIds() }
+    if ("turn" in parsed) recordRealtimeTurn(parsed.turn, deps)
+    else if ("session" in parsed) recordRealtimeSession(parsed.session, deps)
+}
 
 // Create a meter instance for metrics
 const meter = metrics.getMeter("gen_ai-realtime-server")
@@ -571,6 +589,10 @@ function validateEventData(eventType: string, eventData: any): string | null {
     if (!eventData || typeof eventData !== "object" || Array.isArray(eventData)) {
         return "eventData must be an object"
     }
+    if (REALTIME_TRACE_EVENTS.has(eventType)) {
+        const parsed = parseRealtimeTrace(eventType, eventData)
+        return "error" in parsed ? parsed.error : null
+    }
 
     // If we receive an event with type property, extract it as the eventType
     if (eventData.type === "response.done" && eventType !== "response.done") {
@@ -745,6 +767,10 @@ export async function POST(req: NextRequest) {
                     debug(`Skipping invalid event (${eventType}): ${validationError}`)
                     continue
                 }
+                if (REALTIME_TRACE_EVENTS.has(eventType)) {
+                    recordRealtimeTrace(eventType, eventData)
+                    continue
+                }
 
                 batchProcessor.addEvent(eventType, eventData)
             }
@@ -770,6 +796,10 @@ export async function POST(req: NextRequest) {
             const validationError = validateEventData(eventType, eventData)
             if (validationError) {
                 throw new Error(`Invalid event data: ${validationError}`)
+            }
+            if (REALTIME_TRACE_EVENTS.has(eventType)) {
+                recordRealtimeTrace(eventType, eventData)
+                return NextResponse.json({ success: true, message: `Telemetry recorded for ${eventType}` })
             }
 
             // Apply sampling if configured

@@ -1,4 +1,5 @@
 import os from "os"
+import { OpenTelemetryIdGenerator } from "@ai-sdk/otel"
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto"
@@ -7,6 +8,7 @@ import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
 import { NodeSDK } from "@opentelemetry/sdk-node"
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-node"
+import { REALTIME_TRACE_IDS_KEY } from "./app/lib/server/realtime-trace"
 
 type OtelRuntimeState = {
     sdk: NodeSDK | null
@@ -59,7 +61,14 @@ if (!runtimeState.started) {
         exporter: new OTLPMetricExporter({ timeoutMillis: 30000 }),
     })
 
+    // Lets /api/telemetry give realtime voice spans ids derived from the voice
+    // session, so turns reported in separate requests join one trace. Only the
+    // id generator is replaced; OTEL_TRACES_SAMPLER still controls sampling.
+    const realtimeTraceIds = new OpenTelemetryIdGenerator()
+    ;(globalThis as Record<string, unknown>)[REALTIME_TRACE_IDS_KEY] = realtimeTraceIds
+
     const sdk = new NodeSDK({
+        idGenerator: realtimeTraceIds,
         logRecordProcessors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ timeoutMillis: 30000 }) })],
         metricReaders: [metricReader],
         instrumentations: [new HttpInstrumentation()],
