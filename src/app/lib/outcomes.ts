@@ -37,11 +37,25 @@ export const UNRESOLVED_QUESTION_LIMIT = 3
 
 // Phrases a grounded answer uses when the retrieved docs do not answer the
 // question (the shared system prompt tells every model to say so plainly).
+// Each pattern needs the docs themselves to be what falls short. A negative
+// fact taken from the docs ("the docs say Edge Functions do not include…",
+// "SAML is not included in the Pro plan") is an answer, not a non-answer.
+const DOCS = "(?:excerpts?|documentation|docs|passages?|sources?)"
 const UNANSWERED_PATTERNS = [
-    /\b(?:excerpts?|documentation|docs|passages?|sources?)\b[^.]{0,80}?\b(?:do(?:es)? not|don['’]t|doesn['’]t)\b[^.]{0,40}?\b(?:cover|answer|mention|include|contain|say|address|describe|explain|specify|provide)/i,
+    // "The excerpts (provided) do not cover…": the negation belongs to the docs, not to a clause they report.
+    new RegExp(
+        `\\b${DOCS}(?:\\s+(?:provided|above|below|here|retrieved|available|given|supplied|shared|themselves|itself|also|simply|unfortunately|currently|explicitly|specifically|directly|I (?:have|was given|can see|received)))*\\s+(?:do(?:es)? not|did not|don['’]t|doesn['’]t|didn['’]t)\\b[^.]{0,40}?\\b(?:cover|answer|mention|include|contain|say|address|describe|explain|specify|provide|discuss|list|state|detail|have)`,
+        "i",
+    ),
     /\bI (?:do not|don['’]t|cannot|can['’]t|could not|couldn['’]t) (?:find|know|answer|see|confirm)\b/i,
-    /\bno (?:relevant |specific )?(?:information|details|documentation|guidance)\b/i,
-    /\bnot (?:covered|mentioned|documented|addressed|described|included) in\b/i,
+    // "no information about…", "no details on…": not "no specific documentation limit".
+    /\bno (?:relevant |specific |direct |explicit )?(?:information|details?|documentation|guidance|mention)\b(?:\s+(?:is|was|are|were))?\s+(?:on|about|regarding|for|of|in|available|provided|found|covering)\b/i,
+    // "not covered in the excerpts": not "not included in the Hobby plan".
+    new RegExp(
+        `(?:\\bnot|n['’]t) (?:covered|mentioned|documented|addressed|described|included|specified|explained|stated|found|available) (?:in|by) (?:the |these |those |this |any of the )?(?:provided |retrieved |available |given |above )?(?:Vercel(?:['’]s)? )?${DOCS}\\b`,
+        "i",
+    ),
+    new RegExp(`\\bnone of the (?:provided |retrieved |available |given |above )?${DOCS}\\b`, "i"),
 ]
 
 /**

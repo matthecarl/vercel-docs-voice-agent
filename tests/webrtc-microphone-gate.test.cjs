@@ -93,6 +93,35 @@ test("separated microphone clicks do not accumulate into a buffered caller turn"
     assert.deepEqual(events, ["speech-buffered"])
 })
 
+test("a hold during replay announces only speech the provider has not received yet", () => {
+    const heldTurn = () => {
+        const mic = fixture()
+        mic.command("hold")
+        for (let i = 0; i < 5; i++) mic.frame()
+        for (let i = 0; i < 3; i++) mic.frame(0.2)
+        assert.deepEqual(mic.events, ["speech-buffered"])
+        mic.command("release")
+        return mic
+    }
+
+    // The caller's words are still queued, so the next reply must give way to them.
+    const pending = heldTurn()
+    for (let i = 0; i < 2; i++) pending.frame()
+    pending.command("hold")
+    assert.deepEqual(pending.events, ["speech-buffered", "speech-buffered"])
+
+    // The words were delivered and only the quiet tail is replaying. The reply to that
+    // turn starts the next hold, which must not be mistaken for the caller speaking again.
+    const delivered = heldTurn()
+    for (let i = 0; i < 7; i++) delivered.frame()
+    assert.equal(delivered.processor.replaying, true)
+    delivered.command("hold")
+    assert.deepEqual(delivered.events, ["speech-buffered"])
+    // Speech during that reply is still announced.
+    delivered.frame(0.3)
+    assert.deepEqual(delivered.events, ["speech-buffered", "speech-buffered"])
+})
+
 test("five seconds of steady RMS 0.005 do not signal speech or add microphone replay delay", () => {
     const { command, frame, events } = fixture(1000)
     command("hold")

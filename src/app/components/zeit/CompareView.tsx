@@ -175,11 +175,15 @@ export function CompareView() {
     const [run, setRun] = useState<Run | null>(null)
     const [busy, setBusy] = useState(false)
     const [transcriptions, setTranscriptions] = useState<TranscriptionRow[] | null>(null)
+    const [transcribing, setTranscribing] = useState(false)
     const [gradeAnswers, setGradeAnswers] = usePersistentState("zeit.compare.grade", true, isBoolean)
     const [judge, setJudge] = usePersistentState("zeit.compare.judge", DEFAULT_JUDGE_MODEL, isReasoningId)
     const abortRef = useRef<AbortController | null>(null)
     // Grading outlives the answer stream (Stop ends answers, not grades); a new run cancels it.
     const gradeAbortRef = useRef<AbortController | null>(null)
+    // One run at a time. A ref, because a recorded question starts its run after the
+    // transcription await, from a closure that still holds the earlier `busy`.
+    const runLockRef = useRef(false)
 
     const speech = getSpeechModel(ttsModel)
     const voice = speech?.voices.some((candidate) => candidate.id === ttsVoice) ? ttsVoice : (speech?.voices[0]?.id ?? "")
@@ -193,6 +197,8 @@ export function CompareView() {
     )
 
     const totalSelected = selected.length + selectedVoice.length
+    // Controls stay locked from the end of a recording until its comparison finishes.
+    const locked = busy || transcribing
 
     function toggleModel(id: string, checked: boolean) {
         if (checked && selected.length < MAX_COMPARE_MODELS) setSelected([...selected, id])
@@ -235,12 +241,18 @@ export function CompareView() {
         sendOutcomeEvent({ sessionId, surface: "compare", event: "rating", value, model: profile, questions: 1 })
     }
 
-    function patchVoice(profile: string, state: VoiceRunState) {
-        setRun((current) => (current ? { ...current, voice: { ...current.voice, [profile]: state } } : current))
+    /** Update a run only while it is still the one on screen, so a finished or replaced run cannot write into the next. */
+    function updateRun(runId: string, update: (current: Run) => Run) {
+        setRun((current) => (current && current.id === runId ? update(current) : current))
+    }
+
+    function patchVoice(runId: string, profile: string, state: VoiceRunState) {
+        updateRun(runId, (current) => ({ ...current, voice: { ...current.voice, [profile]: state } }))
     }
 
     /** Run every selected voice model on the shared context, concurrently. */
     async function runVoiceModels(
+        runId: string,
         voiceModels: string[],
         retrieval: RetrievalPayload,
         prompt: string,
@@ -263,7 +275,7 @@ export function CompareView() {
                     question: pcm ? { audio: pcm } : { text: prompt },
                     signal,
                     onUpdate: (state) => {
-                        patchVoice(profile, state)
+                        patchVoice(runId, profile, state)
                         if (state.status !== "done" || finished) return
                         finished = true
                         onFinished({
@@ -283,7 +295,7 @@ export function CompareView() {
     }
 
     function patchGrade(runId: string, key: string, state: GradeState) {
-        setRun((current) => (current && current.id === runId ? { ...current, grades: { ...current.grades, [key]: state } } : current))
+        updateRun(runId, (current) => ({ ...current, grades: { ...current.grades, [key]: state } }))
     }
 
     /**
@@ -321,18 +333,19 @@ export function CompareView() {
             })
     }
 
-    function patchResult(model: string, patch: (result: ModelResult) => Partial<ModelResult>) {
-        setRun((current) =>
-            current ? { ...current, results: { ...current.results, [model]: { ...current.results[model], ...patch(current.results[model]) } } } : current,
+    function patchResult(runId: string, model: string, patch: (result: ModelResult) => Partial<ModelResult>) {
+        updateRun(runId, (current) =>
+            current.results[model] ? { ...current, results: { ...current.results, [model]: { ...current.results[model], ...patch(current.results[model]) } } } : current,
         )
     }
 
     async function compare(text: string, recording?: Blob) {
         const prompt = text.trim()
-        if (!prompt || busy) return
+        if (!prompt || runLockRef.current) return
         const models = REASONING_MODELS.map((model) => model.id).filter((id) => selected.includes(id))
         const voiceModels = VOICE_MODELS.map((model) => model.id).filter((id) => selectedVoice.includes(id))
         if (!models.length && !voiceModels.length) return
+        runLockRef.current = true
         for (const state of Object.values(run?.voice ?? {})) if (state.audioUrl) URL.revokeObjectURL(state.audioUrl)
         const runId = newRecordId()
         const runJudge = gradeAnswers ? judge : null
@@ -362,11 +375,10 @@ export function CompareView() {
         const pcm = recording && voiceModels.length ? await toVoicePcm(recording).catch(() => null) : null
         let voiceRun: Promise<void> = Promise.resolve()
         const failVoice = (message: string) =>
-            setRun((current) =>
-                current
-                    ? { ...current, voice: Object.fromEntries(Object.entries(current.voice).map(([profile, state]) => [profile, state.status === "done" ? state : { ...state, status: "error" as const, error: message }])) }
-                    : current,
-            )
+            updateRun(runId, (current) => ({
+                ...current,
+                voice: Object.fromEntries(Object.entries(current.voice).map(([profile, state]) => [profile, state.status === "done" ? state : { ...state, status: "error" as const, error: message }])),
+            }))
 
         if (!models.length) {
             // Voice only: retrieve once here, then hand the same passages to every voice model.
@@ -375,14 +387,15 @@ export function CompareView() {
                 const data = await response.json().catch(() => null)
                 if (!response.ok || !Array.isArray(data?.documents)) throw new Error(typeof data?.error === "string" ? data.error : "Search is temporarily unavailable. Please try again.")
                 const retrieval = data as RetrievalPayload
-                setRun((current) => (current ? { ...current, retrieval } : current))
-                await runVoiceModels(voiceModels, retrieval, prompt, pcm, controller.signal, settle(retrieval))
+                updateRun(runId, (current) => ({ ...current, retrieval }))
+                await runVoiceModels(runId, voiceModels, retrieval, prompt, pcm, controller.signal, settle(retrieval))
             } catch (failure) {
                 const message = controller.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : "Search failed."
-                setRun((current) => (current ? { ...current, retrievalError: current.retrieval ? null : message } : current))
+                updateRun(runId, (current) => ({ ...current, retrievalError: current.retrieval ? null : message }))
                 failVoice(message)
             } finally {
                 if (abortRef.current === controller) abortRef.current = null
+                runLockRef.current = false
                 setBusy(false)
             }
             return
@@ -398,15 +411,15 @@ export function CompareView() {
                 (event) => {
                     if (event.type === "retrieval") {
                         sharedRetrieval = event
-                        setRun((current) => (current ? { ...current, retrieval: event } : current))
-                        if (voiceModels.length) voiceRun = runVoiceModels(voiceModels, event, prompt, pcm, controller.signal, settle(event))
+                        updateRun(runId, (current) => ({ ...current, retrieval: event }))
+                        if (voiceModels.length) voiceRun = runVoiceModels(runId, voiceModels, event, prompt, pcm, controller.signal, settle(event))
                     }
                     else if (event.type === "delta") {
                         texts[event.model] = (texts[event.model] ?? "") + event.text
-                        patchResult(event.model, (result) => ({ status: "streaming", text: result.text + event.text }))
+                        patchResult(runId, event.model, (result) => ({ status: "streaming", text: result.text + event.text }))
                     }
                     else if (event.type === "done") {
-                        patchResult(event.model, () => ({ status: "done", metrics: event.metrics }))
+                        patchResult(runId, event.model, () => ({ status: "done", metrics: event.metrics }))
                         if (sharedRetrieval) {
                             settle(sharedRetrieval)({
                                 kind: "text",
@@ -420,9 +433,9 @@ export function CompareView() {
                             })
                         }
                     }
-                    else if (event.type === "error" && event.model) patchResult(event.model, () => ({ status: "error", error: { code: event.code, message: event.message } }))
+                    else if (event.type === "error" && event.model) patchResult(runId, event.model, () => ({ status: "error", error: { code: event.code, message: event.message } }))
                     else if (event.type === "error") {
-                        setRun((current) => (current ? { ...current, retrievalError: event.message } : current))
+                        updateRun(runId, (current) => ({ ...current, retrievalError: event.message }))
                         failVoice(event.message)
                     }
                 },
@@ -431,23 +444,20 @@ export function CompareView() {
             await voiceRun
         } catch (failure) {
             const message = controller.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : "The request failed."
-            setRun((current) =>
-                current
-                    ? {
-                          ...current,
-                          results: Object.fromEntries(
-                              Object.entries(current.results).map(([model, result]) => [
-                                  model,
-                                  result.status === "done" || result.status === "error" ? result : { ...result, status: "error", error: { code: controller.signal.aborted ? "stopped" : undefined, message } },
-                              ]),
-                          ),
-                      }
-                    : current,
-            )
+            updateRun(runId, (current) => ({
+                ...current,
+                results: Object.fromEntries(
+                    Object.entries(current.results).map(([model, result]) => [
+                        model,
+                        result.status === "done" || result.status === "error" ? result : { ...result, status: "error", error: { code: controller.signal.aborted ? "stopped" : undefined, message } },
+                    ]),
+                ),
+            }))
         } finally {
-            setRun((current) =>
-                current && !current.retrievalError
-                    ? {
+            updateRun(runId, (current) =>
+                current.retrievalError
+                    ? current
+                    : {
                           ...current,
                           results: Object.fromEntries(
                               Object.entries(current.results).map(([model, result]) => [
@@ -455,17 +465,21 @@ export function CompareView() {
                                   result.status === "pending" || result.status === "streaming" ? { ...result, status: "error", error: { message: "The answer ended unexpectedly." } } : result,
                               ]),
                           ),
-                      }
-                    : current,
+                      },
             )
             await voiceRun
             if (abortRef.current === controller) abortRef.current = null
+            runLockRef.current = false
             setBusy(false)
         }
     }
 
     /** Transcribe the same recording with every STT model, then compare using the selected model's transcript. */
     async function onRecorded(wav: Blob) {
+        // Transcription is part of the run: nothing else may start until its comparison has.
+        if (runLockRef.current) return
+        runLockRef.current = true
+        setTranscribing(true)
         const order = [sttModel, ...TRANSCRIPTION_MODELS.map((model) => model.id).filter((id) => id !== sttModel)]
         setTranscriptions(order.map((model) => ({ model, status: "pending" })))
         const settled = await Promise.all(
@@ -483,6 +497,9 @@ export function CompareView() {
             }),
         )
         const primary = settled.find((row) => row.model === sttModel && row.result?.text.trim()) ?? settled.find((row) => row.result?.text.trim())
+        // Hand the lock straight to compare(): no await in between, so nothing can slip in.
+        runLockRef.current = false
+        setTranscribing(false)
         if (primary?.result) {
             setQuestion(primary.result.text)
             await compare(primary.result.text, wav)
@@ -560,7 +577,7 @@ export function CompareView() {
                                     <input
                                         type="checkbox"
                                         checked={checked}
-                                        disabled={busy || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
+                                        disabled={locked || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
                                         onChange={(event) => toggleModel(model.id, event.target.checked)}
                                     />
                                     <span className="min-w-0">
@@ -588,7 +605,7 @@ export function CompareView() {
                                     <input
                                         type="checkbox"
                                         checked={checked}
-                                        disabled={busy || (!checked && selectedVoice.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
+                                        disabled={locked || (!checked && selectedVoice.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
                                         onChange={(event) => toggleVoice(model.id, event.target.checked)}
                                     />
                                     <span className="min-w-0">
@@ -629,11 +646,11 @@ export function CompareView() {
                             }}
                         />
                         <div className="flex gap-2">
-                            <RecordButton onRecorded={(wav) => void onRecorded(wav)} disabled={busy} />
+                            <RecordButton onRecorded={(wav) => void onRecorded(wav)} disabled={locked} />
                             {busy ? (
                                 <button type="button" className="btn btn-soft" onClick={() => abortRef.current?.abort()}>Stop</button>
                             ) : (
-                                <button type="submit" className="btn btn-primary" disabled={!question.trim()}>Compare</button>
+                                <button type="submit" className="btn btn-primary" disabled={!question.trim() || transcribing}>Compare</button>
                             )}
                         </div>
                     </div>
@@ -643,7 +660,7 @@ export function CompareView() {
                                 key={example}
                                 type="button"
                                 className="prompt-chip"
-                                disabled={busy}
+                                disabled={locked}
                                 onClick={() => {
                                     setQuestion(example)
                                     void compare(example)
@@ -658,7 +675,7 @@ export function CompareView() {
                         <div className="grid gap-3 pb-2 sm:grid-cols-2">
                             <div>
                                 <label className="control-label" htmlFor="compare-stt">Primary speech-to-text</label>
-                                <TranscriptionModelSelect id="compare-stt" value={sttModel} onChange={setSttModel} disabled={busy} />
+                                <TranscriptionModelSelect id="compare-stt" value={sttModel} onChange={setSttModel} disabled={locked} />
                                 <p className="field-hint">A recording is transcribed by every speech-to-text model; this one&apos;s transcript becomes the question.</p>
                             </div>
                             <div>
@@ -682,7 +699,7 @@ export function CompareView() {
                             <div>
                                 <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
                                     <span>Grade every answer against the live Vercel docs</span>
-                                    <input type="checkbox" className="peer sr-only" checked={gradeAnswers} onChange={(event) => setGradeAnswers(event.target.checked)} disabled={busy} />
+                                    <input type="checkbox" className="peer sr-only" checked={gradeAnswers} onChange={(event) => setGradeAnswers(event.target.checked)} disabled={locked} />
                                     <span className="switch-track" aria-hidden="true" />
                                 </label>
                                 <p className="field-hint">
@@ -692,7 +709,7 @@ export function CompareView() {
                             </div>
                             <div>
                                 <label className="control-label" htmlFor="compare-judge">Judge model</label>
-                                <ReasoningModelSelect id="compare-judge" value={judge} onChange={setJudge} disabled={busy || !gradeAnswers} />
+                                <ReasoningModelSelect id="compare-judge" value={judge} onChange={setJudge} disabled={locked || !gradeAnswers} />
                                 <p className="field-hint">A judge can favor answers from its own provider. Re-run with a judge from another provider to cross-check close results.</p>
                             </div>
                         </div>
