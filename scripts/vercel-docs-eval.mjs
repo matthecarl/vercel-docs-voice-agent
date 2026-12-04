@@ -24,7 +24,9 @@ const LEXICAL_FIELDS = ["title^3", "description^2", "content"]
 
 const bm25 = (q) => ({ standard: { query: { multi_match: { query: q, fields: LEXICAL_FIELDS } } } })
 const semantic = (q) => ({ standard: { query: { semantic: { field: "content_semantic", query: q } } } })
-const hybrid = (q, window) => ({ rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window } })
+const hybrid = (q, window, rankConstant) => ({
+    rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window, ...(rankConstant && { rank_constant: rankConstant }) },
+})
 // Weighted blend: min-max normalize each score list to 0-1, then sum with weights.
 const linear = (q, semanticWeight) => ({
     linear: {
@@ -55,6 +57,9 @@ const VARIANTS = {
     // rank_window_size defaults to size, which is what the index script's search does today.
     hybrid: (q) => hybrid(q, SIZE),
     hybrid_w50: (q) => hybrid(q, 50),
+    // The app's query (src/app/lib/server/retrieval.ts buildSearchRequest): window 10, rank_constant 1.
+    production: (q) => hybrid(q, 10, 1),
+    production_k60: (q) => hybrid(q, 10, 60),
     linear_70: (q) => linear(q, 0.7),
     linear_85: (q) => linear(q, 0.85),
     rerank: (q) => rerankOver(hybrid(q, 50), q),

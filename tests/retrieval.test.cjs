@@ -28,16 +28,19 @@ function retrievalFixture({ hits = [], fail, env } = {}) {
     return { retrieval, route, calls, response }
 }
 
-test("every query targets only the shared vercel-docs index with hybrid RRF", async () => {
+test("every query targets only the shared vercel-docs index with a 70/30 semantic-weighted hybrid", async () => {
     const { retrieval, calls } = retrievalFixture()
     const result = await retrieval.retrieveVercelDocs("preview environment variables")
     assert.equal(calls.length, 1)
     assert.equal(calls[0].index, "vercel-docs")
     assert.equal(result.index, "vercel-docs")
-    assert.equal(result.strategy, "hybrid-rrf")
-    const [lexical, semantic] = calls[0].retriever.rrf.retrievers
-    assert.deepEqual(Array.from(lexical.standard.query.multi_match.fields), ["title^3", "description^2", "content"])
-    assert.equal(semantic.standard.query.semantic.field, "content_semantic")
+    assert.equal(result.strategy, "hybrid-linear")
+    const [semantic, lexical] = calls[0].retriever.linear.retrievers
+    assert.equal(semantic.retriever.standard.query.semantic.field, "content_semantic")
+    assert.equal(semantic.weight, 0.7)
+    assert.deepEqual(Array.from(lexical.retriever.standard.query.multi_match.fields), ["title^3", "description^2", "content"])
+    assert.ok(Math.abs(lexical.weight - 0.3) < 1e-9)
+    assert.ok([semantic, lexical].every((item) => item.normalizer === "minmax"))
     assert.equal(calls[0].size, retrieval.RETRIEVAL_SIZE)
     assert.ok(!JSON.stringify(calls[0]).match(/search-irs|search-va|search-medicare|"person"|search-labs-blogs/))
 })

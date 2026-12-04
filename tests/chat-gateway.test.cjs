@@ -14,7 +14,7 @@ const otel = {
 const retrievalResult = {
     query: "q",
     index: "vercel-docs",
-    strategy: "hybrid-rrf",
+    strategy: "hybrid-linear",
     latencyMs: 42,
     documents: [
         { rank: 1, id: "a", title: "AI Gateway", url: "https://vercel.com/docs/ai-gateway", score: 1, passages: ["Gateway routes requests."] },

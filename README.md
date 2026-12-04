@@ -83,7 +83,7 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/docs/search?q=` | Hybrid (BM25 + semantic, RRF) search of `vercel-docs`; returns ranked documents with titles, URLs, and passages |
+| `GET /api/docs/search?q=` | Hybrid search (semantic and BM25, weighted 70/30) of `vercel-docs`; returns ranked documents with titles, URLs, and passages |
 | `POST /api/chat` | `{ models: string[1..4], messages }` → NDJSON stream: `retrieval`, then per-model `start` / `delta` / `done` (metrics) / `error`, then `end` |
 | `POST /api/voice/transcribe` | Multipart `audio` + `model` → transcript with latency |
 | `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |

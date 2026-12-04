@@ -8,7 +8,8 @@ import type { estypes } from "@elastic/elasticsearch"
 export const VERCEL_DOCS_INDEX = "vercel-docs"
 const SEMANTIC_FIELD = "content_semantic"
 const LEXICAL_FIELDS = ["title^3", "description^2", "content"]
-export const RETRIEVAL_SIZE = 5
+export const RETRIEVAL_SIZE = 10
+const SEMANTIC_WEIGHT = 0.7
 const MAX_PASSAGE_CHARS = 2400
 
 interface VercelDoc {
@@ -31,7 +32,7 @@ export interface RetrievedDocument {
 export interface RetrievalResult {
     query: string
     index: string
-    strategy: "hybrid-rrf"
+    strategy: "hybrid-linear"
     latencyMs: number
     documents: RetrievedDocument[]
 }
@@ -55,21 +56,33 @@ function getSearchClient() {
 }
 
 export function buildSearchRequest(query: string, size = RETRIEVAL_SIZE): estypes.SearchRequest {
-    // Hybrid retrieval: BM25 over title/description/content fused with the
-    // public semantic_text interface (not the internal nested vector paths).
+    // Hybrid retrieval: semantic search blended with BM25 over
+    // title/description/content.
+    // The `semantic` query is the supported way to search a semantic_text field:
+    // Elasticsearch embeds the query with the field's own inference endpoint
+    // (Elastic-hosted .jina-embeddings-v5-text-small), scores each page by its
+    // best-matching chunk, and the highlight returns those chunks. Querying the
+    // field's internal per-chunk vectors with nested kNN instead would mean
+    // embedding the query ourselves and relying on a storage layout that has
+    // changed between versions. Embedding and vector search are Elastic's; only
+    // the chunking is ours: the field sets chunking_settings to "none" and
+    // scripts/vercel-docs-index.mjs sends heading-aware chunks.
+    // Scores are min-max normalized and weighted
+    // 70/30 toward semantic, which beat RRF on scripts/vercel-docs-eval.mjs
+    // (linear_70: MRR 0.631 vs 0.547; right page in the top 10 for 90% vs 80%).
     return {
         index: VERCEL_DOCS_INDEX,
         size,
+        // The installed client's types predate the linear retriever; the cluster supports it.
         retriever: {
-            rrf: {
+            linear: {
                 retrievers: [
-                    { standard: { query: { multi_match: { query, fields: LEXICAL_FIELDS } } } },
-                    { standard: { query: { semantic: { field: SEMANTIC_FIELD, query } } } },
+                    { retriever: { standard: { query: { semantic: { field: SEMANTIC_FIELD, query } } } }, weight: SEMANTIC_WEIGHT, normalizer: "minmax" },
+                    { retriever: { standard: { query: { multi_match: { query, fields: LEXICAL_FIELDS } } } }, weight: 1 - SEMANTIC_WEIGHT, normalizer: "minmax" },
                 ],
-                rank_window_size: 10,
-                rank_constant: 1,
+                rank_window_size: 50,
             },
-        },
+        } as estypes.RetrieverContainer,
         _source: ["title", "description", "url", "content"],
         highlight: { fields: { [SEMANTIC_FIELD]: { number_of_fragments: 2, order: "score" } } },
     }
@@ -118,7 +131,7 @@ export async function retrieveVercelDocs(query: string, signal?: AbortSignal): P
     return {
         query,
         index: VERCEL_DOCS_INDEX,
-        strategy: "hybrid-rrf",
+        strategy: "hybrid-linear",
         latencyMs: Math.round(performance.now() - started),
         documents: toRetrievedDocuments(result),
     }
