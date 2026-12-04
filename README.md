@@ -13,7 +13,7 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 | **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. When it cannot answer, or a question stays unresolved, the voice agent offers a person and points to **Talk to a person** below the conversation. |
 | **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
 
-Deep links: `/?view=compare`, `/?view=realtime`, `/?view=results`.
+Realtime voice is the landing view. Deep links: `/?view=chat`, `/?view=compare`, `/?view=results`.
 
 ### Grading answers against the Vercel docs
 
