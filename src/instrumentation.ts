@@ -18,11 +18,10 @@ export async function register() {
     const [{ registerTelemetry }, { OpenTelemetry }] = await Promise.all([import("ai"), import("@ai-sdk/otel")])
     registerTelemetry(new OpenTelemetry({ usage: true, providerMetadata: true }))
 
-    if (
-        process.env.ENABLE_OTEL !== "false" &&
-        process.env.OTEL_EXPORTER_OTLP_ENDPOINT &&
-        (process.env.NODE_ENV === "production" || process.env.ENABLE_OTEL === "true")
-    ) {
+    // Runs in every environment (local dev, preview, production) unless
+    // ENABLE_OTEL=false. On Vercel spans go to Vercel's tracing view; spans,
+    // logs and metrics also go to OTEL_EXPORTER_OTLP_ENDPOINT when it is set.
+    if (process.env.ENABLE_OTEL !== "false" && (process.env.VERCEL === "1" || process.env.OTEL_EXPORTER_OTLP_ENDPOINT)) {
         try {
             await import("./instrumentation.node")
         } catch (error) {

@@ -2,16 +2,13 @@ import os from "os"
 import { OpenTelemetryIdGenerator } from "@ai-sdk/otel"
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto"
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto"
 import { HttpInstrumentation } from "@opentelemetry/instrumentation-http"
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
-import { NodeSDK } from "@opentelemetry/sdk-node"
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-node"
+import { registerOTel } from "@vercel/otel"
 import { REALTIME_TRACE_IDS_KEY } from "./app/lib/server/realtime-trace"
 
 type OtelRuntimeState = {
-    sdk: NodeSDK | null
     metricReader: PeriodicExportingMetricReader | null
     started: boolean
     shutdownRegistered: boolean
@@ -32,34 +29,29 @@ function debugLog(...args: unknown[]) {
 const runtimeState =
     (globalThis as typeof globalThis & Record<string, OtelRuntimeState | undefined>)[OTEL_STATE_KEY] ||
     ((globalThis as typeof globalThis & Record<string, OtelRuntimeState | undefined>)[OTEL_STATE_KEY] = {
-        sdk: null,
         metricReader: null,
         started: false,
         shutdownRegistered: false,
     })
 
-async function shutdownSDK() {
-    if (!runtimeState.sdk) {
-        return
-    }
-
+async function flushMetrics() {
     try {
         await runtimeState.metricReader?.forceFlush()
-        await runtimeState.sdk.shutdown()
     } catch (error) {
-        console.warn("Warning: error shutting down OTel SDK", error)
-    } finally {
-        runtimeState.sdk = null
-        runtimeState.metricReader = null
-        runtimeState.started = false
+        console.warn("Warning: error flushing OTel metrics", error)
     }
 }
 
 if (!runtimeState.started) {
-    const metricReader = new PeriodicExportingMetricReader({
-        exportIntervalMillis: 60000,
-        exporter: new OTLPMetricExporter({ timeoutMillis: 30000 }),
-    })
+    // Metrics and logs go only to the OTLP endpoint (Elastic); Vercel's
+    // tracing view takes spans only.
+    const hasOtlpEndpoint = Boolean(process.env.OTEL_EXPORTER_OTLP_ENDPOINT)
+    const metricReader = hasOtlpEndpoint
+        ? new PeriodicExportingMetricReader({
+              exportIntervalMillis: 60000,
+              exporter: new OTLPMetricExporter({ timeoutMillis: 30000 }),
+          })
+        : null
 
     // Lets /api/telemetry give realtime voice spans ids derived from the voice
     // session, so turns reported in separate requests join one trace. Only the
@@ -67,40 +59,32 @@ if (!runtimeState.started) {
     const realtimeTraceIds = new OpenTelemetryIdGenerator()
     ;(globalThis as Record<string, unknown>)[REALTIME_TRACE_IDS_KEY] = realtimeTraceIds
 
-    const sdk = new NodeSDK({
+    // The default "auto" span processors export every span to Vercel's
+    // tracing view when deployed on Vercel, and also to the OTLP endpoint
+    // (OTEL_EXPORTER_OTLP_*) when one is set, so spans reach both Vercel and
+    // Elastic. @vercel/otel flushes spans at the end of each request.
+    registerOTel({
         idGenerator: realtimeTraceIds,
-        logRecordProcessors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ timeoutMillis: 30000 }) })],
-        metricReaders: [metricReader],
-        instrumentations: [new HttpInstrumentation()],
-        spanProcessors: [
-            new BatchSpanProcessor(new OTLPTraceExporter({ timeoutMillis: 10000 }), {
-                scheduledDelayMillis: 3000,
-                maxExportBatchSize: 200,
-                exportTimeoutMillis: 10000,
-            }),
-        ],
+        instrumentations: ["auto", new HttpInstrumentation()],
+        logRecordProcessors: hasOtlpEndpoint
+            ? [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ timeoutMillis: 30000 }) })]
+            : [],
+        metricReaders: metricReader ? [metricReader] : [],
     })
 
-    runtimeState.sdk = sdk
     runtimeState.metricReader = metricReader
     runtimeState.started = true
-
-    try {
-        sdk.start()
-    } catch (error) {
-        console.error("Failed to start OTel SDK:", error)
-    }
-    debugLog("OpenTelemetry NodeSDK initialized")
+    debugLog("OpenTelemetry registered via @vercel/otel")
 }
 
 if (!runtimeState.shutdownRegistered) {
     process.on("SIGTERM", async () => {
-        await shutdownSDK()
+        await flushMetrics()
         process.exit(128 + os.constants.signals.SIGTERM)
     })
 
     process.once("beforeExit", async () => {
-        await shutdownSDK()
+        await flushMetrics()
     })
 
     runtimeState.shutdownRegistered = true
