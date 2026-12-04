@@ -10,9 +10,14 @@ const { sanitizeTelemetry } = load("src/app/lib/telemetry-safety.ts")
 function telemetryFixture(env = {}) {
     const spans = []
     const metrics = []
+    const vercelMetrics = []
     const route = load("src/app/api/telemetry/route.ts", {
         env,
         dependencies: {
+            zod: require("zod"),
+            "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
+                dependencies: { "@vercel/functions": { metric: (name, value, tags) => vercelMetrics.push({ name, value, ...tags }) } },
+            }),
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
             "@/app/lib/semconv": load("src/app/lib/semconv.ts"),
@@ -54,8 +59,38 @@ function telemetryFixture(env = {}) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
     }))
-    return { post, spans, metrics }
+    return { post, spans, metrics, vercelMetrics }
 }
+
+test("voice switch outcomes and first audio emit Vercel metrics with trusted model labels", async () => {
+    const { post, vercelMetrics } = telemetryFixture({ OPENAI_REALTIME_MODEL: "direct-test", TELEMETRY_SAMPLING_RATE: "0" })
+    const event = (details) => ({
+        eventType: "voice_model_switch",
+        eventData: { fromAgent: "openai-direct", toAgent: "gemini", ...details },
+    })
+    assert.equal((await post(event({ outcome: "connected" }))).status, 200)
+    assert.equal((await post([
+        event({ outcome: "first_audio", firstAudioMs: 1250 }),
+        event({ outcome: "failed", failureReason: "connection_timeout" }),
+    ])).status, 200)
+    const models = { from_model: "direct-test", to_model: "google/gemini-3.8-live" }
+    assert.deepEqual(vercelMetrics, [
+        { name: "zeit.voice_switch.success", value: 1, ...models },
+        { name: "zeit.voice_switch.failure", value: 0, ...models },
+        { name: "zeit.voice_switch.first_audio_ms", value: 1250, ...models },
+        { name: "zeit.voice_switch.success", value: 0, ...models },
+        { name: "zeit.voice_switch.failure", value: 1, ...models, failure_reason: "connection_timeout" },
+    ])
+    for (const details of [
+        { outcome: "connected", toAgent: "unknown" },
+        { outcome: "connected", toAgent: "openai-direct" },
+        { outcome: "failed", failureReason: "arbitrary error text" },
+        { outcome: "first_audio", firstAudioMs: -1 },
+        { outcome: "first_audio", firstAudioMs: 60_001 },
+        { outcome: "connected", transcript: "untrusted text" },
+    ]) assert.equal((await post(event(details))).status, 400)
+    assert.equal(vercelMetrics.length, 5)
+})
 
 test("Gateway metrics and spans use the allowlisted model's actual provider", async () => {
     const { post, spans, metrics } = telemetryFixture()

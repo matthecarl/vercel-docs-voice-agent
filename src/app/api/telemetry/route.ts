@@ -6,7 +6,9 @@ import {
     recordRealtimeSession,
     recordRealtimeTurn,
 } from "@/app/lib/server/realtime-trace"
-import { VOICE_ROUTES } from "@/app/lib/voice-routes"
+import { VOICE_ROUTES, type VoiceProfileId } from "@/app/lib/voice-routes"
+import { emitMetric } from "@/app/lib/server/metrics"
+import { z } from "zod"
 import { NextRequest, NextResponse } from "next/server"
 import {
     trace,
@@ -72,11 +74,13 @@ import {
 const DEBUG_MODE = process.env.DEBUG_TELEMETRY === "true"
 const CAPTURE_FULL_CONTENT = process.env.TELEMETRY_CAPTURE_FULL_CONTENT === "true"
 const MAX_TOKEN_COUNT = 67_108_864
+const VOICE_SWITCH_EVENT = "voice_model_switch"
+const unsampledEvents = new Set([...REALTIME_TRACE_EVENTS, VOICE_SWITCH_EVENT])
 const EVENT_TYPES = new Set([
     "token_usage", "tool_call", "realtime_fetch", "response_details", "full_transcript", "user_transcript",
     "response.done", "session.created", "conversation.item.input_audio_transcription.completed", "error",
     "conversation.item.create", "response.cancel", "session.update", "session.update.after.transfer",
-    ...REALTIME_TRACE_EVENTS,
+    ...unsampledEvents,
 ])
 
 // Debug logger implementation
@@ -110,6 +114,45 @@ function voiceAttributes(eventData: Record<string, unknown>): Attributes {
 const tracer = trace.getTracer("gen_ai-realtime-server")
 // Same instrumentation scope as @ai-sdk/otel, whose span shapes these follow.
 const realtimeTracer = trace.getTracer("gen_ai")
+
+const voiceProfileSchema = z.enum(Object.keys(VOICE_ROUTES) as VoiceProfileId[])
+const voiceSwitchRouteSchema = { fromAgent: voiceProfileSchema, toAgent: voiceProfileSchema }
+const voiceSwitchSchema = z.discriminatedUnion("outcome", [
+    z.strictObject({ ...voiceSwitchRouteSchema, outcome: z.literal("connected") }),
+    z.strictObject({
+        ...voiceSwitchRouteSchema,
+        outcome: z.literal("failed"),
+        failureReason: z.enum(["connection_failed", "connection_timeout", "connection_closed"]),
+    }),
+    z.strictObject({
+        ...voiceSwitchRouteSchema,
+        outcome: z.literal("first_audio"),
+        firstAudioMs: z.number().int().min(0).max(60_000),
+    }),
+]).refine(({ fromAgent, toAgent }) => fromAgent !== toAgent)
+
+const switchModel = (agent: VoiceProfileId) => {
+    const route = VOICE_ROUTES[agent]
+    return route.transport === "direct" ? directModel : route.model
+}
+
+function recordVoiceSwitch(eventData: unknown, remaining: number): number {
+    const data = voiceSwitchSchema.parse(eventData)
+    const points = data.outcome === "first_audio" ? 1 : 2
+    if (remaining < points) return remaining
+    const models = { from_model: switchModel(data.fromAgent), to_model: switchModel(data.toAgent) }
+    if (data.outcome === "first_audio") {
+        emitMetric("zeit.voice_switch.first_audio_ms", data.firstAudioMs, models)
+    } else {
+        const failed = data.outcome === "failed"
+        emitMetric("zeit.voice_switch.success", Number(!failed), models)
+        emitMetric("zeit.voice_switch.failure", Number(failed), {
+            ...models,
+            ...(failed && { failure_reason: data.failureReason }),
+        })
+    }
+    return remaining - points
+}
 
 /** realtime_turn / realtime_session: spans with their own timing, not sampled per event. */
 function recordRealtimeTrace(eventType: string, eventData: unknown): void {
@@ -589,6 +632,9 @@ function validateEventData(eventType: string, eventData: any): string | null {
     if (!eventData || typeof eventData !== "object" || Array.isArray(eventData)) {
         return "eventData must be an object"
     }
+    if (eventType === VOICE_SWITCH_EVENT) {
+        return voiceSwitchSchema.safeParse(eventData).success ? null : "Invalid voice model switch event."
+    }
     if (REALTIME_TRACE_EVENTS.has(eventType)) {
         const parsed = parseRealtimeTrace(eventType, eventData)
         return "error" in parsed ? parsed.error : null
@@ -739,6 +785,12 @@ export async function POST(req: NextRequest) {
             if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
         }
         data = sanitizeTelemetry(data, CAPTURE_FULL_CONTENT)
+        // Vercel accepts at most 100 metric points per function invocation.
+        let remainingMetrics = 100
+        const recordEvent = (eventType: string, eventData: unknown) => {
+            if (eventType === VOICE_SWITCH_EVENT) remainingMetrics = recordVoiceSwitch(eventData, remainingMetrics)
+            else recordRealtimeTrace(eventType, eventData)
+        }
 
         // Handle batch or single event
         if (Array.isArray(data)) {
@@ -767,8 +819,8 @@ export async function POST(req: NextRequest) {
                     debug(`Skipping invalid event (${eventType}): ${validationError}`)
                     continue
                 }
-                if (REALTIME_TRACE_EVENTS.has(eventType)) {
-                    recordRealtimeTrace(eventType, eventData)
+                if (unsampledEvents.has(eventType)) {
+                    recordEvent(eventType, eventData)
                     continue
                 }
 
@@ -797,8 +849,8 @@ export async function POST(req: NextRequest) {
             if (validationError) {
                 throw new Error(`Invalid event data: ${validationError}`)
             }
-            if (REALTIME_TRACE_EVENTS.has(eventType)) {
-                recordRealtimeTrace(eventType, eventData)
+            if (unsampledEvents.has(eventType)) {
+                recordEvent(eventType, eventData)
                 return NextResponse.json({ success: true, message: `Telemetry recorded for ${eventType}` })
             }
 

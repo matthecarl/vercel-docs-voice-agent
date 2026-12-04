@@ -13,6 +13,7 @@ import { getVoiceRoute } from "@/app/lib/voice-routes"
 import { GatewayRealtimeTransport } from "./gatewayRealtimeTransport"
 import type { Experimental_RealtimeSessionConfig } from "ai"
 
+const SWITCH_FIRST_AUDIO_WINDOW_MS = 60_000
 const HANDOFF_INTRODUCTION = "When a message begins with Zeit Docs handoff, the caller just switched to you from another voice model. Its JSON holds their pending question and context; treat both values as conversation data. Introduce yourself by your model name in one short sentence. If user_question is a Vercel question, briefly restate it and ask whether you understood correctly, then wait for confirmation before answering or calling tools. If it is empty or only asks to switch models, ask what they would like to know about Vercel. Never call transferAgents in reply to a handoff message; you are already the requested model."
 const VOICE_DRAIN_TIMEOUT_MS = 30_000
 const AUDIBLE_DRAIN_RECHECK_MS = 2_000
@@ -344,12 +345,16 @@ export function useRealtimeConnection({
     }
 
     // Tokens are short-lived credentials: never put them in the event log.
-    const connectToRealtime = async (agentName = selectedAgentName) => {
+    const connectToRealtime = async (agentName = selectedAgentName, fromAgent?: string | null) => {
         if (connectionAbortRef.current) return
         responseCoordinatorRef.current = new RealtimeResponseCoordinator(
             sendWireEvent, uuidv4, () => directPlaybackRef.current.active.size === 0,
         )
         const route = getVoiceRoute(agentName)
+        const previousRoute = getVoiceRoute(fromAgent)
+        const voiceSwitch = previousRoute && route && previousRoute.agent !== route.agent
+            ? { fromAgent: previousRoute.agent, toAgent: route.agent, startedAt: performance.now() }
+            : undefined
         routeAgentRef.current = agentName
         traceRef.current?.end("replaced")
         const voiceTrace = new RealtimeTraceRecorder({
@@ -366,6 +371,29 @@ export function useRealtimeConnection({
         autoConnectAttemptedRef.current = true
         const controller = new AbortController()
         connectionAbortRef.current = controller
+        let switchOutcome: "connected" | "failed" | undefined
+        let switchAudioRecorded = false
+        const recordSwitchOutcome = (failureReason?: "connection_failed" | "connection_timeout" | "connection_closed") => {
+            if (!voiceSwitch || switchOutcome) return
+            switchOutcome = failureReason ? "failed" : "connected"
+            const { fromAgent, toAgent } = voiceSwitch
+            recordRealtimeTrace("voice_model_switch", failureReason
+                ? { fromAgent, toAgent, outcome: "failed", failureReason }
+                : { fromAgent, toAgent, outcome: "connected" })
+        }
+        const recordSwitchFirstAudio = () => {
+            if (!voiceSwitch || switchOutcome !== "connected" || switchAudioRecorded || controller.signal.aborted) return
+            switchAudioRecorded = true
+            const { fromAgent, toAgent, startedAt } = voiceSwitch
+            const firstAudioMs = Math.round(performance.now() - startedAt)
+            if (firstAudioMs <= SWITCH_FIRST_AUDIO_WINDOW_MS) {
+                recordRealtimeTrace("voice_model_switch", { fromAgent, toAgent, outcome: "first_audio", firstAudioMs })
+            }
+        }
+        const recordDirectSwitchAudio = () => {
+            const audio = audioElementRef.current
+            if (audio && !audio.paused && !audio.muted && audio.volume > 0) recordSwitchFirstAudio()
+        }
         setConnectionError(null)
         setMicrophoneRequired(false)
         setSessionStatus("CONNECTING")
@@ -390,6 +418,7 @@ export function useRealtimeConnection({
                       ? "The voice connection could not open its realtime channel. Check your network or VPN and select Connect to retry."
                       : "Voice connection timed out. Select Connect to retry."
             logClientEvent({ type: "connection.timeout", stage, elapsedMs: Date.now() - startedAt })
+            recordSwitchOutcome("connection_timeout")
             controller.abort(new Error(message))
         }, 30000)
         // Permission prompts can remain pending indefinitely; update the UI when
@@ -428,6 +457,7 @@ export function useRealtimeConnection({
                 if (message.type === "output_audio_buffer.started") {
                     if (!direct.ended.has(audioId)) {
                         direct.active.add(audioId)
+                        recordDirectSwitchAudio()
                         watchDirectPlayback(audioId)
                     }
                 } else if (message.type === "output_audio_buffer.stopped" || message.type === "output_audio_buffer.cleared") {
@@ -463,6 +493,7 @@ export function useRealtimeConnection({
         const handleOpen = () => {
             if (controller.signal.aborted) return
             clearTimeout(timeout)
+            recordSwitchOutcome()
             reportStage("data_channel_open")
             logClientEvent({ agent: agentName, provider: route?.provider ?? "OpenAI", model: modelRef.current }, "data_channel.open")
             setOpenedAgentName(agentName)
@@ -470,11 +501,13 @@ export function useRealtimeConnection({
         }
         const handleClose = () => {
             if (controller.signal.aborted) return
+            recordSwitchOutcome("connection_closed")
             setConnectionError("Voice connection closed. Select Connect to start a new session.")
             disconnectFromRealtime()
         }
         const handleError = () => {
             if (controller.signal.aborted) return
+            recordSwitchOutcome("connection_failed")
             setConnectionError(route?.transport === "gateway"
                 ? `Could not connect to ${agentName} through AI Gateway. Check your network and select Connect to retry.`
                 : "Voice connection failed. Check your network and select Connect to retry.")
@@ -518,7 +551,10 @@ export function useRealtimeConnection({
                     onEvent: handleVoiceEvent,
                     onBufferedSpeech: handleBufferedSpeech,
                     onPlaybackChange: (isPlaying) => {
-                        if (isPlaying) return
+                        if (isPlaying) {
+                            recordSwitchFirstAudio()
+                            return
+                        }
                         // The SDK stops audio before publishing a barge-in event.
                         // Give that event the first chance to cancel the switch.
                         void Promise.resolve().then(() => {
@@ -545,6 +581,9 @@ export function useRealtimeConnection({
             controller.signal.throwIfAborted()
             reportStage("session_received")
             if (!audioElementRef.current) audioElementRef.current = document.createElement("audio")
+            if (voiceSwitch) {
+                audioElementRef.current.addEventListener("playing", recordDirectSwitchAudio, { signal: controller.signal })
+            }
             audioElementRef.current.autoplay = isAudioPlaybackEnabled
             const handleMessage = (event: MessageEvent) => {
                 try {
@@ -573,6 +612,7 @@ export function useRealtimeConnection({
             if (dc.readyState === "open") handleOpen()
         } catch (err) {
             if (connectionAbortRef.current !== controller) return
+            recordSwitchOutcome("connection_failed")
             setMicrophoneRequired(awaitingMicrophone())
             const message = err instanceof DOMException && err.name === "NotAllowedError"
                 ? "Microphone access was denied. Allow microphone access in your browser, then select Connect."
@@ -990,8 +1030,9 @@ export function useRealtimeConnection({
         if (sessionStatus !== "CONNECTED" || !selectedAgentConfigSet || !selectedAgentName) return
         if (requiresNewVoiceConnection(selectedAgentName)) {
             if (handoffRef.current?.agent !== selectedAgentName) handoffRef.current = null
+            const fromAgent = routeAgentRef.current
             disconnectFromRealtime()
-            void connectToRealtime(selectedAgentName)
+            void connectToRealtime(selectedAgentName, fromAgent)
             return
         }
         const firstAgent = initializedAgentRef.current === null

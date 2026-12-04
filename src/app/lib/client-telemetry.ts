@@ -80,7 +80,7 @@ async function postTelemetry(eventType: string, eventData: Record<string, unknow
 
 /** Realtime turn and session timings for @ai-sdk/otel-shaped spans. Server only; no RUM mirror. */
 export function recordRealtimeTrace(
-    eventType: "realtime_turn" | "realtime_session",
+    eventType: "realtime_turn" | "realtime_session" | "voice_model_switch",
     eventData: Record<string, unknown>,
     { beacon = false } = {},
 ): void {

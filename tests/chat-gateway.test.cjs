@@ -188,6 +188,7 @@ test("short follow-ups keep the previous question's topic for retrieval", () => 
 
 function voiceFixture(kind, impl) {
     const calls = []
+    const metrics = []
     const ai = {
         createGateway: () => ({
             transcriptionModel: (id) => ({ id }),
@@ -208,14 +209,15 @@ function voiceFixture(kind, impl) {
             "@/app/lib/models": models,
             "@/app/lib/request-json": requestJson,
             "@/app/lib/server/gateway": gateway,
+            "@/app/lib/server/metrics": { emitMetric: (name, value, tags) => metrics.push({ name, value, ...tags }) },
             "@/app/lib/server/grounding": load("src/app/lib/server/grounding.ts"),
         },
     })
-    return { route, calls }
+    return { route, calls, metrics }
 }
 
 test("transcription accepts registry models only and reports latency", async () => {
-    const { route, calls } = voiceFixture("transcribe", async () => ({ text: " How do domains work? ", language: "en", durationInSeconds: 2.1 }))
+    const { route, calls, metrics } = voiceFixture("transcribe", async () => ({ text: " How do domains work? ", language: "en", durationInSeconds: 2.1 }))
     const form = (model, size = 4000) => {
         const data = new FormData()
         data.set("model", model)
@@ -229,6 +231,7 @@ test("transcription accepts registry models only and reports latency", async () 
     assert.equal(body.model, "elevenlabs/scribe-v2")
     assert.equal(typeof body.latencyMs, "number")
     assert.equal(calls[0].model.id, "elevenlabs/scribe-v2")
+    assert.deepEqual(metrics[0], { name: "voice.stt_ms", value: body.latencyMs, model: "elevenlabs/scribe-v2", outcome: "success" })
 
     assert.equal((await route.POST(form("spacexai/grok-stt"))).status, 400, "streaming-only STT is not offered for recordings")
     assert.equal((await route.POST(form("openai/gpt-4o-mini-transcribe", 10))).status, 400, "empty recordings are rejected")
@@ -236,7 +239,7 @@ test("transcription accepts registry models only and reports latency", async () 
 })
 
 test("speech synthesis strips citations, checks voices, and returns audio with metrics headers", async () => {
-    const { route, calls } = voiceFixture("speech", async () => ({ audio: { uint8Array: new Uint8Array([1, 2, 3]), mediaType: "audio/mpeg" } }))
+    const { route, calls, metrics } = voiceFixture("speech", async () => ({ audio: { uint8Array: new Uint8Array([1, 2, 3]), mediaType: "audio/mpeg" } }))
     const speak = (body) => new Request("https://demo.example/api/voice/speech", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     })
@@ -247,6 +250,7 @@ test("speech synthesis strips citations, checks voices, and returns audio with m
     assert.match(ok.headers.get("x-zeit-latency-ms"), /^\d+$/)
     assert.equal(calls[0].text, "Use preview deployments .")
     assert.equal(calls[0].voice, "21m00Tcm4TlvDq8ikWAM")
+    assert.deepEqual(metrics[0], { name: "voice.tts_ms", value: Number(ok.headers.get("x-zeit-latency-ms")), model: "elevenlabs/eleven-flash-v2.5", outcome: "success" })
 
     assert.equal((await route.POST(speak({ model: "openai/tts-1", voice: "not-a-voice", text: "Hi" }))).status, 400)
     assert.equal((await route.POST(speak({ model: "unknown/tts", text: "Hi" }))).status, 400)

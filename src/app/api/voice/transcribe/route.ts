@@ -2,6 +2,8 @@ import { transcribe } from "ai"
 import { getTranscriptionModel, modelDisplayName } from "@/app/lib/models"
 import { describeModelError, getGateway, modelTelemetry, recordModelUsage } from "@/app/lib/server/gateway"
 
+import { emitMetric } from "@/app/lib/server/metrics"
+
 export const maxDuration = 60
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
@@ -40,6 +42,8 @@ export async function POST(request: Request) {
             abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]),
         })
         const latencyMs = Math.round(performance.now() - started)
+        const text = result.text.trim()
+        emitMetric("voice.stt_ms", latencyMs, { model: model.id, outcome: text ? "success" : "error" })
         recordModelUsage({
             operation: "transcription",
             model: model.id,
@@ -49,7 +53,7 @@ export async function POST(request: Request) {
         })
         return Response.json(
             {
-                text: result.text.trim(),
+                text,
                 model: model.id,
                 provider: model.provider,
                 latencyMs,
@@ -60,11 +64,13 @@ export async function POST(request: Request) {
         )
     } catch (error) {
         const failure = describeModelError(error, modelDisplayName(model))
+        const latencyMs = Math.round(performance.now() - started)
+        emitMetric("voice.stt_ms", latencyMs, { model: model.id, outcome: request.signal.aborted ? "cancelled" : "error" })
         recordModelUsage({
             operation: "transcription",
             model: model.id,
             ok: false,
-            latencyMs: Math.round(performance.now() - started),
+            latencyMs,
             attributes: { error_code: failure.code },
         })
         return Response.json({ error: failure.message, code: failure.code }, { status: failure.status, headers })

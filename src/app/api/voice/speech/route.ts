@@ -4,6 +4,8 @@ import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { describeModelError, getGateway, modelTelemetry, recordModelUsage } from "@/app/lib/server/gateway"
 import { toSpeakableText } from "@/app/lib/server/grounding"
 
+import { emitMetric } from "@/app/lib/server/metrics"
+
 export const maxDuration = 60
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
@@ -48,6 +50,7 @@ export async function POST(request: Request) {
         const latencyMs = Math.round(performance.now() - started)
         const bytes = result.audio.uint8Array
         const mediaType = result.audio.mediaType || "audio/mpeg"
+        emitMetric("voice.tts_ms", latencyMs, { model: model.id, outcome: bytes.byteLength ? "success" : "error" })
         recordModelUsage({
             operation: "speech",
             model: model.id,
@@ -67,11 +70,13 @@ export async function POST(request: Request) {
         })
     } catch (error) {
         const failure = describeModelError(error, modelDisplayName(model))
+        const latencyMs = Math.round(performance.now() - started)
+        emitMetric("voice.tts_ms", latencyMs, { model: model.id, outcome: request.signal.aborted ? "cancelled" : "error" })
         recordModelUsage({
             operation: "speech",
             model: model.id,
             ok: false,
-            latencyMs: Math.round(performance.now() - started),
+            latencyMs,
             attributes: { error_code: failure.code },
         })
         return Response.json({ error: failure.message, code: failure.code }, { status: failure.status, headers })

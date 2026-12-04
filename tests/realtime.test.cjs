@@ -363,6 +363,8 @@ test("response.done metadata reaches telemetry endpoint without transcript captu
     const route = load("src/app/api/telemetry/route.ts", {
         env: { TELEMETRY_CAPTURE_FULL_CONTENT: "false" },
         dependencies: {
+            zod: require("zod"),
+            "@/app/lib/server/metrics": { emitMetric() {} },
             "next/server": next,
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/semconv": semconv,
@@ -609,6 +611,7 @@ test("failed automatic connection does not loop and explicit retry remains avail
 
 function voiceTransferFixture() {
     const events = []
+    const switchEvents = []
     const directMessages = []
     const gatewayMessages = []
     const breadcrumbs = []
@@ -708,12 +711,17 @@ function voiceTransferFixture() {
             },
             "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent() {}, logServerEvent() {} }) },
             "./useHandleServerEvent": { useHandleServerEvent(params) { serverHandler = params; return { current() {} } } },
-            "../lib/client-telemetry": { recordServerEvent() {}, recordRealtimeTrace() {} },
+            "../lib/client-telemetry": {
+                recordServerEvent() {},
+                recordRealtimeTrace(event, data) {
+                    if (event === "voice_model_switch") switchEvents.push({ ...data })
+                },
+            },
             "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
         },
         globals: {
             window: {}, AbortController, DOMException,
-            document: { createElement: () => ({ pause() {} }) },
+            document: { createElement: () => ({ pause() {}, addEventListener() {} }) },
             fetch: async () => Response.json({ value: "test", model: "direct-test" }),
             navigator: { mediaDevices: {
                 async getUserMedia() {
@@ -749,6 +757,7 @@ function voiceTransferFixture() {
     }
 
     return {
+        switchEvents,
         props, events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, microphone,
         switchAgent: (...args) => serverHandler.switchVoiceAgent(...args),
         defer: (...args) => serverHandler.deferAgentTransfer(...args),
@@ -859,7 +868,7 @@ test("buffered speech outside push-to-talk is ignored while the talk button is n
 })
 
 test("cross-provider handoff releases the old call before opening one microphone and carries the question once", async () => {
-    const { events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent } = voiceTransferFixture()
+    const { events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent, switchEvents, gatewayPlayback } = voiceTransferFixture()
     await connect()
 
     const context = { user_question: "How do I request a tax transcript?", conversation_context: "Caller needs the official process." }
@@ -868,6 +877,13 @@ test("cross-provider handoff releases the old call before opening one microphone
     render().configure()
     await untilConnected()
     assert.equal(render().hook.supportsPushToTalk, false)
+    gatewayPlayback(true)
+    gatewayPlayback(false)
+    gatewayPlayback(true)
+    assert.deepEqual(switchEvents.map(({ outcome }) => outcome), ["connected", "first_audio"])
+    assert.equal(switchEvents[1].fromAgent, "openai-direct")
+    assert.equal(switchEvents[1].toAgent, "elevenlabs")
+    assert.ok(switchEvents[1].firstAudioMs >= 0)
     assert.equal(gatewayMessages.filter((event) => event.type === "response.create").length, 1)
     assert.equal(gatewayMessages[0].item.content[0].text, `Zeit Docs handoff: ${JSON.stringify(context)}`)
     assert.equal(breadcrumbs.at(-1)[0], "Agent: elevenlabs")
