@@ -168,6 +168,21 @@ test("short follow-ups keep the previous question's topic for retrieval", () => 
     ])
     assert.equal(query, "How do preview deployments work?\nWhat about pricing?")
     assert.equal(grounding.retrievalQuery([{ role: "user", content: "A long, self-contained question about Vercel Functions regions?" }]), "A long, self-contained question about Vercel Functions regions?")
+
+    const after = (previous, latest) => grounding.retrievalQuery([{ role: "user", content: previous }, { role: "assistant", content: "Answer [1]." }, { role: "user", content: latest }])
+    const previous = "How do I configure provider fallbacks in AI Gateway?"
+    // A short question on a new topic is searched alone, so the earlier topic does not displace its passages.
+    for (const latest of ["How do I add a custom domain?", "What is ISR?", "Is it possible to add a custom domain?", "Is there a plan that includes SAML SSO?", "Can I have more than one domain?"]) {
+        assert.equal(after(previous, latest), latest)
+    }
+    // A question that points back at the previous one keeps its topic.
+    for (const latest of ["How do I configure it?", "Does that work on Hobby?", "And for Pro?", "Pricing?", "Can I use Anthropic instead?", "How do I add one?"]) {
+        assert.equal(after(previous, latest), `${previous}\n${latest}`)
+    }
+    // A long earlier question is trimmed; the follow-up is never cut off.
+    const long = after("L".repeat(4000), "What about pricing?")
+    assert.equal(long.length, 2000)
+    assert.ok(long.endsWith("\nWhat about pricing?"))
     assert.equal(grounding.toSpeakableText("**Yes** [1][2]. See [docs](https://vercel.com/docs) or https://x.test.\n- step"), "Yes . See docs or step")
 })
 

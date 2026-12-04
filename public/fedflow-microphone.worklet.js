@@ -23,7 +23,14 @@ class FedFlowMicrophone extends AudioWorkletProcessor {
         this.port.onmessage = ({ data }) => {
             if (data === "hold") {
                 this.holding = true
-                if (this.notified) this.port.postMessage("speech-buffered")
+                if (this.notified) {
+                    // A hold can start while an earlier turn is still replaying. Speech the
+                    // provider has not received yet still interrupts. Once the caller's words
+                    // are delivered, only the quiet tail is left: announcing that again would
+                    // cancel the answer to the turn they just finished.
+                    if (this.lastVoice >= this.read) this.port.postMessage("speech-buffered")
+                    else this.reset()
+                }
             } else if (data === "discard") {
                 this.holding = false
                 this.reset()

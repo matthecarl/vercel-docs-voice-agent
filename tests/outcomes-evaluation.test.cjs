@@ -31,6 +31,28 @@ test("non-answers are detected from retrieval and the answer's opening only", ()
     assert.equal(looksUnanswered(late, 5), false, "a caveat after a real answer is not a non-answer")
 })
 
+test("a negative fact taken from the docs is an answer, not a non-answer", () => {
+    const { looksUnanswered } = outcomes
+    for (const answer of [
+        "SAML SSO is not included in the Pro plan by default; it is available as a paid add-on [1].",
+        "According to the documentation, you do not need to specify a build command for Next.js projects [1].",
+        "No, the docs say Edge Functions do not include the full Node.js API surface [2].",
+        "Per the Vercel docs, Hobby teams don’t include password protection; upgrade to Pro [1][3].",
+        "The documentation explains that Hobby teams do not provide SAML SSO; it is an Enterprise feature [2].",
+        "There is no specific documentation limit: set maxDuration up to 300 seconds on Pro [1].",
+        "There is no charge for preview deployments on Hobby [1].",
+    ]) assert.equal(looksUnanswered(answer, 5), false, answer)
+    for (const answer of [
+        "The excerpts don’t mention a rate limit for this endpoint.",
+        "The documentation provided does not include information about SOC 2 reports.",
+        "The excerpts I was given do not address this.",
+        "This isn't covered in the Vercel documentation excerpts.",
+        "There is no information about that in the excerpts.",
+        "None of the excerpts describe that setting.",
+        "Based on the excerpts, I can't confirm whether that is supported.",
+    ]) assert.equal(looksUnanswered(answer, 5), true, answer)
+})
+
 test("a person is offered for unknown answers, unhelpful answers, a bad rating, and every third unresolved question", () => {
     const { escalationReasons, unresolvedStreak } = outcomes
     const plainReasons = (signals) => plain(escalationReasons(signals))

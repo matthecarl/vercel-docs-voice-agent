@@ -857,7 +857,11 @@ export function useRealtimeConnection({
 
         setIsPTTUserSpeaking(false)
         localStream?.getAudioTracks().forEach((track) => { track.enabled = false })
-        if (talk?.heldReply && !talk.heardSpeech) {
+        const direct = directPlaybackRef.current
+        const replyStillActive = Boolean(direct.generating) || direct.active.size > 0
+        // Once the reply has finished, the microphone is live again and speech is no longer
+        // announced, so a quiet-looking press may hold the caller's whole question: commit it.
+        if (talk?.heldReply && !talk.heardSpeech && replyStillActive) {
             // Nothing was said: leave the reply playing and drop the held silence.
             directMicrophoneRef.current?.release(true)
             responseCoordinatorRef.current?.discardInput()

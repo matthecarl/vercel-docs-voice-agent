@@ -822,6 +822,30 @@ test("holding the talk button keeps the reply playing until the caller speaks", 
     assert.equal(commits().length, 1)
 })
 
+test("a talk press that outlasts the reply commits the caller's question", async () => {
+    const fixture = voiceTransferFixture()
+    await fixture.connect()
+    const { direct, directMessages, microphone, render } = fixture
+    render().hook.setIsPTTActive(true)
+    render().configure()
+    direct({ type: "response.created", response: { id: "reply" } })
+    direct({ type: "output_audio_buffer.started", response_id: "reply" })
+    const commits = () => directMessages.filter(({ type }) => type === "input_audio_buffer.commit")
+
+    render().hook.handleTalkButtonDown()
+    assert.equal(microphone.holding, true)
+    // The reply finishes while the button is held. The microphone is live again, so the
+    // caller's question is never announced as buffered speech.
+    direct({ type: "response.done", response: { id: "reply", status: "completed", output: [{ type: "message", content: [{ type: "output_audio" }] }] } })
+    direct({ type: "output_audio_buffer.stopped", response_id: "reply" })
+    assert.equal(microphone.holding, false)
+    const before = directMessages.length
+    render().hook.handleTalkButtonUp()
+    assert.ok(!directMessages.slice(before).some(({ type }) => type === "input_audio_buffer.clear"), "the question must not be discarded")
+    fixture.runTimer(400)
+    assert.equal(commits().length, 1)
+})
+
 test("buffered speech outside push-to-talk is ignored while the talk button is not held", async () => {
     const fixture = voiceTransferFixture()
     await fixture.connect()
