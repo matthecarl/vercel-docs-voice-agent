@@ -1,0 +1,22 @@
+[
+    { "id": "env-pull", "category": "cli", "text": "How do I run vercel env pull to get my environment variables locally?", "terms": ["vercel env pull", "environment variables"] },
+    { "id": "invocation-timeout", "category": "identifier", "text": "My function keeps failing with function invocation timeout. What does that mean?", "terms": ["function invocation timeout"] },
+    { "id": "max-duration", "category": "identifier", "text": "Where do I export max duration in a Next.js app router route?", "terms": ["max duration", "next js", "app router"] },
+    { "id": "cron-utc", "category": "product", "text": "Do cron jobs on Vercel run in UTC or in my local timezone?", "terms": ["cron jobs", "vercel", "utc"] },
+    { "id": "bypass-header", "category": "identifier", "text": "How do I send the x vercel protection bypass header from my Playwright tests?", "terms": ["protection bypass", "playwright"] },
+    { "id": "oidc-aws", "category": "acronym", "text": "Can my functions use OIDC to assume an AWS role without access keys?", "terms": ["oidc", "aws"] },
+    { "id": "skew-protection", "category": "product", "text": "Does skew protection keep old clients on the previous deployment?", "terms": ["skew protection", "deployment"] },
+    { "id": "attack-mode", "category": "product", "text": "My site is getting hammered by a DDoS attack. How do I turn on attack mode?", "terms": ["ddos", "attack mode"] },
+    { "id": "blob-client-upload", "category": "product", "text": "How do I use client uploads to send large files to Vercel Blob?", "terms": ["client uploads", "vercel blob"] },
+    { "id": "byok-gateway", "category": "product", "text": "Can I bring my own OpenAI key to the AI Gateway?", "terms": ["openai", "ai gateway"] },
+    { "id": "fluid-compute", "category": "product", "text": "What is fluid compute and how is it different from regular serverless functions?", "terms": ["fluid compute", "serverless"] },
+    { "id": "wait-until", "category": "identifier", "text": "How do I use wait until to keep logging after the response is sent?", "terms": ["wait until"] },
+    { "id": "rewrites", "category": "routing", "text": "How do I proxy slash API requests to another backend with a rewrite?", "terms": ["api", "rewrite"] },
+    { "id": "redirect-status", "category": "routing", "text": "Should I use a permanent or a temporary redirect for my old blog URLs?", "terms": ["permanent", "temporary redirect"] },
+    { "id": "saml-okta", "category": "acronym", "text": "How do I set up SAML single sign on with Okta for my team?", "terms": ["saml", "single sign on", "okta"] },
+    { "id": "spend-management", "category": "product", "text": "Can spend management pause my projects when we go over budget?", "terms": ["spend management", "budget"] },
+    { "id": "web-analytics", "category": "product", "text": "How do I track button clicks as custom events in Web Analytics?", "terms": ["custom events", "web analytics"] },
+    { "id": "edge-config", "category": "product", "text": "Is Edge Config a good place to store feature flags?", "terms": ["edge config", "feature flags"] },
+    { "id": "preview-password", "category": "product", "text": "Can I put a password on my preview deployments?", "terms": ["password", "preview deployments"] },
+    { "id": "turborepo", "category": "product", "text": "How do I deploy a Turborepo monorepo with remote caching?", "terms": ["turborepo", "monorepo", "remote caching"] }
+]

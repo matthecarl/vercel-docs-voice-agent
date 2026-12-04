@@ -163,6 +163,11 @@ body {
 .kb-dot { width: 6px; height: 6px; border-radius: 999px; background: #0cce6b; }
 .view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .view[hidden] { display: none; }
+.subnav { flex: none; border-bottom: 1px solid var(--border); background: var(--surface); }
+.subnav .tabs { padding-block: .3rem; }
+.subnav .tab { padding-block: .3rem; font-size: .8rem; }
+.subnav .tab[aria-selected="true"] { background: var(--muted); }
+.subnav .tab[aria-selected="true"]::after { display: none; }
 .control-label { display: block; font-size: .75rem; font-weight: 500; color: var(--text-secondary); margin-bottom: .3rem; }
 .btn { min-height: 36px; }
 .app-alert { flex: none; padding-block: .5rem; max-height: 25dvh; overflow: auto; }

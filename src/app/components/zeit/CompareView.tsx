@@ -11,6 +11,7 @@ import {
     REALTIME_MODELS,
     REASONING_MODELS,
     TRANSCRIPTION_MODELS,
+    getJudgeModel,
     getReasoningModel,
     getSpeechModel,
     getTranscriptionModel,
@@ -38,7 +39,7 @@ import {
     SpeechModelSelect,
     TranscriptionModelSelect,
     isBoolean,
-    isReasoningId,
+    isJudgeId,
     isSpeechId,
     isString,
     isTranscriptionId,
@@ -190,7 +191,7 @@ export function CompareView() {
     const [transcriptions, setTranscriptions] = useState<TranscriptionRow[] | null>(null)
     const [transcribing, setTranscribing] = useState(false)
     const [gradeAnswers, setGradeAnswers] = usePersistentState("zeit.compare.grade", true, isBoolean)
-    const [judge, setJudge] = usePersistentState("zeit.compare.judge", DEFAULT_JUDGE_MODEL, isReasoningId)
+    const [judge, setJudge] = usePersistentState("zeit.compare.judge", DEFAULT_JUDGE_MODEL, isJudgeId)
     const abortRef = useRef<AbortController | null>(null)
     // Grading outlives the answer stream (Stop ends answers, not grades); a new run cancels it.
     const gradeAbortRef = useRef<AbortController | null>(null)
@@ -716,7 +717,7 @@ export function CompareView() {
                         </div>
                     </details>
                     <details className="sources">
-                        <summary>Grading · {gradeAnswers ? `on · judge ${getReasoningModel(judge)?.label ?? judge}` : "off"}</summary>
+                        <summary>Grading · {gradeAnswers ? `on · judge ${getJudgeModel(judge)?.label ?? judge}` : "off"}</summary>
                         <div className="grid gap-3 pb-2 sm:grid-cols-2">
                             <div>
                                 <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
@@ -731,7 +732,7 @@ export function CompareView() {
                             </div>
                             <div>
                                 <label className="control-label" htmlFor="compare-judge">Judge model</label>
-                                <ReasoningModelSelect id="compare-judge" value={judge} onChange={setJudge} disabled={locked || !gradeAnswers} />
+                                <ReasoningModelSelect id="compare-judge" judges value={judge} onChange={setJudge} disabled={locked || !gradeAnswers} />
                                 <p className="field-hint">A judge can favor answers from its own provider. Re-run with a judge from another provider to cross-check close results.</p>
                             </div>
                         </div>
@@ -884,7 +885,7 @@ export function CompareView() {
                                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                                     <h2 id="scorecard-title" className="section-title">Scorecard</h2>
                                     <span className="text-xs text-[var(--text-tertiary)]">
-                                        Graded by {getReasoningModel(run.judge)?.label ?? run.judge} against the live vercel.com/docs pages for the shared sources
+                                        Graded by {getJudgeModel(run.judge)?.label ?? run.judge} against the live vercel.com/docs pages for the shared sources
                                     </span>
                                 </div>
                                 <div className="viz-grid-2">

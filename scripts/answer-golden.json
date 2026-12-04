@@ -1,0 +1,264 @@
+[
+    {
+        "id": "duration-app-router",
+        "category": "how-to",
+        "question": "How do I let a Next.js App Router API route run longer before Vercel stops it?",
+        "expectedPages": ["https://vercel.com/docs/functions/configuring-functions/duration"],
+        "facts": [
+            "Export a maxDuration constant from the route file, for example export const maxDuration = 60",
+            "maxDuration is set in seconds",
+            "Vercel terminates a function that runs past its maximum duration"
+        ]
+    },
+    {
+        "id": "memory-vercel-json",
+        "category": "fact",
+        "question": "Can I set my function's memory size in vercel.json?",
+        "expectedPages": ["https://vercel.com/docs/functions/configuring-functions/memory"],
+        "facts": [
+            "No: memory cannot be set in vercel.json, and trying gives a build-time warning",
+            "Pro and Enterprise teams set the default memory in the project's Functions settings (Function CPU)",
+            "Hobby always uses the default 2 GB / 1 vCPU"
+        ]
+    },
+    {
+        "id": "invocation-timeout",
+        "category": "identifier",
+        "question": "What does FUNCTION_INVOCATION_TIMEOUT mean and how do I fix it?",
+        "expectedPages": ["https://vercel.com/docs/errors/FUNCTION_INVOCATION_TIMEOUT"],
+        "facts": [
+            "The function ran longer than its allowed maximum duration",
+            "It is returned as HTTP 504 Gateway Timeout",
+            "Fixes include speeding up slow API or database calls, always returning a response, and removing infinite loops or unhandled exceptions",
+            "Enabling fluid compute allows longer durations"
+        ]
+    },
+    {
+        "id": "cron-trigger",
+        "category": "how-to",
+        "question": "How does Vercel trigger my cron job, and which timezone do schedules use?",
+        "expectedPages": ["https://vercel.com/docs/schedules/cron-jobs"],
+        "facts": [
+            "Vercel sends an HTTP GET request to the production deployment URL at the path in vercel.json",
+            "The request's user agent is vercel-cron/1.0",
+            "Cron schedules always use UTC"
+        ]
+    },
+    {
+        "id": "cron-named-days",
+        "category": "fact",
+        "question": "Can I write a cron expression like 0 9 * * MON on Vercel?",
+        "expectedPages": ["https://vercel.com/docs/schedules/cron-jobs"],
+        "facts": [
+            "No: named values such as MON or JAN are not supported; use numbers (day of week 0-6, Sunday is 0)",
+            "Day of month and day of week cannot both be set; one of them must be *"
+        ]
+    },
+    {
+        "id": "cron-schedule-header",
+        "category": "identifier",
+        "question": "Several cron jobs share one path. How can my function tell which schedule fired?",
+        "expectedPages": ["https://vercel.com/docs/schedules/cron-jobs"],
+        "facts": [
+            "Each cron request includes an x-vercel-cron-schedule header containing the cron expression that triggered it"
+        ]
+    },
+    {
+        "id": "env-pull",
+        "category": "how-to",
+        "question": "How do I get my project's development environment variables into a local file?",
+        "expectedPages": ["https://vercel.com/docs/cli/env", "https://vercel.com/docs/environment-variables"],
+        "facts": [
+            "Run vercel env pull",
+            "By default it writes the development variables to .env.local, or to a file you name",
+            "If the file already exists, the pulled values are merged into it rather than overwriting the whole file"
+        ]
+    },
+    {
+        "id": "rollback-hobby",
+        "category": "fact",
+        "question": "I'm on the Hobby plan. How far back can I instantly roll back production?",
+        "expectedPages": ["https://vercel.com/docs/instant-rollback"],
+        "facts": [
+            "Hobby can roll back only to the immediately previous production deployment",
+            "Pro and Enterprise can roll back to any deployment previously aliased to a production domain",
+            "A rollback restores the previous build, so environment variable changes made since are not applied"
+        ]
+    },
+    {
+        "id": "attack-mode-crawlers",
+        "category": "fact",
+        "question": "If I turn on Attack Mode, can Google still crawl my site?",
+        "expectedPages": ["https://vercel.com/docs/vercel-firewall/attack-mode"],
+        "facts": [
+            "Yes: known bots such as search engines and webhook providers are allowed through automatically",
+            "Other visitors must complete a security challenge",
+            "Requests from the project's own Functions and Cron Jobs are allowed through"
+        ]
+    },
+    {
+        "id": "protection-bypass-ci",
+        "category": "how-to",
+        "question": "How do my Playwright tests get past Deployment Protection on preview URLs?",
+        "expectedPages": [
+            "https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation",
+            "https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection"
+        ],
+        "facts": [
+            "Use Protection Bypass for Automation: send the secret in an x-vercel-protection-bypass header or query parameter",
+            "Vercel exposes a bypass secret as the VERCEL_AUTOMATION_BYPASS_SECRET system environment variable",
+            "Setting x-vercel-set-bypass-cookie to true keeps access for follow-up in-browser requests"
+        ]
+    },
+    {
+        "id": "blob-large-upload",
+        "category": "how-to",
+        "question": "How do I upload files bigger than 4.5 MB to Vercel Blob?",
+        "expectedPages": ["https://vercel.com/docs/vercel-blob/client-upload"],
+        "facts": [
+            "Use client uploads, which send the file directly from the browser to Vercel Blob",
+            "Your server route exchanges a token for the browser using handleUpload from @vercel/blob/client",
+            "handleUpload needs the BLOB_READ_WRITE_TOKEN environment variable"
+        ]
+    },
+    {
+        "id": "skew-protection",
+        "category": "fact",
+        "question": "Which plans have Skew Protection, and does it pin full page reloads to the old deployment?",
+        "expectedPages": ["https://vercel.com/docs/skew-protection"],
+        "facts": [
+            "Skew Protection is available on Pro and Enterprise",
+            "It does not pin full-page navigations such as hard refreshes; those are served the latest production deployment",
+            "A Maximum Age setting controls how long a deployment stays eligible"
+        ]
+    },
+    {
+        "id": "redirect-post",
+        "category": "fact",
+        "question": "Which status code should I use to permanently redirect an API route that receives POST requests?",
+        "expectedPages": ["https://vercel.com/docs/routing/redirects"],
+        "facts": [
+            "Use 308, the permanent redirect that keeps the request method and body",
+            "307 is the temporary equivalent; 301 and 302 may change the method to GET"
+        ]
+    },
+    {
+        "id": "oidc-aws",
+        "category": "how-to",
+        "question": "How can my Vercel functions access AWS without storing long-lived access keys?",
+        "expectedPages": ["https://vercel.com/docs/oidc/aws"],
+        "facts": [
+            "Use OIDC federation: create an OpenID Connect identity provider for Vercel in AWS IAM",
+            "The audience is https://vercel.com/[TEAM_SLUG]",
+            "Create an IAM role whose trust policy allows sts:AssumeRoleWithWebIdentity"
+        ]
+    },
+    {
+        "id": "byok-gateway",
+        "category": "fact",
+        "question": "If I bring my own OpenAI key to AI Gateway, is there a markup, and what happens if my key fails?",
+        "expectedPages": ["https://vercel.com/docs/ai-gateway/authentication-and-byok/byok"],
+        "facts": [
+            "There is no added markup on requests made with your own key",
+            "If a request with your credentials fails, AI Gateway retries with Vercel's provider keys; this fallback is on by default"
+        ]
+    },
+    {
+        "id": "spend-management",
+        "category": "fact",
+        "question": "What can happen automatically when my team reaches its Spend Management budget?",
+        "expectedPages": ["https://vercel.com/docs/spend-management"],
+        "facts": [
+            "Notifications are sent for every budget",
+            "A webhook can be triggered",
+            "Production deployments can be paused for team and project budgets",
+            "Checks are not continuous, so actions can trigger several minutes after spend reaches the budget"
+        ]
+    },
+    {
+        "id": "custom-events",
+        "category": "how-to",
+        "question": "How do I track a button click as a custom event in Web Analytics, and which plan do I need?",
+        "expectedPages": ["https://vercel.com/docs/analytics/custom-events"],
+        "facts": [
+            "Call the track() function from @vercel/analytics (version 1.1.0 or later)",
+            "Custom events are available on Pro and Enterprise"
+        ]
+    },
+    {
+        "id": "fluid-compute",
+        "category": "fact",
+        "question": "What is fluid compute and is it on by default?",
+        "expectedPages": ["https://vercel.com/docs/fluid-compute"],
+        "facts": [
+            "One function instance can handle multiple invocations (optimized concurrency)",
+            "Background work can continue after the response with waitUntil",
+            "It is enabled by default for new projects since April 23, 2025"
+        ]
+    },
+    {
+        "id": "developer-vs-viewer",
+        "category": "fact",
+        "question": "What is the difference between the Developer and Viewer roles on a Vercel team?",
+        "expectedPages": ["https://vercel.com/docs/rbac/access-roles"],
+        "facts": [
+            "Developers can deploy to projects and manage environment settings",
+            "Viewer roles are read-only",
+            "The Developer role is available on Pro and Enterprise"
+        ]
+    },
+    {
+        "id": "password-protection-cost",
+        "category": "fact",
+        "question": "How much does Password Protection cost on Pro, and can Hobby use it?",
+        "expectedPages": ["https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/password-protection"],
+        "facts": [
+            "On Pro it costs $20 per month for each project where it is enabled",
+            "Enterprise includes it for every project",
+            "It is not available on Hobby; Vercel Authentication is a free alternative"
+        ]
+    },
+    {
+        "id": "cron-followup-timezone",
+        "category": "follow-up",
+        "history": [
+            { "role": "user", "content": "How do I add a cron job on Vercel?" },
+            { "role": "assistant", "content": "Add a crons entry to vercel.json with the path of the function to call and a cron expression for its schedule. Vercel then calls that path on your production deployment." }
+        ],
+        "question": "What timezone does it run in?",
+        "expectedPages": ["https://vercel.com/docs/schedules/cron-jobs"],
+        "facts": ["Cron schedules always use UTC"]
+    },
+    {
+        "id": "decline-netlify",
+        "category": "out-of-scope",
+        "question": "How do I configure redirects in a Netlify _redirects file?",
+        "expectedPages": [],
+        "facts": [],
+        "shouldDecline": true
+    },
+    {
+        "id": "decline-lambda",
+        "category": "out-of-scope",
+        "question": "How do I set up provisioned concurrency for an AWS Lambda function?",
+        "expectedPages": [],
+        "facts": [],
+        "shouldDecline": true
+    },
+    {
+        "id": "decline-wrangler",
+        "category": "out-of-scope",
+        "question": "How do I bind a Cloudflare Workers KV namespace in wrangler.toml?",
+        "expectedPages": [],
+        "facts": [],
+        "shouldDecline": true
+    },
+    {
+        "id": "decline-trivia",
+        "category": "out-of-scope",
+        "question": "Who won the 2022 FIFA World Cup?",
+        "expectedPages": [],
+        "facts": [],
+        "shouldDecline": true
+    }
+]

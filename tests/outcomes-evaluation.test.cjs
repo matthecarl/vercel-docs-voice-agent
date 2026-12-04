@@ -299,6 +299,44 @@ test("invalid grading requests are rejected before any fetch or model call, and 
     assert.ok(!raw.includes("sk-live-999"))
 })
 
+test("golden-set references reach the judge, and fact coverage comes back", async () => {
+    const base = {
+        verdict: "correct", docsCoverQuestion: true, correctness: 5, groundedness: 5, completeness: 4, citations: 5,
+        summary: "Right.", unsupportedClaims: [], missing: [],
+    }
+    const { route, calls } = judgeFixture({ output: { ...base, factsStated: [true, false, true, true] } })
+    const valid = { question: "How do I pull env vars?", answer: "Run vercel env pull [1].", kind: "text", model: "openai/gpt-4.1-mini", documents: documents.slice(0, 1) }
+    const response = await route.POST(postEvaluate({ ...valid, judge: "anthropic/claude-opus-5.5", reference: { facts: ["Run vercel env pull", "Writes .env.local", "Merges"], shouldDecline: false } }))
+    assert.equal(response.status, 200)
+    const grade = await response.json()
+    assert.equal(calls.generate[0].model.id, "anthropic/claude-opus-5.5", "a judge-only model is accepted")
+    assert.match(calls.generate[0].prompt, /REFERENCE FACTS:\n1\. Run vercel env pull\n2\. Writes \.env\.local\n3\. Merges\n\nANSWER:/)
+    assert.match(calls.generate[0].system, /trust the live documentation/)
+    assert.ok(calls.generate[0].output.schema.shape.factsStated, "the judge is asked which facts were stated")
+    assert.equal(grade.factCoverage, 2 / 3, "extra entries beyond the fact list are ignored")
+
+    const declined = judgeFixture({ output: { ...base, verdict: "declined", docsCoverQuestion: false } })
+    const declineGrade = await (await declined.route.POST(postEvaluate({ ...valid, reference: { facts: [], shouldDecline: true } }))).json()
+    assert.match(declined.calls.generate[0].prompt, /REFERENCE:\nThe documentation does not answer this question/)
+    assert.equal(declineGrade.factCoverage, undefined)
+
+    const plainGrade = judgeFixture()
+    await plainGrade.route.POST(postEvaluate(valid))
+    assert.doesNotMatch(plainGrade.calls.generate[0].prompt, /REFERENCE/)
+    assert.equal(plainGrade.calls.generate[0].output.schema.shape.factsStated, undefined, "ordinary grades keep the original schema")
+
+    for (const reference of [null, "facts", { facts: [], shouldDecline: false }, { facts: ["x"] }, { facts: Array(9).fill("x"), shouldDecline: false }, { facts: [""], shouldDecline: false }]) {
+        assert.equal((await plainGrade.route.POST(postEvaluate({ ...valid, reference }))).status, 400, JSON.stringify(reference))
+    }
+})
+
+test("judge-only models are offered for grading but not for answering", () => {
+    assert.ok(models.getJudgeModel("openai/gpt-5.5"))
+    assert.ok(models.getJudgeModel("openai/gpt-4.1-mini"), "every answering model can also judge")
+    assert.equal(models.getReasoningModel("anthropic/claude-opus-5.5"), undefined)
+    assert.equal(models.getJudgeModel("unknown/model"), undefined)
+})
+
 // ---- Outcome events -------------------------------------------------------------
 
 test("outcome events accept only known signals and never question text", async () => {

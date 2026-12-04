@@ -44,6 +44,16 @@ export interface AnswerGrade {
     missing: string[]
     sources: GradeSource[]
     judge: { model: string; label: string; latencyMs: number; costUsd: number | null }
+    /** Share (0-1) of the golden-set reference facts the answer states. Only set when a reference was given. */
+    factCoverage?: number
+}
+
+/** A human-written expectation from the golden answer set. The live docs stay the source of truth. */
+export interface GradeReference {
+    /** Key facts a complete answer states. Empty when the assistant should decline. */
+    facts: string[]
+    /** The docs do not answer the question, so the right reply says so. */
+    shouldDecline: boolean
 }
 
 /** Weights favor being right over being thorough: correctness 40, groundedness 30, completeness 20, citations 10. */

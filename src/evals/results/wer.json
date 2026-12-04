@@ -1,0 +1,229 @@
+{
+  "kind": "stt_eval",
+  "generatedAt": "2026-12-04T23:22:20.553Z",
+  "source": "synthetic-tts",
+  "dataset": "scripts/voice-wer-references.json",
+  "app": "localhost:3000",
+  "samples": 120,
+  "speech": [
+    {
+      "voice": "openai/tts-1:alloy",
+      "ok": 20,
+      "errors": 0,
+      "medianLatencyMs": 1562
+    },
+    {
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "ok": 20,
+      "errors": 0,
+      "medianLatencyMs": 375
+    }
+  ],
+  "models": [
+    {
+      "model": "google/gemini-3.5-transcribe",
+      "samples": 40,
+      "errors": 0,
+      "wordErrors": 4,
+      "referenceWords": 496,
+      "wer": 0.008064516129032258,
+      "exactMatchRate": 0.9,
+      "termRecall": 1,
+      "medianLatencyMs": 1481
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "samples": 40,
+      "errors": 0,
+      "wordErrors": 10,
+      "referenceWords": 496,
+      "wer": 0.020161290322580645,
+      "exactMatchRate": 0.825,
+      "termRecall": 0.9666666666666668,
+      "medianLatencyMs": 368
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "samples": 40,
+      "errors": 0,
+      "wordErrors": 23,
+      "referenceWords": 496,
+      "wer": 0.046370967741935484,
+      "exactMatchRate": 0.7,
+      "termRecall": 0.8458333333333332,
+      "medianLatencyMs": 597
+    }
+  ],
+  "byVoice": [
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "samples": 20,
+      "errors": 0,
+      "wordErrors": 10,
+      "referenceWords": 248,
+      "wer": 0.04032258064516129,
+      "exactMatchRate": 0.7,
+      "termRecall": 0.8083333333333332,
+      "medianLatencyMs": 594.5
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "voice": "openai/tts-1:alloy",
+      "samples": 20,
+      "errors": 0,
+      "wordErrors": 3,
+      "referenceWords": 248,
+      "wer": 0.012096774193548387,
+      "exactMatchRate": 0.9,
+      "termRecall": 0.975,
+      "medianLatencyMs": 353
+    },
+    {
+      "model": "google/gemini-3.5-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "samples": 20,
+      "errors": 0,
+      "wordErrors": 2,
+      "referenceWords": 248,
+      "wer": 0.008064516129032258,
+      "exactMatchRate": 0.9,
+      "termRecall": 1,
+      "medianLatencyMs": 1600.5
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "samples": 20,
+      "errors": 0,
+      "wordErrors": 13,
+      "referenceWords": 248,
+      "wer": 0.05241935483870968,
+      "exactMatchRate": 0.7,
+      "termRecall": 0.8833333333333332,
+      "medianLatencyMs": 617
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "samples": 20,
+      "errors": 0,
+      "wordErrors": 7,
+      "referenceWords": 248,
+      "wer": 0.028225806451612902,
+      "exactMatchRate": 0.75,
+      "termRecall": 0.9583333333333333,
+      "medianLatencyMs": 378.5
+    },
+    {
+      "model": "google/gemini-3.5-transcribe",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "samples": 20,
+      "errors": 0,
+      "wordErrors": 2,
+      "referenceWords": 248,
+      "wer": 0.008064516129032258,
+      "exactMatchRate": 0.9,
+      "termRecall": 1,
+      "medianLatencyMs": 1406.5
+    }
+  ],
+  "worst": [
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "id": "cron-utc",
+      "reference": "Do cron jobs on Vercel run in UTC or in my local timezone?",
+      "hypothesis": "To cron jobs on a cell run in UTC or in my local time zone.",
+      "wer": 0.38461538461538464
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "id": "env-pull",
+      "reference": "How do I run vercel env pull to get my environment variables locally?",
+      "hypothesis": "How do I run the SELenv pulls to get my environment variables locally?",
+      "wer": 0.23076923076923078
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "id": "edge-config",
+      "reference": "Is Edge Config a good place to store feature flags?",
+      "hypothesis": "Is EdgeConfig a good place to store feature flags?",
+      "wer": 0.2
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "id": "edge-config",
+      "reference": "Is Edge Config a good place to store feature flags?",
+      "hypothesis": "Is EdgeConfig a good place to store feature flags?",
+      "wer": 0.2
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "id": "invocation-timeout",
+      "reference": "My function keeps failing with function invocation timeout. What does that mean?",
+      "hypothesis": "My function keeps failing with function invocation time out. What does that mean?",
+      "wer": 0.16666666666666666
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "id": "max-duration",
+      "reference": "Where do I export max duration in a Next.js app router route?",
+      "hypothesis": "Where do I export maxDuration in a Next.js app router route?",
+      "wer": 0.15384615384615385
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "id": "max-duration",
+      "reference": "Where do I export max duration in a Next.js app router route?",
+      "hypothesis": "Where do I export maxDuration in a Next.js App Router route?",
+      "wer": 0.15384615384615385
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "voice": "openai/tts-1:alloy",
+      "id": "cron-utc",
+      "reference": "Do cron jobs on Vercel run in UTC or in my local timezone?",
+      "hypothesis": "Do cron jobs on Vercel run in UTC or in my local time zone?",
+      "wer": 0.15384615384615385
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "voice": "elevenlabs/eleven-flash-v2.5:21m00Tcm4TlvDq8ikWAM",
+      "id": "cron-utc",
+      "reference": "Do cron jobs on Vercel run in UTC or in my local timezone?",
+      "hypothesis": "Do cron jobs on Vercel run in UTC or in my local time zone?",
+      "wer": 0.15384615384615385
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "id": "wait-until",
+      "reference": "How do I use wait until to keep logging after the response is sent?",
+      "hypothesis": "How do I use waitUntil to keep logging after the response is sent?",
+      "wer": 0.14285714285714285
+    },
+    {
+      "model": "openai/gpt-4o-mini-transcribe",
+      "voice": "openai/tts-1:alloy",
+      "id": "skew-protection",
+      "reference": "Does skew protection keep old clients on the previous deployment?",
+      "hypothesis": "Does SKU protection keep old clients on the previous deployment?",
+      "wer": 0.1
+    },
+    {
+      "model": "elevenlabs/scribe-v2",
+      "voice": "openai/tts-1:alloy",
+      "id": "skew-protection",
+      "reference": "Does skew protection keep old clients on the previous deployment?",
+      "hypothesis": "Does SKU protection keep old clients on the previous deployment?",
+      "wer": 0.1
+    }
+  ]
+}

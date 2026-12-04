@@ -69,6 +69,17 @@ export const REASONING_MODELS: ReasoningModel[] = [
     { id: "anthropic/claude-haiku-5.5", provider: "anthropic", label: "Claude Haiku 5.5", requiresCredits: true },
 ]
 
+/**
+ * Models that can grade answers: every answering model plus larger models kept
+ * out of Compare because they are too slow or costly to answer with. A judge
+ * may favor its own provider, so the golden-set eval runs judges from two providers.
+ */
+export const JUDGE_MODELS: ReasoningModel[] = [
+    ...REASONING_MODELS,
+    { id: "openai/gpt-5.5", provider: "openai", label: "GPT-5.5", requiresCredits: true, providerOptions: { openai: { reasoningEffort: "medium" } } },
+    { id: "anthropic/claude-opus-5.5", provider: "anthropic", label: "Claude Opus 5.5", requiresCredits: true },
+]
+
 export interface TranscriptionModel {
     id: string
     provider: ProviderId
@@ -158,6 +169,10 @@ export const MAX_COMPARE_MODELS = 4
 
 export function getReasoningModel(id: unknown): ReasoningModel | undefined {
     return typeof id === "string" ? REASONING_MODELS.find((model) => model.id === id) : undefined
+}
+
+export function getJudgeModel(id: unknown): ReasoningModel | undefined {
+    return typeof id === "string" ? JUDGE_MODELS.find((model) => model.id === id) : undefined
 }
 
 export function getTranscriptionModel(id: unknown): TranscriptionModel | undefined {
