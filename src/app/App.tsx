@@ -7,6 +7,7 @@ import { Header, isAppView, type AppView } from "./components/Header"
 import { ChatView } from "./components/zeit/ChatView"
 import { CompareView } from "./components/zeit/CompareView"
 import { RealtimeView } from "./components/zeit/RealtimeView"
+import { ResultsView } from "./components/zeit/ResultsView"
 
 function Loading() {
     return <div className="app-container py-12 text-sm text-[var(--text-secondary)]">Loading…</div>
@@ -70,6 +71,9 @@ function Shell() {
             </div>
             <div id="view-realtime" role="tabpanel" aria-labelledby="tab-realtime" className="view" hidden={view !== "realtime"}>
                 {view === "realtime" && <RealtimeView onUseTextChat={() => changeView("chat")} />}
+            </div>
+            <div id="view-results" role="tabpanel" aria-labelledby="tab-results" className="view" hidden={view !== "results"}>
+                {view === "results" && <ResultsView />}
             </div>
         </div>
     )

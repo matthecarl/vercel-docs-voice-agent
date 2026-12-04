@@ -1,6 +1,8 @@
 // Browser helpers for Zeit Docs: chat/compare streaming, recorded-utterance
 // transcription, and speech playback. All model calls go through server routes;
 // no credentials reach the browser.
+import type { AnswerGrade, AnswerKind } from "@/app/lib/evaluation"
+import type { OutcomeSurface } from "@/app/lib/outcomes"
 
 export interface RetrievedDocument {
     rank: number
@@ -81,6 +83,46 @@ export async function streamChat(
         if (done) break
     }
     if (buffer.trim()) onEvent(JSON.parse(buffer) as ChatStreamEvent)
+}
+
+/** Grade one answer against the live Vercel docs pages for its retrieved documents. */
+export async function evaluateAnswer(
+    request: { question: string; answer: string; kind: AnswerKind; model: string; judge: string; documents: RetrievedDocument[] },
+    signal?: AbortSignal,
+): Promise<AnswerGrade> {
+    const response = await fetch("/api/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            ...request,
+            documents: request.documents.map(({ rank, title, url, passages }) => ({ rank, title, url, passages: passages.slice(0, 4) })),
+        }),
+        signal,
+        cache: "no-store",
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "Grading failed.")
+    return data as AnswerGrade
+}
+
+export interface OutcomeEvent {
+    sessionId: string
+    surface: OutcomeSurface
+    event: "rating" | "answer_feedback" | "escalation" | "outcome"
+    value: string
+    model: string | null
+    questions: number
+}
+
+/** Report an outcome signal. Fire-and-forget: it must never interrupt the conversation. */
+export function sendOutcomeEvent(event: OutcomeEvent): void {
+    void fetch("/api/outcomes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(event),
+        keepalive: true,
+        cache: "no-store",
+    }).catch(() => undefined)
 }
 
 export interface TranscriptionResult {

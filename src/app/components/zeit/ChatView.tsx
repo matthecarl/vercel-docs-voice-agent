@@ -11,13 +11,27 @@ import {
     type ProviderId,
 } from "@/app/lib/models"
 import {
+    citedRanks,
     formatMs,
+    sendOutcomeEvent,
     streamChat,
     transcribeRecording,
     type AnswerMetrics,
     type ChatTurnPayload,
     type RetrievalPayload,
 } from "@/app/lib/client/zeit"
+import {
+    escalationReasons,
+    looksUnanswered,
+    sessionOutcome,
+    type AnswerFeedback,
+    type EscalationChannel,
+    type HandoffTurn,
+    type SessionRating,
+    type TurnSignal,
+} from "@/app/lib/outcomes"
+import { sessionHistory, type SessionRecord } from "@/app/lib/client/history"
+import { AnswerFeedbackButtons, EscalationCard, RatingBar } from "./SessionFeedback"
 import {
     AnswerMarkdown,
     AnswerMetricsList,
@@ -60,9 +74,27 @@ interface ChatTurn {
     status: "pending" | "streaming" | "done" | "error"
     metrics?: AnswerMetrics
     error?: { code?: string; message: string }
+    feedback?: AnswerFeedback
 }
 
 const newId = () => Math.random().toString(36).slice(2, 10)
+
+/** A finished answer: done, or failed for a reason other than the user pressing Stop. */
+const isFinished = (turn: ChatTurn) => turn.status === "done" || (turn.status === "error" && turn.error?.code !== "stopped")
+
+const toSignal = (turn: ChatTurn): TurnSignal => ({
+    unanswered: turn.status === "error" || looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0),
+    feedback: turn.feedback,
+})
+
+function handoffTurns(turns: ChatTurn[]): HandoffTurn[] {
+    return turns.map((turn) => {
+        const documents = turn.retrieval?.documents ?? []
+        const cited = citedRanks(turn.text)
+        const sources = documents.filter((doc) => doc.url && (!cited.size || cited.has(doc.rank))).map((doc) => doc.url!)
+        return { question: turn.question, answer: turn.text, sources }
+    })
+}
 
 export function ChatView() {
     const [model, setModel] = usePersistentState("zeit.chat.model", DEFAULT_REASONING_MODEL, isReasoningId)
@@ -79,6 +111,15 @@ export function ChatView() {
     const [voiceError, setVoiceError] = useState<string | null>(null)
     const abortRef = useRef<AbortController | null>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
+
+    // Session outcome signals: a session rating, per-answer feedback, and any human handoff.
+    const [sessionId, setSessionId] = useState(newId)
+    const [startedAt, setStartedAt] = useState<string | null>(null)
+    const [rating, setRating] = useState<{ value: SessionRating; atTurn: number } | null>(null)
+    const [escalation, setEscalation] = useState<{ channel: EscalationChannel; turnId: string } | null>(null)
+    const [dismissedTurnId, setDismissedTurnId] = useState<string | null>(null)
+    const [contactTurnId, setContactTurnId] = useState<string | null>(null)
+    const outcomeRef = useRef<{ sessionId: string; record: Omit<SessionRecord, "updatedAt"> | null }>({ sessionId, record: null })
 
     // A stored voice that the selected speech model no longer offers falls back to its first voice.
     const speech = getSpeechModel(ttsModel)
@@ -106,6 +147,7 @@ export function ChatView() {
                 { role: "assistant" as const, content: turn.text },
             ])
         const id = newId()
+        if (!startedAt) setStartedAt(new Date().toISOString())
         setTurns((current) => [
             ...current,
             { id, question: text, voice: voiceInput, model: selected.id, provider: selected.provider, label: selected.label, retrieval: null, text: "", status: "pending" },
@@ -154,6 +196,89 @@ export function ChatView() {
     }
 
     const latestId = turns[turns.length - 1]?.id
+
+    // ---- Outcome tracking and human handoff ----
+    const finished = turns.filter(isFinished)
+    const signals = finished.map(toSignal)
+    const latestTurn = turns.at(-1)
+    const latestAnswer = finished.at(-1)
+    const reasons =
+        !busy && latestTurn && latestAnswer?.id === latestTurn.id
+            ? escalationReasons({ turns: signals, rating: rating?.value ?? null, ratedAtTurn: rating?.atTurn ?? null })
+            : []
+    const showEscalation =
+        !!latestTurn &&
+        !busy &&
+        (escalation?.turnId === latestTurn.id || contactTurnId === latestTurn.id || (reasons.length > 0 && dismissedTurnId !== latestTurn.id))
+    const record: Omit<SessionRecord, "updatedAt"> | null = turns.length
+        ? {
+              id: sessionId,
+              surface: "chat",
+              startedAt: startedAt ?? new Date(0).toISOString(),
+              model: (latestAnswer ?? latestTurn)?.model ?? null,
+              modelLabel: (latestAnswer ?? latestTurn)?.label ?? null,
+              questions: turns.length,
+              helpful: signals.filter((signal) => signal.feedback === "helpful").length,
+              notHelpful: signals.filter((signal) => signal.feedback === "not_helpful").length,
+              unanswered: signals.filter((signal) => signal.unanswered).length,
+              rating: rating?.value ?? null,
+              escalation: escalation?.channel ?? null,
+              outcome: sessionOutcome({ turns: signals, rating: rating?.value ?? null, escalated: !!escalation }),
+          }
+        : null
+    const recordJson = record ? JSON.stringify(record) : ""
+
+    // Keep this browser's session history current; Results charts read it.
+    useEffect(() => {
+        if (!recordJson) return
+        const next = JSON.parse(recordJson) as Omit<SessionRecord, "updatedAt">
+        outcomeRef.current = { sessionId: next.id, record: next }
+        sessionHistory.upsert({ ...next, updatedAt: new Date().toISOString() })
+    }, [recordJson])
+
+    // Report the final outcome when the page goes away mid-session.
+    useEffect(() => {
+        const onPageHide = () => reportOutcome(outcomeRef.current.record)
+        window.addEventListener("pagehide", onPageHide)
+        return () => window.removeEventListener("pagehide", onPageHide)
+    }, [])
+
+    function reportOutcome(current: Omit<SessionRecord, "updatedAt"> | null) {
+        if (!current) return
+        sendOutcomeEvent({ sessionId: current.id, surface: "chat", event: "outcome", value: current.outcome, model: current.model, questions: current.questions })
+    }
+
+    function report(event: "rating" | "answer_feedback" | "escalation", value: string) {
+        sendOutcomeEvent({ sessionId, surface: "chat", event, value, model: record?.model ?? null, questions: turns.length })
+    }
+
+    function rate(value: SessionRating) {
+        setRating({ value, atTurn: finished.length })
+        report("rating", value)
+    }
+
+    function giveFeedback(turnId: string, feedback: AnswerFeedback) {
+        updateTurn(turnId, () => ({ feedback }))
+        report("answer_feedback", feedback)
+        if (feedback === "helpful" && contactTurnId === turnId) setContactTurnId(null)
+    }
+
+    function escalate(channel: EscalationChannel) {
+        if (!latestTurn) return
+        setEscalation({ channel, turnId: latestTurn.id })
+        report("escalation", channel)
+    }
+
+    function newConversation() {
+        reportOutcome(record)
+        setTurns([])
+        setSessionId(newId())
+        setStartedAt(null)
+        setRating(null)
+        setEscalation(null)
+        setDismissedTurnId(null)
+        setContactTurnId(null)
+    }
 
     return (
         <div className="chat-layout">
@@ -269,9 +394,24 @@ export function ChatView() {
                                                 <SpeakButton text={turn.text} model={ttsModel} voice={voice} autoPlay={speakReplies && turn.id === latestId} />
                                             )}
                                             {turn.retrieval && <SourcesPanel retrieval={turn.retrieval} answerText={turn.text} />}
+                                            {turn.status === "done" && turn.text && (
+                                                <AnswerFeedbackButtons value={turn.feedback} onChange={(feedback) => giveFeedback(turn.id, feedback)} />
+                                            )}
                                         </div>
                                     )}
                                 </article>
+                                {showEscalation && turn.id === latestTurn?.id && (
+                                    <EscalationCard
+                                        reasons={reasons}
+                                        turns={handoffTurns(finished)}
+                                        escalated={escalation?.turnId === turn.id ? escalation.channel : null}
+                                        onEscalate={escalate}
+                                        onDismiss={() => {
+                                            setDismissedTurnId(turn.id)
+                                            setContactTurnId(null)
+                                        }}
+                                    />
+                                )}
                             </React.Fragment>
                         ))}
                     </div>
@@ -312,11 +452,22 @@ export function ChatView() {
                             </button>
                         )}
                     </div>
-                    {turns.length > 0 && !busy && (
-                        <div className="composer-inner mt-1 justify-end">
-                            <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" onClick={() => setTurns([])}>
-                                New conversation
-                            </button>
+                    {turns.length > 0 && (
+                        <div className="composer-inner composer-meta">
+                            {finished.length > 0 ? (
+                                <RatingBar
+                                    value={rating?.value ?? null}
+                                    onRate={rate}
+                                    onContact={latestTurn && !busy ? () => setContactTurnId(latestTurn.id) : undefined}
+                                />
+                            ) : (
+                                <span />
+                            )}
+                            {!busy && (
+                                <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" onClick={newConversation}>
+                                    New conversation
+                                </button>
+                            )}
                         </div>
                     )}
                 </form>

@@ -1,0 +1,54 @@
+import { trace } from "@opentelemetry/api"
+import type { Attributes } from "@opentelemetry/api"
+import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
+import { isAnswerFeedback, isEscalationChannel, isOutcomeSurface, isSessionOutcome, isSessionRating } from "@/app/lib/outcomes"
+
+const headers = { "Cache-Control": "private, no-store, max-age=0" }
+const tracer = trace.getTracer("zeit-docs-outcomes")
+
+const VALUE_CHECKS: Record<string, (value: unknown) => boolean> = {
+    rating: isSessionRating,
+    answer_feedback: isAnswerFeedback,
+    escalation: isEscalationChannel,
+    outcome: isSessionOutcome,
+}
+
+// POST /api/outcomes
+// { sessionId, surface: "chat" | "realtime" | "compare", event: "rating" | "answer_feedback" | "escalation" | "outcome", value, model, questions }
+// Records one session outcome signal as a `zeit.outcome` span and a
+// `[zeit.outcome]` log line, so resolution, escalation, and rating rates can be
+// charted per model alongside cost and latency. No question or answer text is accepted.
+export async function POST(request: Request) {
+    let body: Record<string, unknown>
+    try {
+        body = await readRequestObject(request, 2_000)
+    } catch (error) {
+        const status = error instanceof InvalidRequestError ? error.status : 400
+        return Response.json({ error: error instanceof Error ? error.message : "Invalid request." }, { status, headers })
+    }
+    const { sessionId, surface, event, value, model, questions } = body
+    const valid =
+        typeof sessionId === "string" &&
+        /^[A-Za-z0-9_-]{4,64}$/.test(sessionId) &&
+        isOutcomeSurface(surface) &&
+        typeof event === "string" &&
+        event in VALUE_CHECKS &&
+        VALUE_CHECKS[event](value) &&
+        (model === null || (typeof model === "string" && /^[A-Za-z0-9._/-]{1,100}$/.test(model))) &&
+        Number.isInteger(questions) &&
+        (questions as number) >= 0 &&
+        (questions as number) <= 1000
+    if (!valid) return Response.json({ error: "Invalid outcome event." }, { status: 400, headers })
+
+    const attributes: Attributes = {
+        "gen_ai.conversation.id": sessionId as string,
+        "zeit.surface": surface as string,
+        "zeit.outcome.event": event as string,
+        "zeit.outcome.value": value as string,
+        "zeit.outcome.questions": questions as number,
+        ...(model ? { "gen_ai.request.model": model as string } : {}),
+    }
+    tracer.startSpan("zeit.outcome", { attributes }).end()
+    console.info("[zeit.outcome]", JSON.stringify({ sessionId, surface, event, value, model, questions, at: new Date().toISOString() }))
+    return new Response(null, { status: 204, headers })
+}

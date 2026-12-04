@@ -2,12 +2,13 @@ import React from "react"
 import Link from "next/link"
 import { VercelMark } from "./zeit/ModelUi"
 
-export type AppView = "chat" | "compare" | "realtime"
+export type AppView = "chat" | "compare" | "realtime" | "results"
 
 export const APP_VIEWS: { id: AppView; label: string }[] = [
     { id: "chat", label: "Chat" },
     { id: "compare", label: "Compare" },
     { id: "realtime", label: "Realtime voice" },
+    { id: "results", label: "Results" },
 ]
 
 export function isAppView(value: unknown): value is AppView {

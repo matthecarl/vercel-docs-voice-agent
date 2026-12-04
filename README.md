@@ -10,9 +10,28 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 | --- | --- |
 | **Chat** | Pick any registered reasoning model. Each question searches `vercel-docs` once, then the model streams an answer with `[n]` citations linked to the source pages. Every answer shows time to first token, total time, tokens, cost, retrieval time, and the provider that served it. Speak a question (record → speech-to-text → answer) and play answers through any speech model. |
 | **Compare** | Pick up to four models. Retrieval runs once and every model receives the identical system prompt, passages, and token limit, concurrently. Answers appear side by side with a summary table that highlights the best latency and cost. A spoken question is transcribed by every speech-to-text model, so you can compare transcripts of the same recording. Text answers are read by the same speech model and voice. Add up to four **voice models** (GPT Realtime, Gemini Live, Grok Voice, ElevenLabs via AI Gateway): each gets the same retrieved passages and answers in its own voice, with time to first audio, total time, and answer length. A spoken question is sent to every voice model as the same recording. |
-| **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. |
+| **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. When it cannot answer, or a question stays unresolved, the voice agent offers a person and points to **Talk to a person** below the conversation. |
+| **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
 
-Deep links: `/?view=compare`, `/?view=realtime`.
+Deep links: `/?view=compare`, `/?view=realtime`, `/?view=results`.
+
+### Grading answers against the Vercel docs
+
+With **Grading** on in Compare (default), every finished text and voice answer goes to a judge model (default GPT-5 mini; any reasoning model can judge). The judge reads the question, the passages the model was given, the answer, and the **current** page for each source, fetched as Markdown from `https://vercel.com/docs/<page>.md`. Only `vercel.com/docs` URLs are fetched; a page that cannot be fetched falls back to its indexed excerpt and is marked so. The judge scores correctness (against the live page), groundedness (against the excerpts), completeness, and citations from 1 to 5 and returns a verdict: correct, partly correct, incorrect, or declined. It also reports whether the docs contain the answer at all, so a retrieval gap is not blamed on the model. Quality (0–100) weights correctness 40%, groundedness 30%, completeness 20%, and citations 10%. Each grade is one extra model call, shown with its cost. A judge can favor its own provider, so cross-check close results with a judge from another provider.
+
+The **Scorecard** charts each answer's quality and plots quality against time to first token (text) or first audio (voice). The Summary tables gain Quality and Verdict columns.
+
+### Outcomes, satisfaction, and human handoff
+
+An outcome is the proxy for value, as in outcome-based pricing: a session that resolved the user's question is what you would pay for. Chat asks **Did this answer your question?** under each answer and **How are we doing?** (Great, Fine, Bad) for the session; Realtime voice shows the session rating. A session is **resolved** when rated great or fine or an answer was marked helpful, **escalated** when the user chose a person or email, **unresolved** when rated bad or the last answer was unhelpful or could not be answered, and **no signal** otherwise.
+
+Chat offers **Talk to a person** or **Send an email** (a `mailto:` carrying the last three questions, answers, and sources) when:
+
+- the answer says the docs do not cover the question, nothing was retrieved, or the answer failed;
+- the user marks the answer unhelpful or rates the session bad;
+- three questions in a row (and every third after) pass without a helpful answer or a great or fine rating.
+
+**Talk to a person** is always available next to the rating. Signals are stored in this browser for the Results tab and sent to `/api/outcomes` as `zeit.outcome` spans and `[zeit.outcome]` log lines (session id, model, signal, question count; never question or answer text).
 
 ## Models
 
@@ -50,6 +69,9 @@ Configure server-side variables in an untracked `.env.local`. Never put keys in 
 | `DEMO_PASSWORD` | Basic-auth password (username `demo`, 16+ characters) protecting model routes |
 | `DEMO_PASSWORD_ENABLED` | Optional. `false` makes the app shell and search public |
 | `DEMO_ACCESS_BYPASS` | Optional. Exactly `true` turns the demo login off everywhere, including paid model routes |
+| `NEXT_PUBLIC_SUPPORT_URL` | Optional. HTTPS page for **Talk to a person**, default `https://vercel.com/help` |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | Optional. Recipient for **Send an email**; unset leaves the recipient blank in the user's mail app |
+| `NEXT_PUBLIC_SUPPORT_PHONE` | Optional. When set, **Talk to a person** becomes a `tel:` link |
 
 ```sh
 npm run dev
@@ -66,8 +88,10 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 | `POST /api/voice/transcribe` | Multipart `audio` + `model` → transcript with latency |
 | `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |
 | `POST /api/session`, `POST /api/session/gateway?agent=` | Short-lived realtime credentials (direct OpenAI / AI Gateway) |
+| `POST /api/evaluate` | `{ question, answer, kind: "text" \| "voice", model, judge?, documents }` → grade: verdict, 1–5 scores, 0–100 quality, unsupported claims, missed points, and which sources were checked live |
+| `POST /api/outcomes` | `{ sessionId, surface, event: "rating" \| "answer_feedback" \| "escalation" \| "outcome", value, model, questions }` → 204; records a `zeit.outcome` span |
 
-Every model call logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session; without it (for example the EDOT `--require` build), each turn is its own trace, correlated by `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
+Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session; without it (for example the EDOT `--require` build), each turn is its own trace, correlated by `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
 
 ## Validation
 
@@ -83,7 +107,7 @@ node --test tests/*.test.cjs
 npm run build
 ```
 
-Unit tests mock AI Gateway and Elasticsearch. They cover retrieval request shape, retrieve-once fan-out, per-model error isolation, voice validation, realtime transport, and access control. For live checks against a running server or deployment:
+Unit tests mock AI Gateway and Elasticsearch. They cover retrieval request shape, retrieve-once fan-out, per-model error isolation, voice validation, realtime transport, answer grading, outcome and escalation rules, and access control. For live checks against a running server or deployment:
 
 ```sh
 node --env-file=.env.local scripts/check-demo.mjs https://vercel-docs-voice-agent.vercel.app --models
