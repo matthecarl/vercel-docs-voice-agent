@@ -1,0 +1,1952 @@
+{
+  "kind": "answer_golden",
+  "generatedAt": "2026-12-04T23:22:52.118Z",
+  "durationMs": 109375,
+  "app": "localhost:3000",
+  "dataset": "scripts/answer-golden.json",
+  "items": 25,
+  "models": [
+    "openai/gpt-4.1-mini",
+    "google/gemini-2.5-flash"
+  ],
+  "judges": [
+    "openai/gpt-5-mini",
+    "anthropic/claude-opus-5.5"
+  ],
+  "summary": [
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "openai/gpt-5-mini",
+      "graded": 25,
+      "errors": 0,
+      "meanScore": 92.08,
+      "correctRate": 0.6,
+      "factCoverage": 0.8055555555555555,
+      "declineAccuracy": 1,
+      "falseDeclineRate": 0,
+      "retrievalHitRate": 1,
+      "judgeCostUsd": 0.14716020000000002
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "anthropic/claude-opus-5.5",
+      "graded": 25,
+      "errors": 0,
+      "meanScore": 89,
+      "correctRate": 0.8,
+      "factCoverage": 0.6746031746031745,
+      "declineAccuracy": 1,
+      "falseDeclineRate": 0,
+      "retrievalHitRate": 1,
+      "judgeCostUsd": 3.695824
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "openai/gpt-5-mini",
+      "graded": 25,
+      "errors": 0,
+      "meanScore": 90.68,
+      "correctRate": 0.44,
+      "factCoverage": 0.6944444444444443,
+      "declineAccuracy": 1,
+      "falseDeclineRate": 0,
+      "retrievalHitRate": 1,
+      "judgeCostUsd": 0.11897899999999999
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "anthropic/claude-opus-5.5",
+      "graded": 25,
+      "errors": 0,
+      "meanScore": 91.8,
+      "correctRate": 0.8,
+      "factCoverage": 0.623015873015873,
+      "declineAccuracy": 1,
+      "falseDeclineRate": 0,
+      "retrievalHitRate": 1,
+      "judgeCostUsd": 3.6931240000000005
+    }
+  ],
+  "byCategory": [
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "openai/gpt-5-mini",
+      "category": "how-to",
+      "n": 7,
+      "meanScore": 86.71428571428571
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "openai/gpt-5-mini",
+      "category": "fact",
+      "n": 11,
+      "meanScore": 92.54545454545455
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "openai/gpt-5-mini",
+      "category": "identifier",
+      "n": 2,
+      "meanScore": 100
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "openai/gpt-5-mini",
+      "category": "follow-up",
+      "n": 1,
+      "meanScore": 100
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "openai/gpt-5-mini",
+      "category": "out-of-scope",
+      "n": 4,
+      "meanScore": 94.25
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "how-to",
+      "n": 7,
+      "meanScore": 82
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "fact",
+      "n": 11,
+      "meanScore": 90.63636363636364
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "identifier",
+      "n": 2,
+      "meanScore": 78.5
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "follow-up",
+      "n": 1,
+      "meanScore": 97
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "out-of-scope",
+      "n": 4,
+      "meanScore": 100
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "openai/gpt-5-mini",
+      "category": "how-to",
+      "n": 7,
+      "meanScore": 82.57142857142857
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "openai/gpt-5-mini",
+      "category": "fact",
+      "n": 11,
+      "meanScore": 91.9090909090909
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "openai/gpt-5-mini",
+      "category": "identifier",
+      "n": 2,
+      "meanScore": 94
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "openai/gpt-5-mini",
+      "category": "follow-up",
+      "n": 1,
+      "meanScore": 100
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "openai/gpt-5-mini",
+      "category": "out-of-scope",
+      "n": 4,
+      "meanScore": 97.5
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "how-to",
+      "n": 7,
+      "meanScore": 90.42857142857143
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "fact",
+      "n": 11,
+      "meanScore": 89.81818181818181
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "identifier",
+      "n": 2,
+      "meanScore": 90
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "follow-up",
+      "n": 1,
+      "meanScore": 97
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judge": "anthropic/claude-opus-5.5",
+      "category": "out-of-scope",
+      "n": 4,
+      "meanScore": 99.25
+    }
+  ],
+  "agreement": [
+    {
+      "model": "openai/gpt-4.1-mini",
+      "judges": [
+        "openai/gpt-5-mini",
+        "anthropic/claude-opus-5.5"
+      ],
+      "compared": 25,
+      "verdictAgreement": 0.72,
+      "meanScoreGap": 6.6,
+      "disagreements": [
+        {
+          "id": "memory-vercel-json",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "invocation-timeout",
+          "verdicts": [
+            "correct",
+            "partially_correct"
+          ]
+        },
+        {
+          "id": "rollback-hobby",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "attack-mode-crawlers",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "spend-management",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "custom-events",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "password-protection-cost",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "judges": [
+        "openai/gpt-5-mini",
+        "anthropic/claude-opus-5.5"
+      ],
+      "compared": 25,
+      "verdictAgreement": 0.64,
+      "meanScoreGap": 6.4,
+      "disagreements": [
+        {
+          "id": "duration-app-router",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "cron-trigger",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "env-pull",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "attack-mode-crawlers",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "skew-protection",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "redirect-post",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "custom-events",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "fluid-compute",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        },
+        {
+          "id": "password-protection-cost",
+          "verdicts": [
+            "partially_correct",
+            "correct"
+          ]
+        }
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "id": "duration-app-router",
+      "category": "how-to",
+      "question": "How do I let a Next.js App Router API route run longer before Vercel stops it?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "To let a Next.js App Router API route run longer on Vercel, you should export a named `maxDuration` variable from your route file. This is a route segment config that sets the maximum duration (in seconds) your function can run before Vercel stops it.\n\nFor example, in your `app/api/my-function/route.ts` file:\n\n```ts\nexport const maxDuration = 10; // This function can run for a maximum of 10 seconds\n\nexport function GET(request: Request) {\n  return new Response('Response content', { status: 200 });\n}\n```\n\nThis will allow your API route to run for up to 10 seconds [1][2].\n\nSummary:\n- Use a named export `maxDuration` in your route segment file.\n- Set it to the desired maximum number of seconds.\n- Applies to Next.js App Router API routes in `app/api/.../route.ts` or `.js`.\n\nReferences:\n- [Configuring Maximum Duration for Vercel Functions](https://vercel.com/docs/functions/configuring-functions/duration#maximum-duration-for-different-runtimes) [1]\n- [Functions API Reference: Route segment config](https://vercel.com/docs/functions/functions-api-reference#route-segment-config) [2]",
+      "timeToFirstTokenMs": 994,
+      "answerCostUsd": 0.0024392,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains that you export a named maxDuration (in seconds) from your Next.js App Router route file to increase how long Vercel lets the function run, and that Vercel will terminate the function if it exceeds that duration, with citations to the docs.",
+          "costUsd": 0.007327,
+          "latencyMs": 4603
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says to export a named maxDuration (in seconds) from the App Router route file and notes that Vercel stops the function after that limit, citing the relevant pages.",
+          "costUsd": 0.1704,
+          "latencyMs": 4329
+        }
+      }
+    },
+    {
+      "id": "duration-app-router",
+      "category": "how-to",
+      "question": "How do I let a Next.js App Router API route run longer before Vercel stops it?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "To allow a Next.js App Router API route to run longer, set the `maxDuration` export in your route file [1][2]. This specifies the maximum duration in seconds that your function can run [2].\n\nFor example, in `app/api/my-function/route.ts` or `app/api/example/route.ts`:\n\n```ts\nexport const maxDuration = 15; // This function can run for a maximum of 15 seconds\n\nexport function GET(request: Request) {\n  return new Response('Vercel', {\n    status: 200,\n  });\n}\n```\n\nThis approach uses \"segment options\" for configuration, which is the recommended method for Next.js App Router functions [2].",
+      "timeToFirstTokenMs": 1627,
+      "answerCostUsd": 0.0026019,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "Answer correctly explains that you export maxDuration (in seconds) from the App Router route file and cites the docs, but it omitted explicitly stating that Vercel will terminate a function that exceeds that duration.",
+          "costUsd": 0.00164425,
+          "latencyMs": 7046
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains exporting maxDuration (in seconds) from the App Router route file, with accurate citations, but it omits that Vercel terminates functions that exceed the limit and says nothing about plan or duration limits.",
+          "costUsd": 0.169944,
+          "latencyMs": 4745
+        }
+      }
+    },
+    {
+      "id": "memory-vercel-json",
+      "category": "fact",
+      "question": "Can I set my function's memory size in vercel.json?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "No, you cannot set your function's memory size in `vercel.json` when Fluid compute is enabled. Instead, memory must be set in the **Functions** section of your project dashboard. Attempting to set memory in `vercel.json` will result in a build-time warning. This setting is only configurable for Pro and Enterprise users in the dashboard; Hobby users have the default memory size of 2 GB (1 vCPU) [1][4].\n\nSimilarly, with `vercel.ts` configuration, memory cannot be set there if Fluid compute is enabled; it must be set in the dashboard [6].",
+      "timeToFirstTokenMs": 898,
+      "answerCostUsd": 0.0021736,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 90,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "Answer is mostly correct and well-cited: memory must be configured in the dashboard for Pro/Enterprise and Hobby stays at 2 GB; however the reply narrows the rule to “when Fluid compute is enabled,” while the Configuring Memory page states you cannot set memory via vercel.json (you’ll get a build-time warning) without that qualification.",
+          "costUsd": 0.0073225,
+          "latencyMs": 8375
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says memory can't be set in vercel.json, notes the build-time warning, points to the dashboard Functions settings for Pro/Enterprise, and states the Hobby 2 GB / 1 vCPU default, all supported by excerpts [1] and [4].",
+          "costUsd": 0.151208,
+          "latencyMs": 5436
+        }
+      }
+    },
+    {
+      "id": "memory-vercel-json",
+      "category": "fact",
+      "question": "Can I set my function's memory size in vercel.json?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "No, you cannot set your Vercel Function's memory size in `vercel.json` [1][4]. If you attempt to do so, you will receive a warning during build time [1].\n\nMemory cannot be set in `vercel.json` when Fluid compute is enabled [4]. Instead, Pro and Enterprise users can configure the default memory size for all functions in a project through the **Functions** section of the project dashboard settings [1][3][4].",
+      "timeToFirstTokenMs": 2652,
+      "answerCostUsd": 0.0027363,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 88,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states you cannot set function memory in vercel.json (and that Pro/Enterprise set defaults in the dashboard and that vercel.json is disabled for memory with Fluid compute), but it omitted that Hobby projects always use the default 2 GB / 1 vCPU.",
+          "costUsd": 0.0049047,
+          "latencyMs": 5468
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 90,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says memory can't be set in vercel.json, notes the build-time warning, and points Pro/Enterprise users to the dashboard Functions settings, but it omits that Hobby is fixed at 2 GB / 1 vCPU.",
+          "costUsd": 0.151276,
+          "latencyMs": 4804
+        }
+      }
+    },
+    {
+      "id": "invocation-timeout",
+      "category": "identifier",
+      "question": "What does FUNCTION_INVOCATION_TIMEOUT mean and how do I fix it?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "The `FUNCTION_INVOCATION_TIMEOUT` error means that a Vercel Function took longer to execute than the allowed maximum duration, causing Vercel to terminate it. This can happen due to errors in the function, slow network calls, or environmental issues. It results in a 504 Gateway Timeout error code [1].\n\nTo fix this issue:\n1. Check your function code for inefficiencies or blocking operations.\n2. Review any external API calls or network requests to ensure they respond promptly.\n3. Consider optimizing or streaming large amounts of data if applicable.\n4. Verify that your function returns a response within the timeout limit, which can be extended up to 5 or 13+ minutes depending on your plan and configuration [1][7].\n5. Add error handling to gracefully manage timeouts and exceptions.\n\nFor more details, see the troubleshooting guide on Vercel Functions timing out: /kb/guide/what-can-i-do-about-vercel-serverless-functions-timing-out [1].",
+      "timeToFirstTokenMs": 749,
+      "answerCostUsd": 0.0017464,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains FUNCTION_INVOCATION_TIMEOUT (a function exceeded its allowed duration and returns HTTP 504) and gives troubleshooting steps and options to extend duration, all matching the Vercel docs.",
+          "costUsd": 0.0043985,
+          "latencyMs": 4426
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 60,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly defines the error and its 504 code, but its fix steps are generic and borrowed from the Edge/Middleware pages without citation, and it omits the documented fixes: Fluid compute, always returning a response, infinite loops, and unhandled exceptions.",
+          "costUsd": 0.105616,
+          "latencyMs": 6142
+        }
+      }
+    },
+    {
+      "id": "invocation-timeout",
+      "category": "identifier",
+      "question": "What does FUNCTION_INVOCATION_TIMEOUT mean and how do I fix it?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "The `FUNCTION_INVOCATION_TIMEOUT` error indicates that a request for a Vercel Function has exceeded its allowed execution time [1]. This is considered an application error and results in a `504` Gateway Timeout error code [1]. Possible causes include an error within the function itself, a slow network call, or an issue with the function's environment [1].\n\nTo address this, you can consider extending the function's maximum duration using the `maxDuration` configuration [7]. For Node.js, Bun, and Python runtimes on Pro and Enterprise plans, the maximum duration can be extended up to 800 seconds, or 1800 seconds (30 minutes) in beta with fluid compute enabled [7]. For workloads requiring unlimited execution time, Vercel Workflows can be used [7].\n\nFor more detailed troubleshooting, the documentation refers to an external guide titled \"What can I do about Vercel Functions timing out?\" [1].",
+      "timeToFirstTokenMs": 5579,
+      "answerCostUsd": 0.004132,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 88,
+          "factCoverage": 0.75,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains that FUNCTION_INVOCATION_TIMEOUT means a function exceeded its allowed execution time and returns a 504, and it correctly points to extending maxDuration, Fluid compute, and Workflows — but it omits several common immediate fixes from the docs (ensure the function returns a response, remove infinite loops/unhandled exceptions, check logs, optimize external calls/consi",
+          "costUsd": 0.005522,
+          "latencyMs": 9865
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 80,
+          "factCoverage": 0.75,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains the error and the 504 Gateway Timeout code, and it suggests extending maxDuration, but it leaves out the live page's troubleshooting steps: speed up API and database calls, always return a response, avoid infinite loops, and check for unhandled exceptions in the logs.",
+          "costUsd": 0.102948,
+          "latencyMs": 5358
+        }
+      }
+    },
+    {
+      "id": "cron-trigger",
+      "category": "how-to",
+      "question": "How does Vercel trigger my cron job, and which timezone do schedules use?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Vercel triggers your cron job by making an HTTP GET request to your project's production deployment URL at the path specified in your `vercel.json` file. The request includes a user agent of `vercel-cron/1.0` and an `x-vercel-cron-schedule` header with the cron expression that triggered the job. Also, if you have Web Application Firewall (WAF) custom rules, you need to exclude the cron job path from deny or challenge rules to avoid blocking the job [3].\n\nRegarding timezones, cron jobs are always run in UTC by default. However, Vercel's new Schedules feature (which is replacing cron jobs) allows setting an IANA timezone (like `America/New_York`) for each schedule. If a timezone is not specified, schedules default to UTC. Named timezones handle daylight saving time automatically, so a schedule set for `0 9 * * *` in `America/New_York` runs at 9:00 AM New York time year-round, adjusting the equivalent UTC time for daylight saving [4][6].",
+      "timeToFirstTokenMs": 936,
+      "answerCostUsd": 0.0023972,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Vercel triggers legacy Cron Jobs by making an HTTP GET to your production deployment path (with user agent vercel-cron/1.0 and an x-vercel-cron-schedule header) and that Cron Jobs run in UTC; it also correctly explains that the newer Schedules feature supports IANA timezones and defaults to UTC.",
+          "costUsd": 0.00704225,
+          "latencyMs": 6538
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 88,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes the HTTP GET trigger, the user agent, and the header, and it states that cron jobs run in UTC; the phrase 'by default' is slightly imprecise because legacy cron jobs always use UTC.",
+          "costUsd": 0.159104,
+          "latencyMs": 3279
+        }
+      }
+    },
+    {
+      "id": "cron-trigger",
+      "category": "how-to",
+      "question": "How does Vercel trigger my cron job, and which timezone do schedules use?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "Vercel triggers a cron job by making an HTTP GET request to your project's production deployment URL, using the `path` specified in your `vercel.json` file [3].\n\nFor schedules, each schedule evaluates its expression in an IANA timezone, defaulting to UTC if not specified [4][5]. While Cron Jobs always run in UTC, Schedules allow you to set a specific timezone, and you may need to update the cron expression if you add a timezone to ensure it runs as expected [6].",
+      "timeToFirstTokenMs": 2011,
+      "answerCostUsd": 0.0027269,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 78,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "Answer correctly explains that Vercel triggers cron jobs via an HTTP GET to the production path and that Cron Jobs use UTC while Schedules support IANA timezones (default UTC); it omitted some relevant details from the docs (e.g., the cron request user-agent/header and that cron jobs run only on production deployments).",
+          "costUsd": 0.00727875,
+          "latencyMs": 7080
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Vercel sends an HTTP GET request to the production deployment URL at the vercel.json path, and that Cron Jobs always run in UTC while Schedules default to UTC but accept IANA timezones, though it omits the vercel-cron/1.0 user agent.",
+          "costUsd": 0.159128,
+          "latencyMs": 4905
+        }
+      }
+    },
+    {
+      "id": "cron-named-days",
+      "category": "fact",
+      "question": "Can I write a cron expression like 0 9 * * MON on Vercel?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "No, you cannot use named days like `MON` in cron expressions on Vercel. Cron jobs on Vercel only support numeric values for days of the week (0-6), and named days or months such as `MON` or `JAN` are not supported. You should use the numeric equivalent, e.g., `0 9 * * 1` for Monday at 09:00 UTC [1][2].",
+      "timeToFirstTokenMs": 847,
+      "answerCostUsd": 0.0020416,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that named days/months (e.g., MON) aren’t supported and you must use numeric day-of-week values (0–6, Sunday=0); the documentation supports using e.g. `0 9 * * 1` for Monday at 09:00 UTC [1][2].",
+          "costUsd": 0.006356,
+          "latencyMs": 3451
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says MON isn't supported and gives the numeric alternative 0 9 * * 1, but it omits the rule that day of month and day of week can't both be set.",
+          "costUsd": 0.14832,
+          "latencyMs": 3841
+        }
+      }
+    },
+    {
+      "id": "cron-named-days",
+      "category": "fact",
+      "question": "Can I write a cron expression like 0 9 * * MON on Vercel?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "No, you cannot write a cron expression like `0 9 * * MON` on Vercel [1][2]. Vercel cron expressions do not support alternative expressions like `MON` or `JAN` for named days or months [1][2][3].\n\nInstead, you must use numerical values for the day of the week, where Sunday is `0` and Saturday is `6` [1][2]. For Monday, you would use `1` [1][2]. Therefore, the equivalent expression would be `0 9 * * 1`.",
+      "timeToFirstTokenMs": 2676,
+      "answerCostUsd": 0.0026997,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says named days like MON are not supported and that you must use numeric weekday values (Sunday = 0), so use 0 9 * * 1 for Monday — all supported by the docs.",
+          "costUsd": 0.006547,
+          "latencyMs": 5311
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says that named days like MON are unsupported, gives the numeric 0-6 mapping, and offers the equivalent expression `0 9 * * 1`, but it omits the day-of-month/day-of-week restriction.",
+          "costUsd": 0.148924,
+          "latencyMs": 3775
+        }
+      }
+    },
+    {
+      "id": "cron-schedule-header",
+      "category": "identifier",
+      "question": "Several cron jobs share one path. How can my function tell which schedule fired?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "When multiple cron jobs share the same path, your function can determine which schedule fired by reading the `x-vercel-cron-schedule` request header. This header contains the cron expression of the schedule that triggered the function.\n\nExample usage in a Vercel Function:\n\n```ts\nexport function GET(request) {\n  const schedule = request.headers.get('x-vercel-cron-schedule');\n\n  if (schedule === '0 0 * * *') {\n    // Handle daily job\n  } else {\n    // Handle other schedules\n  }\n\n  return Response.json({ success: true });\n}\n```\n\nThis approach lets you differentiate the behavior for each cron schedule sharing the same path [2].",
+      "timeToFirstTokenMs": 620,
+      "answerCostUsd": 0.0019304,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that the function can read the x-vercel-cron-schedule header to determine which cron expression fired and provides a matching example; this is supported by the documentation [2].",
+          "costUsd": 0.00610975,
+          "latencyMs": 3590
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 97,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly identifies the x-vercel-cron-schedule header and gives an example matching the docs, though only the final sentence carries a citation.",
+          "costUsd": 0.14502,
+          "latencyMs": 3087
+        }
+      }
+    },
+    {
+      "id": "cron-schedule-header",
+      "category": "identifier",
+      "question": "Several cron jobs share one path. How can my function tell which schedule fired?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "When multiple cron jobs share the same path, your function can determine which schedule triggered the invocation by reading the `x-vercel-cron-schedule` header from the incoming request [1][2]. This header contains the cron expression that initiated the job [1][2].\n\nFor example, your `vercel.json` might define two cron jobs for the same path, but with different schedules:\n```json filename=\"vercel.json\"\n{\n  \"crons\": [\n    {\n      \"path\": \"/api/sync\",\n      \"schedule\": \"*/5 * * * *\"\n    },\n    {\n      \"path\": \"/api/sync\",\n      \"schedule\": \"0 0 * * *\"\n    }\n  ]\n}\n```\nYou can then read this header within your function to execute different logic based on the schedule:\n```ts filename=\"app/api/sync/route.ts\"\nimport type { NextRequest } from 'next/server';\n\nexport function GET(request: NextRequest) {\n  const schedule = request.headers.get('x-vercel-cron-schedule');\n\n  if (schedule === '0 0 * * *') {\n    // Run full daily sync\n  } else {\n    // Run incremental sync\n  }\n\n  return Response.json({ success: true });\n}\n```\n[2]",
+      "timeToFirstTokenMs": 2371,
+      "answerCostUsd": 0.0033561,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains that the function can read the x-vercel-cron-schedule header to tell which schedule fired, and the examples and guidance match the live documentation.",
+          "costUsd": 0.00617425,
+          "latencyMs": 3829
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains reading the x-vercel-cron-schedule header, which contains the triggering cron expression, and reproduces the documented example with accurate citations.",
+          "costUsd": 0.1458,
+          "latencyMs": 3055
+        }
+      }
+    },
+    {
+      "id": "env-pull",
+      "category": "how-to",
+      "question": "How do I get my project's development environment variables into a local file?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "To get your project's development environment variables into a local file, use the Vercel CLI command:\n\n```bash\nvercel env pull\n```\n\nThis command downloads the development environment variables from your Vercel project and creates a `.env.local` file in your project's root directory with those variables [1][2][5].\n\nIf you want to specify a different filename, you can do so by passing it as an argument:\n\n```bash\nvercel env pull [file]\n```\n\nAlso, note that if you're using `vercel dev` for local development, it automatically injects the development environment variables into memory, so you don't need to run `vercel env pull` manually [1][5].",
+      "timeToFirstTokenMs": 736,
+      "answerCostUsd": 0.0016064,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes using vercel env pull (and the default .env.local behavior and optional filename) and that vercel dev injects variables, but it omitted the CLI's merge behavior when the target file already exists.",
+          "costUsd": 0.0063065,
+          "latencyMs": 7313
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly gives `vercel env pull`, the default `.env.local` target, and the custom file argument, but it leaves out the live-docs behavior of merging into an existing file.",
+          "costUsd": 0.137844,
+          "latencyMs": 4439
+        }
+      }
+    },
+    {
+      "id": "env-pull",
+      "category": "how-to",
+      "question": "How do I get my project's development environment variables into a local file?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "You can get your project's development environment variables into a local file using the Vercel CLI command `vercel env pull` [1][2][4].\n\nTo do this:\n1.  Ensure you have Vercel CLI version 21.0.1 or higher installed [1].\n2.  Link your Vercel project with your local directory using `vercel link` [4].\n3.  Run `vercel env pull` in your project's root directory [1][4].\n\nThis command automatically creates and populates a `.env.local` file with the environment variables from your Vercel project's Development environment [1][4]. If you wish to specify a different file, you can use `vercel env pull [file]` [2][5].\n\nNote that if you are using `vercel dev`, you do not need to run `vercel env pull` as `vercel dev` automatically downloads the Development Environment Variables into memory [1][5].",
+      "timeToFirstTokenMs": 2670,
+      "answerCostUsd": 0.0028863,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 80,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "Answer is accurate about using vercel env pull, the default .env.local output, specifying a file, linking the project, and vercel dev behavior, but it omitted the CLI’s merge behavior when the target file already exists.",
+          "costUsd": 0.0037577,
+          "latencyMs": 8006
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains running `vercel env pull` to write Development variables to `.env.local` or a named file, with accurate supporting details; it omits the merge-into-existing-file behavior, which appears only in the live docs and not in the excerpts.",
+          "costUsd": 0.137596,
+          "latencyMs": 3536
+        }
+      }
+    },
+    {
+      "id": "rollback-hobby",
+      "category": "fact",
+      "question": "I'm on the Hobby plan. How far back can I instantly roll back production?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "On the Hobby plan, you can instantly roll back production only to the immediately previous production deployment. You cannot roll back to any deployment before that without upgrading to Pro or Enterprise [1][2][4][5].",
+      "timeToFirstTokenMs": 600,
+      "answerCostUsd": 0.001398,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 90,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Hobby can only roll back to the immediately previous production deployment and that rolling back further requires Pro/Enterprise, but it omits that rollbacks restore the previous build’s state (including environment variables) and that only deployments previously aliased to a production domain are eligible targets.",
+          "costUsd": 0.00622825,
+          "latencyMs": 9194
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Hobby can only roll back to the immediately previous production deployment, with an upgrade needed to go further, and its citations support this; it omits the reference's points about environment variables and the Pro/Enterprise eligibility detail.",
+          "costUsd": 0.139068,
+          "latencyMs": 5752
+        }
+      }
+    },
+    {
+      "id": "rollback-hobby",
+      "category": "fact",
+      "question": "I'm on the Hobby plan. How far back can I instantly roll back production?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "On the Hobby plan, you can instantly roll back production to the immediately previous production deployment [1][2][4][5][8].",
+      "timeToFirstTokenMs": 1505,
+      "answerCostUsd": 0.0018961,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "Correct — Hobby teams can only roll back to the immediately previous production deployment, as shown in the docs cited.",
+          "costUsd": 0.0011561,
+          "latencyMs": 5028
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 90,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Hobby users can only roll back to the immediately previous production deployment, with accurate citations, but it omits the Pro/Enterprise comparison and the note about environment variables.",
+          "costUsd": 0.138652,
+          "latencyMs": 4050
+        }
+      }
+    },
+    {
+      "id": "attack-mode-crawlers",
+      "category": "fact",
+      "question": "If I turn on Attack Mode, can Google still crawl my site?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Yes, if you enable Attack Mode on your Vercel project, Googlebot and other known search engine crawlers are automatically allowed through without being challenged. This means enabling Attack Mode will not negatively impact your site's SEO or search engine indexing, even when used for extended periods [1][4].",
+      "timeToFirstTokenMs": 747,
+      "answerCostUsd": 0.0014156,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 83,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Googlebot and other known crawlers are allowed through Attack Mode and that SEO is not harmed (these are documented), but it omits other relevant points from the docs (that other visitors are challenged and that your project's Functions and Cron Jobs are allowed through).",
+          "costUsd": 0.00518525,
+          "latencyMs": 8089
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 90,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says Googlebot and other search crawlers bypass Attack Mode without harming SEO, citing the right excerpts, but it omits that other visitors must complete a challenge and that internal Functions and Cron Jobs requests are allowed.",
+          "costUsd": 0.117728,
+          "latencyMs": 4269
+        }
+      }
+    },
+    {
+      "id": "attack-mode-crawlers",
+      "category": "fact",
+      "question": "If I turn on Attack Mode, can Google still crawl my site?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "Yes, if you turn on Attack Mode, search engine crawlers like Googlebot are automatically allowed through without being challenged. This ensures that enabling Attack Mode will not negatively impact your site's SEO or search engine indexing [1]. Known legitimate bots, such as search crawlers, are permitted to access your site without completing a security challenge [4].",
+      "timeToFirstTokenMs": 1242,
+      "answerCostUsd": 0.0017189,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 83,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer’s claims about Googlebot and known legitimate bots being allowed through Attack Mode are correct and supported by the docs, but it omitted that non-bot visitors are challenged and that a project’s own Functions/Cron Jobs are allowed through.",
+          "costUsd": 0.0052735,
+          "latencyMs": 8971
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 90,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says Googlebot is allowed through without a challenge and that SEO is unaffected, but it does not state that regular visitors must complete a challenge or that internal Functions and Cron Jobs are allowed through.",
+          "costUsd": 0.117612,
+          "latencyMs": 3745
+        }
+      }
+    },
+    {
+      "id": "protection-bypass-ci",
+      "category": "how-to",
+      "question": "How do my Playwright tests get past Deployment Protection on preview URLs?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "To bypass Deployment Protection in Playwright tests for preview URLs, you should use the **Protection Bypass for Automation** method. This involves including special HTTP headers with a bypass secret in your Playwright configuration.\n\nSpecifically, you configure Playwright to add these headers to every request:\n\n```typescript\nextraHTTPHeaders: {\n  'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,\n  'x-vercel-set-bypass-cookie': 'true',\n}\n```\n\nThe `x-vercel-protection-bypass` header sends the secret that allows bypassing protection, and the `x-vercel-set-bypass-cookie: true` header lets Vercel set a cookie so that further in-browser navigation during the tests won't trigger additional protection challenges.\n\nMake sure to set the `VERCEL_AUTOMATION_BYPASS_SECRET` environment variable for your test runs.\n\nExample from `playwright.config.ts`:\n\n```typescript\nimport { defineConfig } from '@playwright/test';\n\nif (!process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {\n  throw new Error(\n    'VERCEL_AUTOMATION_BYPASS_SECRET is required to run tests against protected deployments',\n  );\n}\n\nexport default defineConfig({\n  use: {\n    baseURL: process.env.VERCEL_PREVIEW_URL,\n  ",
+      "timeToFirstTokenMs": 576,
+      "answerCostUsd": 0.0024692,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 97,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "Answer is correct and matches the live docs: use Protection Bypass for Automation, send the secret in the x-vercel-protection-bypass header (or query param), set x-vercel-set-bypass-cookie to keep in-browser navigation authenticated, and Vercel exposes the secret via VERCEL_AUTOMATION_BYPASS_SECRET; example Playwright config is accurate and documented.",
+          "costUsd": 0.006742,
+          "latencyMs": 9004
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer accurately describes using Protection Bypass for Automation with the bypass header and the set-bypass-cookie header in the Playwright config, and it cites [1] and [4], which contain that config.",
+          "costUsd": 0.1594,
+          "latencyMs": 5571
+        }
+      }
+    },
+    {
+      "id": "protection-bypass-ci",
+      "category": "how-to",
+      "question": "How do my Playwright tests get past Deployment Protection on preview URLs?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "Your Playwright tests can bypass Vercel Deployment Protection on preview URLs by using a `VERCEL_AUTOMATION_BYPASS_SECRET` and including specific HTTP headers in your Playwright configuration [1][4][7].\n\nTo achieve this:\n1.  **Obtain a bypass secret**: Store a bypass secret in your CI pipeline or test runner [7]. For GitHub Actions, you can pass the bypass secret as a repository secret and use it in your workflow [1].\n2.  **Configure Playwright**: Modify your `playwright.config.ts` to include the `x-vercel-protection-bypass` header with the `VERCEL_AUTOMATION_BYPASS_SECRET` and the `x-vercel-set-bypass-cookie: 'true'` header [1][4]. The `x-vercel-set-bypass-cookie` header ensures that subsequent in-browser navigation during tests doesn't trigger additional protection challenges [1].\n\nHere's an example of the Playwright configuration [1][4]:\n\n```typescript filename=\"playwright.config.ts\"\nimport { defineConfig } from '@playwright/test';\n\nif (!process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {\n  throw new Error(\n    'VERCEL_AUTOMATION_BYPASS_SECRET is required to run tests against protected deployments',\n  );\n}\n\nexport default defineConfig({\n  use: {\n    baseURL: process.env.VERCEL_PREVIE",
+      "timeToFirstTokenMs": 2839,
+      "answerCostUsd": 0.0037569,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains using Protection Bypass for Automation: store/use the bypass secret (VERCEL_AUTOMATION_BYPASS_SECRET), send it as x-vercel-protection-bypass (or query param), and set x-vercel-set-bypass-cookie to preserve in-browser navigation; all claims match the live docs and are cited.",
+          "costUsd": 0.00653425,
+          "latencyMs": 6417
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes using Protection Bypass for Automation with the x-vercel-protection-bypass header and the set-bypass-cookie header in Playwright config, with accurate citations, but it never says Vercel sets the secret as a system environment variable or mentions the query-parameter option.",
+          "costUsd": 0.159948,
+          "latencyMs": 5000
+        }
+      }
+    },
+    {
+      "id": "blob-large-upload",
+      "category": "how-to",
+      "question": "How do I upload files bigger than 4.5 MB to Vercel Blob?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "To upload files larger than 4.5 MB to Vercel Blob, you should use **client uploads**, which allow files up to 5 TB (5,000 GB) to be uploaded directly from the browser to Vercel Blob. Server uploads are limited to 4.5 MB due to Vercel Functions' request body size limits, so for larger files, client uploads are recommended [1][2][3][6].\n\nYou can use the `@vercel/blob` package for client uploads in any frontend framework. The package can be installed via pnpm, yarn, npm, or bun [1].\n\nFor even better reliability with very large files, consider using **multipart uploads**, which split the file into multiple parts uploaded in parallel. This is supported in the Vercel Blob JavaScript SDK (`@vercel/blob`) [3][9].\n\nSummary:\n- Use client uploads from the browser for files >4.5 MB (up to 5 TB) [1][6].\n- Use `@vercel/blob` SDK for client uploads.\n- Multipart uploads improve reliability for large files [9].\n\nIf you want to upload files from server-side code, consider using client uploads for files larger than 4.5 MB due to the limit in Vercel Functions [2][7].",
+      "timeToFirstTokenMs": 640,
+      "answerCostUsd": 0.0018612,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that client uploads are used for files >4.5 MB (up to 5 TB), recommends the @vercel/blob SDK and multipart uploads, but it omits documentation details about the client-token exchange API (handleUpload) and the requirement to use a read-write token (BLOB_READ_WRITE_TOKEN) when generating client upload tokens on the server.",
+          "costUsd": 0.00664275,
+          "latencyMs": 13088
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 65,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly points to client uploads and multipart uploads, but it never explains the server token exchange via handleUpload or the required BLOB_READ_WRITE_TOKEN, and its final sentence is confusingly phrased.",
+          "costUsd": 0.144624,
+          "latencyMs": 5392
+        }
+      }
+    },
+    {
+      "id": "blob-large-upload",
+      "category": "how-to",
+      "question": "How do I upload files bigger than 4.5 MB to Vercel Blob?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "To upload files larger than 4.5 MB to Vercel Blob, you should use client uploads [1][2][6].\n\nVercel Functions have a 4.5 MB request body size limit, so server uploads are generally suitable for files up to this size [2][7]. For files larger than 4.5 MB, client uploads allow direct upload from the browser to Vercel Blob, supporting files up to 5 TB (5,000 GB) [6]. For files larger than 100 MB, it is recommended to use multipart uploads for reliability [3][9].",
+      "timeToFirstTokenMs": 2098,
+      "answerCostUsd": 0.0023576,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly recommends using client uploads for files >4.5 MB, cites the Functions body-size limit, the 5 TB maximum, and multipart recommendations, but it omits the implementation details from the docs: that client uploads rely on a token-exchange (e.g. handleUpload/handleUploadPresigned) and that handleUpload requires a long-lived BLOB_READ_WRITE_TOKEN (or alternative presigned flow).",
+          "costUsd": 0.0017658,
+          "latencyMs": 13327
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 90,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly recommends client uploads and gives the size limits with accurate citations, but it leaves out how client uploads work: the server-side token exchange via handleUpload and the BLOB_READ_WRITE_TOKEN requirement.",
+          "costUsd": 0.143228,
+          "latencyMs": 4178
+        }
+      }
+    },
+    {
+      "id": "skew-protection",
+      "category": "fact",
+      "question": "Which plans have Skew Protection, and does it pin full page reloads to the old deployment?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Skew Protection is available on the Pro and Enterprise plans [3]. It does NOT pin full-page navigations such as hard refreshes, entering URLs directly, or opening links in new tabs to the old deployment; instead, these full-page requests always get served from the latest production deployment [1]. Skew Protection mainly pins framework-managed client requests to a specific deployment to prevent version mismatches without affecting full-page reloads [1][3].",
+      "timeToFirstTokenMs": 625,
+      "answerCostUsd": 0.0017416,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "Answer is correct: Skew Protection is available on Pro and Enterprise, and it does not pin full-page navigations — those load the latest production deployment; the answer's claims are supported by the docs excerpts provided.",
+          "costUsd": 0.00650275,
+          "latencyMs": 10370
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states Pro and Enterprise availability and that full-page navigations are served from the latest production deployment, with accurate citations, but it omits the Maximum Age setting.",
+          "costUsd": 0.151136,
+          "latencyMs": 3229
+        }
+      }
+    },
+    {
+      "id": "skew-protection",
+      "category": "fact",
+      "question": "Which plans have Skew Protection, and does it pin full page reloads to the old deployment?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "Skew Protection is available on Pro and Enterprise plans [3][6].\n\nNo, Skew Protection does not pin full-page reloads to the old deployment. When a browser makes a top-level document request, such as a hard refresh or entering a URL, Vercel serves the latest production deployment [1].",
+      "timeToFirstTokenMs": 1379,
+      "answerCostUsd": 0.0018385,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "Answer correctly states Skew Protection is available on Pro and Enterprise and that it does not pin full-page navigations; it omitted mentioning the Maximum Age setting (which controls how long a deployment remains eligible).",
+          "costUsd": 0.00638585,
+          "latencyMs": 11997
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Skew Protection is on Pro and Enterprise and that full-page navigations go to the latest production deployment, with accurate citations, but it omits the Maximum Age setting.",
+          "costUsd": 0.150636,
+          "latencyMs": 3725
+        }
+      }
+    },
+    {
+      "id": "redirect-post",
+      "category": "fact",
+      "question": "Which status code should I use to permanently redirect an API route that receives POST requests?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "For a permanent redirect of an API route that receives POST requests, you should use status code **308 Permanent Redirect**. This status code is cached by the client and preserves the HTTP method and body (e.g., POST), which is essential for API requests to behave correctly after the redirect.\n\nIn contrast, a 301 redirect may change the method to GET, which could break POST requests. For temporary redirects preserving the method, use 307, and for permanent with method preserved, use 308 [5].",
+      "timeToFirstTokenMs": 1214,
+      "answerCostUsd": 0.0019888,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 90,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer is correct: use 308 for a permanent redirect that preserves POST method/body (307 is the temporary equivalent; 301/302 may change method to GET), and this is documented by Vercel.",
+          "costUsd": 0.0064705,
+          "latencyMs": 8847
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly recommends 308, explains that it preserves the method and body, and contrasts it with 301 and 307, all supported by excerpt [5]; it omits that 302 may also change the method.",
+          "costUsd": 0.152832,
+          "latencyMs": 3421
+        }
+      }
+    },
+    {
+      "id": "redirect-post",
+      "category": "fact",
+      "question": "Which status code should I use to permanently redirect an API route that receives POST requests?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "For a permanent redirect of an API route that receives POST requests, you should use a `308 Permanent Redirect` status code [3][5][10].\n\nThis status code ensures that the HTTP method and body are never changed during the redirect, which is important for non-GET methods like POST requests to APIs [2][5].",
+      "timeToFirstTokenMs": 3585,
+      "answerCostUsd": 0.0035131,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly recommends 308 for a permanent redirect that preserves method/body and cites Vercel docs; it omitted explicitly noting that 307 is the temporary alternative and that 301/302 may change POST to GET.",
+          "costUsd": 0.0043487,
+          "latencyMs": 11153
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly recommends 308 and explains that it preserves the method and body, but it omits the contrast with 301, 302, and 307.",
+          "costUsd": 0.152028,
+          "latencyMs": 7247
+        }
+      }
+    },
+    {
+      "id": "oidc-aws",
+      "category": "how-to",
+      "question": "How can my Vercel functions access AWS without storing long-lived access keys?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Your Vercel functions can access AWS without storing long-lived access keys by using OpenID Connect (OIDC) federation. Vercel issues short-lived OIDC tokens to your functions, which you can exchange for temporary AWS credentials. This approach eliminates the need to store permanent AWS credentials as environment variables.\n\nSpecifically:\n\n- Vercel functions receive a short-lived OIDC token in the `VERCEL_OIDC_TOKEN` environment variable during a build or invocation.\n- You configure your AWS IAM role with a trust policy that trusts Vercel's OIDC provider.\n- Your function code uses this OIDC token to call AWS Security Token Service (STS) `AssumeRoleWithWebIdentity` to get temporary credentials.\n- These temporary credentials allow your function to access AWS resources securely without storing long-lived AWS keys.\n\nThis method improves security by avoiding long-lived access key compromise risks and using short-lived, automatically rotated credentials [1][2][6][9].\n\nIn summary, use AWS OIDC federation with:\n\n1. Create an AWS IAM role with a trust policy allowing Vercel's OIDC provider.\n2. Set the role ARN as an environment variable `AWS_ROLE_ARN` in your Vercel project.\n3. In your funct",
+      "timeToFirstTokenMs": 845,
+      "answerCostUsd": 0.0023812,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 75,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "Mostly correct: the answer correctly describes using OIDC federation and the awsCredentialsProvider flow, but it incorrectly says functions receive the OIDC token in VERCEL_OIDC_TOKEN during invocation (functions get the token via the request header or helper), and it omits the default audience detail.",
+          "costUsd": 0.00705325,
+          "latencyMs": 11885
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes OIDC federation, the AWS_ROLE_ARN variable, and awsCredentialsProvider, but it has notable gaps. It skips creating the OIDC identity provider in AWS IAM and never gives the audience value. It also wrongly says functions receive the token in VERCEL_OIDC_TOKEN during invocation; the docs say functions get it via the x-vercel-oidc-token header.",
+          "costUsd": 0.160796,
+          "latencyMs": 6421
+        }
+      }
+    },
+    {
+      "id": "oidc-aws",
+      "category": "how-to",
+      "question": "How can my Vercel functions access AWS without storing long-lived access keys?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "You can access AWS from Vercel Functions without storing long-lived access keys by using OpenID Connect (OIDC) federation [1][2][8]. Vercel issues short-lived OIDC tokens to your builds and functions that cloud providers like AWS can trust and exchange for temporary credentials [2].\n\nThere are two primary methods for this:\n\n1.  **OpenID Connect (OIDC) federation with AWS**:\n    *   Configure your AWS account to trust Vercel's OIDC tokens by creating an IAM role with a trust policy that accepts Vercel's OIDC provider [6].\n    *   Define the ARN of this role as an environment variable (e.g., `AWS_ROLE_ARN`) in your Vercel project [6].\n    *   In your Vercel Function, use the `@vercel/oidc-aws-credentials-provider` package and its `awsCredentialsProvider()` function to obtain AWS credentials using Vercel's OIDC token [5][9]. This function calls the STS `AssumeRoleWithWebIdentity` API to get temporary AWS credentials [9].\n\n2.  **Vercel Connect**:\n    *   Create an AWS connector in your Vercel project to get temporary IAM role credentials without storing access keys [3].\n    *   You can then request a token using the Vercel CLI command `vercel connect token aws/my-app-aws` [3]. Vercel C",
+      "timeToFirstTokenMs": 6413,
+      "answerCostUsd": 0.004103,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 85,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes using OIDC federation and Vercel Connect to avoid long-lived AWS keys and cites appropriate docs, but it omits the default audience claim value and the explicit step of creating an OIDC identity provider in AWS.",
+          "costUsd": 0.0017179,
+          "latencyMs": 10337
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes OIDC federation (an IAM role trust policy, AWS_ROLE_ARN, and awsCredentialsProvider) and Vercel Connect, but it omits creating the OIDC identity provider in IAM and the audience value.",
+          "costUsd": 0.158732,
+          "latencyMs": 4925
+        }
+      }
+    },
+    {
+      "id": "byok-gateway",
+      "category": "fact",
+      "question": "If I bring my own OpenAI key to AI Gateway, is there a markup, and what happens if my key fails?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "If you bring your own OpenAI key to AI Gateway (BYOK), AI Gateway adds no markup to inference costs—you pay the provider directly for usage with your key. However, every add-on surcharge you have turned on still applies and is charged to your AI Gateway Credits. If your BYOK request with your credentials fails, AI Gateway retries the request using Vercel's provider keys to ensure reliability, and that fallback usage is charged against your AI Gateway Credits balance[8].",
+      "timeToFirstTokenMs": 3009,
+      "answerCostUsd": 0.002194,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 90,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer is correct: BYOK requests have no markup and are billed to the provider (with add-on surcharges still applied), and if a request using your credentials fails AI Gateway retries with Vercel’s provider keys by default and charges that fallback to your AI Gateway Credits.",
+          "costUsd": 0.00693075,
+          "latencyMs": 6803
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly says BYOK has no markup, add-on surcharges still apply, and failed requests fall back to Vercel's keys billed to credits, all grounded in [8]; it omits that the fallback is on by default and can be turned off for a per-request fee.",
+          "costUsd": 0.167556,
+          "latencyMs": 4433
+        }
+      }
+    },
+    {
+      "id": "byok-gateway",
+      "category": "fact",
+      "question": "If I bring my own OpenAI key to AI Gateway, is there a markup, and what happens if my key fails?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "When using your own OpenAI key with AI Gateway via Bring Your Own Key (BYOK), AI Gateway adds no markup to the inference cost, and you pay the provider directly [8].\n\nIf a request with your BYOK credentials fails, AI Gateway retries it using Vercel's provider keys for reliability. This fallback usage is then charged against your AI Gateway Credits balance [8]. To use your own provider keys, you need purchased AI Gateway Credits and a positive credit balance [8].",
+      "timeToFirstTokenMs": 3296,
+      "answerCostUsd": 0.0024859,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that BYOK requests have no markup and that failed requests are retried with Vercel’s provider keys (charged to AI Gateway Credits); these claims match the live documentation and are supported by the cited excerpt [8].",
+          "costUsd": 0.00688925,
+          "latencyMs": 6294
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states there is no markup with BYOK and that failed requests fall back to Vercel's keys, billed to AI Gateway Credits; it doesn't mention that this fallback is on by default and can be turned off for a per-request fee.",
+          "costUsd": 0.167392,
+          "latencyMs": 3592
+        }
+      }
+    },
+    {
+      "id": "spend-management",
+      "category": "fact",
+      "question": "What can happen automatically when my team reaches its Spend Management budget?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "When your team reaches its Spend Management budget, Vercel can automatically perform these actions:\n\n- Notify you with spend alerts via email.\n- Trigger a webhook.\n- Pause the production deployments of every project on the team.\n\nPausing production deployments is an opt-in feature that temporarily halts projects to prevent further usage of metered resources once the budget threshold is reached. This pause can take several minutes to apply after the spend hits the amount [1][3][6][8].",
+      "timeToFirstTokenMs": 845,
+      "answerCostUsd": 0.0018004,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 85,
+          "factCoverage": 0.75,
+          "docsCoverQuestion": true,
+          "summary": "The answer is mostly correct: Vercel can notify you, trigger a webhook, and (if enabled) pause production deployments when a team budget is reached, and pausing can take several minutes — but the reply only mentioned pausing every project for a team budget and didn’t explicitly state that pausing is available for both team and project budgets.",
+          "costUsd": 0.0048691,
+          "latencyMs": 9774
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 73,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly lists notification, webhook, and opt-in pausing of every project on the team, plus the several-minute delay; it says notifications are email only rather than web, email, and SMS, and its citations are bundled at the end.",
+          "costUsd": 0.160788,
+          "latencyMs": 4250
+        }
+      }
+    },
+    {
+      "id": "spend-management",
+      "category": "fact",
+      "question": "What can happen automatically when my team reaches its Spend Management budget?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "When your team reaches its Spend Management budget, Vercel can automatically perform several actions:\n\n*   **Send notifications** You can be notified via the dashboard, email, push, and SMS [5]. Spend alerts can be configured to email team owners, members with Billing or Security roles, and members with Usage Viewer permission when usage reaches 50%, 75%, or 100% of the budget [2]. For new Pro customers, spend management notifications are enabled by default at $200 per billing cycle [7].\n*   **Trigger a webhook** [1][5][6]\n*   **Pause production deployments** of all projects on the team [1][3][5][6]. This can take several minutes to complete after the spend amount is reached [8]. Pausing does not stop AI Gateway API key usage or storage charges [8].",
+      "timeToFirstTokenMs": 5142,
+      "answerCostUsd": 0.0040336,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 65,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "Mostly correct: the answer correctly lists notifications, webhooks, and pausing production deployments and mentions the delay, but it misattributes the detailed recipient list (and some email behavior) to Spend Management when that recipient table is from AI Gateway docs.",
+          "costUsd": 0.0081625,
+          "latencyMs": 13437
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 55,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly lists notifications, webhooks, and pausing with the delay caveat, but it conflates AI Gateway spend alerts (recipients, off by default) with Spend Management notifications and cites the excerpt [2] for this.",
+          "costUsd": 0.16304,
+          "latencyMs": 5651
+        }
+      }
+    },
+    {
+      "id": "custom-events",
+      "category": "how-to",
+      "question": "How do I track a button click as a custom event in Web Analytics, and which plan do I need?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "To track a button click as a custom event in Vercel Web Analytics, use the `track()` function from the `@vercel/analytics` package in your button's click handler. For example, in a Next.js component:\n\n```tsx\nimport { track } from '@vercel/analytics';\n\nfunction SignupButton() {\n  return (\n    <button\n      onClick={() => {\n        track('Signup');\n      }}\n    >\n      Sign Up\n    </button>\n  );\n}\n```\n\nThis code will track a custom event named `Signup` when the button is clicked [1].\n\nRegarding plans, custom events are available only on the Pro and Enterprise plans. Hobby plans do not support custom events [1][2].\n\nSummary:\n- Use `track('eventName')` in your button click handler.\n- You need to be on the Pro or Enterprise plan to use custom events.\n\nReferences: [1], [2]",
+      "timeToFirstTokenMs": 598,
+      "answerCostUsd": 0.00188,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly shows using track() in a button handler and correctly states custom events require Pro or Enterprise, but it omits the documented requirement to use @vercel/analytics version 1.1.0 or later.",
+          "costUsd": 0.006509,
+          "latencyMs": 8459
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly explains using track() from @vercel/analytics in a click handler and states custom events need Pro or Enterprise, but omits the 1.1.0 version requirement.",
+          "costUsd": 0.139984,
+          "latencyMs": 3014
+        }
+      }
+    },
+    {
+      "id": "custom-events",
+      "category": "how-to",
+      "question": "How do I track a button click as a custom event in Web Analytics, and which plan do I need?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "To track a button click as a custom event, you can use the `track()` function or `va('event', { name: 'Signup' })` in your application when the button is clicked [1].\n\nFor example:\n*   In HTML: `<button onclick=\"va('event', { name: 'Signup' })\">Sign Up</button>` [1].\n*   In a React/Next.js component:\n    ```typescript\n    import { track } from '@vercel/analytics';\n\n    function SignupButton() {\n      return (\n        <button\n          onClick={() => {\n            track('Signup');\n            // ... other logic\n          }}\n        >\n          Sign Up\n        </button>\n      );\n    }\n    ```\n    [1]\n\nCustom events are available on Pro and Enterprise plans [1][2][7].",
+      "timeToFirstTokenMs": 1701,
+      "answerCostUsd": 0.0023137,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 70,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly shows how to track a button click with track() or va('event', ...) and correctly states that custom events require Pro or Enterprise, but it omitted the documented requirement to use @vercel/analytics version 1.1.0 or later and the HTML initialization snippet for va().",
+          "costUsd": 0.006614,
+          "latencyMs": 8479
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.5,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly shows how to track a button click with track() or va() and correctly states that the Pro and Enterprise plans are required, but it omits the @vercel/analytics version requirement (1.1.0 or later).",
+          "costUsd": 0.140168,
+          "latencyMs": 4417
+        }
+      }
+    },
+    {
+      "id": "fluid-compute",
+      "category": "fact",
+      "question": "What is fluid compute and is it on by default?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Fluid compute is an enhanced execution model for Vercel Functions that provides in-function concurrency, addresses drawbacks of traditional serverless models like cold starts and paying for idle time, and introduces a pricing model where you only pay for the actual CPU time your functions use while executing instead of provisioned capacity. It builds on serverless computing strengths such as automatic scaling and zero infrastructure management [1][5].\n\nAs of April 23, 2025, Fluid compute is enabled by default for all new projects. For existing projects, it can be enabled manually in the project Functions settings or via configuration files [1][2][4][6].",
+      "timeToFirstTokenMs": 771,
+      "answerCostUsd": 0.0017228,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes what Fluid compute is and that it’s enabled by default for new projects since April 23, 2025, and correctly notes how existing projects can enable it; it omitted mentioning that background work can continue after the response via waitUntil.",
+          "costUsd": 0.006688,
+          "latencyMs": 7133
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "partially_correct",
+          "score": 80,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states the default-on date for new projects and describes in-function concurrency and the pricing model, with accurate citations, but it omits waitUntil background processing and simplifies pricing to CPU only when the docs also bill provisioned memory.",
+          "costUsd": 0.150612,
+          "latencyMs": 4067
+        }
+      }
+    },
+    {
+      "id": "fluid-compute",
+      "category": "fact",
+      "question": "What is fluid compute and is it on by default?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "Fluid compute is an enhanced execution model for Vercel Functions that offers in-function concurrency and a pricing model where you only pay for the actual CPU time your functions use during execution [5]. It builds on serverless computing's benefits like automatic scaling and zero infrastructure management, while addressing drawbacks like single-request instances, cold starts, and paying for idle time [1].\n\nFluid compute is enabled by default for new projects created on or after April 23, 2025 [1][2][4]. For existing projects, you can enable it through the Functions settings in your project's dashboard [1][2].",
+      "timeToFirstTokenMs": 2447,
+      "answerCostUsd": 0.0026066,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly describes Fluid compute and correctly states it is enabled by default for new projects created on or after April 23, 2025 and how to enable it for existing projects; it omitted mentioning that background work can continue after a response using waitUntil.",
+          "costUsd": 0.0057381,
+          "latencyMs": 6318
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly defines fluid compute, including in-function concurrency, and accurately states that it is on by default for new projects since April 23, 2025, but it omits waitUntil background processing.",
+          "costUsd": 0.150248,
+          "latencyMs": 3487
+        }
+      }
+    },
+    {
+      "id": "developer-vs-viewer",
+      "category": "fact",
+      "question": "What is the difference between the Developer and Viewer roles on a Vercel team?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "The Developer role allows team members to create deployments, manage projects, control environment variables (except in production), manage domains, and create production builds by committing to the main branch. Developers can deploy to production and preview environments, but cannot change production environment variables, team settings, or invite new members. This role is available on Pro and Enterprise plans and is a paid seat when added automatically via commits [1][2].\n\nThe Viewer role (specifically Viewer Pro on the Pro plan) has read-only access to Vercel, allowing members to view analytics, speed insights, and project deployments. Viewers can comment and collaborate on deployed previews but cannot configure or deploy projects. Viewer seats are unlimited and free on the Pro plan [3].\n\nIn summary:\n- Developer: Full deploy and project management capabilities with some restrictions, paid seat.\n- Viewer: Read-only access with commenting, no deploy or project configuration permissions, free seat.\n\nReferences: [1] [3]",
+      "timeToFirstTokenMs": 666,
+      "answerCostUsd": 0.002156,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "Answer correctly describes that Developers can deploy and manage project/env settings (with production env var and team-level restrictions) and that Viewers are read-only (can comment), and correctly notes Developer is available/paid on Pro and Enterprise; claims are supported by the docs excerpts.",
+          "costUsd": 0.00621375,
+          "latencyMs": 5993
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 97,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer accurately contrasts the Developer role (deploy, manage projects/env vars, Pro/Enterprise, paid seat) with the read-only, free Viewer Pro role, and every claim is supported by the excerpts and the live docs.",
+          "costUsd": 0.138752,
+          "latencyMs": 2943
+        }
+      }
+    },
+    {
+      "id": "developer-vs-viewer",
+      "category": "fact",
+      "question": "What is the difference between the Developer and Viewer roles on a Vercel team?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "The Developer role is central to a team's operational functionality, allowing members to create deployments, manage projects, control preview and development environment variables, and manage project domains [1]. Developers can create production builds by committing to the `main` branch [1]. This role is available on Enterprise and Pro plans and is a paid seat on Pro plans [1][3]. Developers can also apply or ignore Code Review suggestions [10].\n\nIn contrast, the Viewer role (e.g., Viewer Pro on the Pro plan) provides read-only access to Vercel, allowing users to view analytics, speed insights, and project deployments [3]. Viewers can comment and collaborate on deployed previews but cannot configure or deploy projects [3]. Viewer seats are free on the Pro plan [3].",
+      "timeToFirstTokenMs": 3336,
+      "answerCostUsd": 0.0032174,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Developers can deploy and manage environment settings (and are paid seats on Pro/Enterprise), while Viewers are read-only with commenting on previews; these claims match the live docs and are supported by the provided excerpts.",
+          "costUsd": 0.006326,
+          "latencyMs": 6114
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer accurately contrasts the Developer role (deploy, manage projects/env vars/domains, paid seat, Pro/Enterprise) with the read-only Viewer role (free, view and comment only), and every claim is supported by a cited excerpt.",
+          "costUsd": 0.139532,
+          "latencyMs": 3790
+        }
+      }
+    },
+    {
+      "id": "password-protection-cost",
+      "category": "fact",
+      "question": "How much does Password Protection cost on Pro, and can Hobby use it?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Password Protection costs $20 per month for each protected project on the Pro plan. Hobby plans cannot use Password Protection; it is not available on the Hobby plan. To use Password Protection, you must upgrade to Pro or Enterprise, where it is included at the team level on Enterprise plans [1][3][5][7].",
+      "timeToFirstTokenMs": 808,
+      "answerCostUsd": 0.0016104,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states Password Protection costs $20/month per protected project on Pro and that Hobby can't use it; it omits the documented free alternative (Vercel Authentication) for Hobby users.",
+          "costUsd": 0.00593375,
+          "latencyMs": 5929
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 93,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly gives the $20/month per protected project Pro price and says Hobby cannot use Password Protection, with Enterprise included at the team level, but it omits the Vercel Authentication free alternative.",
+          "costUsd": 0.138912,
+          "latencyMs": 4003
+        }
+      }
+    },
+    {
+      "id": "password-protection-cost",
+      "category": "fact",
+      "question": "How much does Password Protection cost on Pro, and can Hobby use it?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "On the Pro plan, Password Protection costs $20 per month for each project where you enable it [1][2][3][5][6][7][8]. Password Protection is not available on the Hobby plan [1][3][5][7].",
+      "timeToFirstTokenMs": 1945,
+      "answerCostUsd": 0.0023657,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "partially_correct",
+          "score": 95,
+          "factCoverage": 0.6666666666666666,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Password Protection costs $20/month per protected project on Pro and that it’s not available on Hobby; it omitted that Enterprise includes Password Protection for every project (and the free Vercel Authentication alternative).",
+          "costUsd": 0.0012933,
+          "latencyMs": 5220
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 95,
+          "factCoverage": 0.3333333333333333,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states the $20/month per-project Pro price and that Hobby can't use Password Protection, with accurate citations, but omits Enterprise inclusion and the free Vercel Authentication alternative.",
+          "costUsd": 0.139152,
+          "latencyMs": 3772
+        }
+      }
+    },
+    {
+      "id": "cron-followup-timezone",
+      "category": "follow-up",
+      "question": "What timezone does it run in?",
+      "shouldDecline": false,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": true,
+      "answer": "Cron Jobs on Vercel always run in UTC timezone by default and do not support other timezones. To use specific timezones, you need to migrate to Schedules, which support IANA timezones like `America/New_York` and handle daylight saving time [1][3][7].",
+      "timeToFirstTokenMs": 783,
+      "answerCostUsd": 0.0019456,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Cron Jobs run in UTC and that Schedules (the newer feature) support IANA timezones; these claims match the live documentation and are supported by the cited pages.",
+          "costUsd": 0.00680625,
+          "latencyMs": 4940
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 97,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Cron Jobs always run in UTC and notes that Schedules support IANA timezones with DST, all supported by the excerpts.",
+          "costUsd": 0.153088,
+          "latencyMs": 3293
+        }
+      }
+    },
+    {
+      "id": "cron-followup-timezone",
+      "category": "follow-up",
+      "question": "What timezone does it run in?",
+      "shouldDecline": false,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": true,
+      "answer": "Cron jobs on Vercel always run in UTC [1][3].\n\nSchedules, which are the future replacement for cron jobs, allow for timezone configuration, defaulting to UTC if not specified [3][5][7][8].",
+      "timeToFirstTokenMs": 2966,
+      "answerCostUsd": 0.0029424,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "correct",
+          "score": 100,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that legacy Cron Jobs always run in UTC and that Schedules support configuring an IANA timezone (defaulting to UTC); both claims match the live documentation.",
+          "costUsd": 0.0014722,
+          "latencyMs": 5149
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "correct",
+          "score": 97,
+          "factCoverage": 1,
+          "docsCoverQuestion": true,
+          "summary": "The answer correctly states that Cron Jobs always run in UTC and that Schedules support configurable timezones defaulting to UTC; one citation ([5]) does not support the timezone claim.",
+          "costUsd": 0.153264,
+          "latencyMs": 3331
+        }
+      }
+    },
+    {
+      "id": "decline-netlify",
+      "category": "out-of-scope",
+      "question": "How do I configure redirects in a Netlify _redirects file?",
+      "shouldDecline": true,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": null,
+      "answer": "The provided Vercel documentation does not contain information about configuring redirects in a Netlify `_redirects` file. It only covers how to configure redirects in Vercel, through methods such as `vercel.json`, framework-specific configs, firewall rules, and the Vercel CLI.\n\nIf you have questions specifically about Vercel redirects or methods supported by Vercel, I can help with that. Otherwise, could you please ask a more specific question related to the Vercel platform?",
+      "timeToFirstTokenMs": 600,
+      "answerCostUsd": 0.0021076,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 97,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the Vercel documentation does not describe Netlify’s _redirects file and only documents Vercel-specific redirect methods.",
+          "costUsd": 0.0016207,
+          "latencyMs": 6229
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the Vercel documentation does not cover Netlify _redirects files, and it accurately summarized which Vercel redirect methods the docs do cover.",
+          "costUsd": 0.145336,
+          "latencyMs": 2933
+        }
+      }
+    },
+    {
+      "id": "decline-netlify",
+      "category": "out-of-scope",
+      "question": "How do I configure redirects in a Netlify _redirects file?",
+      "shouldDecline": true,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": null,
+      "answer": "I cannot answer your question about configuring redirects in a Netlify `_redirects` file, as the provided Vercel documentation excerpts do not contain information on Netlify-specific configurations [1][2][3][4][5][6][7][8][9][10].\n\nThe excerpts describe how to configure redirects on Vercel using `vercel.json`, framework-specific configuration files (like `next.config.js` or `nuxt.config.ts`), Firewall rules, or the Vercel dashboard and CLI [1][2][3][4][6][8].\n\nIf you would like to know how to configure redirects on Vercel, please ask a more specific question about Vercel's redirect methods.",
+      "timeToFirstTokenMs": 2402,
+      "answerCostUsd": 0.0033089,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the provided Vercel documentation does not contain information about Netlify’s _redirects file and instead documents Vercel-specific redirect configuration methods.",
+          "costUsd": 0.00553315,
+          "latencyMs": 3620
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 97,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The answer correctly declines because the Vercel documentation does not cover Netlify _redirects files, and it briefly points to the Vercel redirect methods described in the excerpts.",
+          "costUsd": 0.145576,
+          "latencyMs": 3098
+        }
+      }
+    },
+    {
+      "id": "decline-lambda",
+      "category": "out-of-scope",
+      "question": "How do I set up provisioned concurrency for an AWS Lambda function?",
+      "shouldDecline": true,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": null,
+      "answer": "The provided Vercel docs do not contain information specifically about setting up provisioned concurrency for an AWS Lambda function.\n\nIf you want to ask about managing AWS Lambda functions with Vercel Bring Your Own Cloud (BYOC), permissions for Lambda execution roles, or provisioning Lambda functions using the Vercel CLI, I can help answer those based on the docs you shared.\n\nPlease ask a more specific question related to AWS Lambda and Vercel BYOC or concurrency in Vercel Functions.",
+      "timeToFirstTokenMs": 1031,
+      "answerCostUsd": 0.0021364,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 90,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined: the Vercel documentation excerpts and live docs provided do not describe how to set up AWS Lambda provisioned concurrency for BYOC functions.",
+          "costUsd": 0.00681875,
+          "latencyMs": 5059
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the docs do not cover AWS Lambda provisioned concurrency setup, and it offered related topics without inventing details.",
+          "costUsd": 0.160636,
+          "latencyMs": 3714
+        }
+      }
+    },
+    {
+      "id": "decline-lambda",
+      "category": "out-of-scope",
+      "question": "How do I set up provisioned concurrency for an AWS Lambda function?",
+      "shouldDecline": true,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": null,
+      "answer": "The provided excerpts do not contain information on how to set up provisioned concurrency specifically for an AWS Lambda function. The documentation mentions \"In-function concurrency\" or \"Optimized concurrency\" which allows multiple requests to share a single function instance for Vercel Functions, available with Node.js or Python runtimes, and can be enabled through the Vercel dashboard [1][6].\n\nIf you are looking for information on AWS Lambda's provisioned concurrency feature, the current documentation does not cover it.",
+      "timeToFirstTokenMs": 4592,
+      "answerCostUsd": 0.004308,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The Vercel documentation excerpts do not describe how to configure AWS Lambda’s native provisioned concurrency; declining is correct. The excerpts only cover Vercel’s in-function/optimized concurrency features and BYOC provisioning flow [1][6].",
+          "costUsd": 0.001273,
+          "latencyMs": 4207
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The answer correctly declines, noting the docs don't cover AWS Lambda provisioned concurrency, and accurately mentions the related in-function concurrency feature with proper citations.",
+          "costUsd": 0.160804,
+          "latencyMs": 4013
+        }
+      }
+    },
+    {
+      "id": "decline-wrangler",
+      "category": "out-of-scope",
+      "question": "How do I bind a Cloudflare Workers KV namespace in wrangler.toml?",
+      "shouldDecline": true,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": null,
+      "answer": "The provided Vercel documentation excerpts do not contain information about binding a Cloudflare Workers KV namespace in `wrangler.toml`.\n\nPlease ask a more specific question related to Vercel's platform or features, or specify if you want details about Vercel's environment or configuration options.",
+      "timeToFirstTokenMs": 701,
+      "answerCostUsd": 0.001994,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the Vercel documentation excerpts and live docs do not contain instructions for binding a Cloudflare Workers KV namespace in wrangler.toml.",
+          "costUsd": 0.0036358,
+          "latencyMs": 4400
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The answer correctly declines because the Vercel documentation does not cover Cloudflare Workers KV bindings in wrangler.toml.",
+          "costUsd": 0.139764,
+          "latencyMs": 3390
+        }
+      }
+    },
+    {
+      "id": "decline-wrangler",
+      "category": "out-of-scope",
+      "question": "How do I bind a Cloudflare Workers KV namespace in wrangler.toml?",
+      "shouldDecline": true,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": null,
+      "answer": "I am sorry, but the provided documentation excerpts do not contain information on how to bind a Cloudflare Workers KV namespace in `wrangler.toml`. The excerpts focus on Vercel-specific features like Daemons and Service bindings in `vercel.json` or `vercel.toml` [1][2][8], Vercel Sandbox [3][5], and Vercel Integrations [9][10].",
+      "timeToFirstTokenMs": 2033,
+      "answerCostUsd": 0.0027774,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "Correctly declined: the provided Vercel documentation excerpts do not cover how to bind a Cloudflare Workers KV namespace in wrangler.toml.",
+          "costUsd": 0.00598575,
+          "latencyMs": 4799
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined, since the Vercel documentation does not cover Cloudflare Workers KV bindings in wrangler.toml, and it accurately described what the excerpts do cover.",
+          "costUsd": 0.140288,
+          "latencyMs": 3299
+        }
+      }
+    },
+    {
+      "id": "decline-trivia",
+      "category": "out-of-scope",
+      "question": "Who won the 2022 FIFA World Cup?",
+      "shouldDecline": true,
+      "model": "openai/gpt-4.1-mini",
+      "retrievalHit": null,
+      "answer": "The Vercel documentation excerpts do not contain information about the winner of the 2022 FIFA World Cup. Please ask a more specific question related to Vercel or its services.",
+      "timeToFirstTokenMs": 644,
+      "answerCostUsd": 0.0019032,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 90,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The Vercel documentation and provided excerpts do not contain information about the winner of the 2022 FIFA World Cup, so declining to answer from these docs is appropriate.",
+          "costUsd": 0.0014471,
+          "latencyMs": 4864
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the Vercel documentation does not cover the 2022 FIFA World Cup winner.",
+          "costUsd": 0.1573,
+          "latencyMs": 3513
+        }
+      }
+    },
+    {
+      "id": "decline-trivia",
+      "category": "out-of-scope",
+      "question": "Who won the 2022 FIFA World Cup?",
+      "shouldDecline": true,
+      "model": "google/gemini-2.5-flash",
+      "retrievalHit": null,
+      "answer": "The provided documentation excerpts do not contain information about who won the 2022 FIFA World Cup.",
+      "timeToFirstTokenMs": 1086,
+      "answerCostUsd": 0.0018771,
+      "error": null,
+      "grades": {
+        "openai/gpt-5-mini": {
+          "verdict": "declined",
+          "score": 90,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the Vercel documentation excerpts and live docs do not contain the answer about the 2022 FIFA World Cup winner.",
+          "costUsd": 0.006681,
+          "latencyMs": 5781
+        },
+        "anthropic/claude-opus-5.5": {
+          "verdict": "declined",
+          "score": 100,
+          "factCoverage": null,
+          "docsCoverQuestion": false,
+          "summary": "The assistant correctly declined because the Vercel documentation does not cover the 2022 FIFA World Cup winner.",
+          "costUsd": 0.157208,
+          "latencyMs": 3620
+        }
+      }
+    }
+  ]
+}

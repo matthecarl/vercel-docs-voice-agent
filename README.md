@@ -12,8 +12,9 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 | **Compare** | Pick up to four models. Retrieval runs once and every model receives the identical system prompt, passages, and token limit, concurrently. Answers appear side by side with a summary table that highlights the best latency and cost. A spoken question is transcribed by every speech-to-text model, so you can compare transcripts of the same recording. Text answers are read by the same speech model and voice. Add up to four **voice models** (GPT Realtime, Gemini Live, Grok Voice, ElevenLabs via AI Gateway): each gets the same retrieved passages and answers in its own voice, with time to first audio, total time, and answer length. A spoken question is sent to every voice model as the same recording. |
 | **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. When it cannot answer, or a question stays unresolved, the voice agent offers a person and points to **Talk to a person** below the conversation. |
 | **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
+| **Evals** | The latest saved run of each offline suite: retrieval strategies (Recall@k, MRR), answer quality on the golden set (per model and judge, plus judge agreement), and speech-to-text word error rate. See [Offline evals](#offline-evals). |
 
-Realtime voice is the landing view. Deep links: `/?view=chat`, `/?view=compare`, `/?view=results`.
+Realtime voice is the landing view. **Results**, **Compare**, and **Evals** are grouped under **Admin**. Deep links: `/?view=chat`, `/?view=compare`, `/?view=results`, `/?view=evals`.
 
 ### Grading answers against the Vercel docs
 
@@ -88,7 +89,7 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 | `POST /api/voice/transcribe` | Multipart `audio` + `model` → transcript with latency |
 | `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |
 | `POST /api/session`, `POST /api/session/gateway?agent=` | Short-lived realtime credentials (direct OpenAI / AI Gateway) |
-| `POST /api/evaluate` | `{ question, answer, kind: "text" \| "voice", model, judge?, documents }` → grade: verdict, 1–5 scores, 0–100 quality, unsupported claims, missed points, and which sources were checked live |
+| `POST /api/evaluate` | `{ question, answer, kind: "text" \| "voice", model, judge?, documents, reference? }` → grade: verdict, 1–5 scores, 0–100 quality, unsupported claims, missed points, and which sources were checked live. `judge` is any answering model or a judge-only model; `reference: { facts, shouldDecline }` (golden set) adds `factCoverage` |
 | `POST /api/outcomes` | `{ sessionId, surface, event: "rating" \| "answer_feedback" \| "escalation" \| "outcome", value, model, questions }` → 204; records a `zeit.outcome` span |
 
 Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session; without it (for example the EDOT `--require` build), each turn is its own trace, correlated by `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
@@ -111,6 +112,18 @@ Browser events reuse `/api/telemetry`. Metric samples carry timings and bounded 
 The labeled retrieval eval uses [scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json). Run the current ranking variant with `node --env-file=.env.local scripts/vercel-docs-eval.mjs --variants linear_70`. Hit@10 and MRR@10 use the queries with at least one expected page present, with incomplete or failed searches counted as misses. Index coverage and the search error rate are published alongside the scores.
 
 For STT word error rate, run `node scripts/voice-wer-eval.mjs <labeled-transcripts.json>` on records with `model`, `reference`, and `hypothesis` strings. Each model's rate is total word edits divided by total reference words. Add `--metrics-url <app-url>` to either eval command to publish numeric scores. Publishing requires the same `METRICS_EVAL_TOKEN` in the script environment and target app, plus `DEMO_PASSWORD` when demo access is gated.
+
+### Offline evals
+
+Three suites with fixed inputs and known answers, for checking a retrieval, prompt, or model change before it ships. Add `--save` to write the run to `src/evals/results/<suite>.json`; the **Admin → Evals** tab renders those committed snapshots. The answer and WER suites call a running app (`--app-url`, default `http://localhost:3000`), so they exercise the same routes users hit; set `DEMO_PASSWORD` when demo access is gated.
+
+| Suite | Command | Measures |
+| --- | --- | --- |
+| Retrieval | `node --env-file=.env.local scripts/vercel-docs-eval.mjs --save` | Recall@1/5/10 and MRR for 10 search strategies over 50 labeled questions ([scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json)). Needs Elasticsearch credentials only. |
+| Answer quality | `node --env-file=.env.local scripts/answer-golden-eval.mjs --models openai/gpt-4.1-mini,google/gemini-2.5-flash --save` | 25 golden questions ([scripts/answer-golden.json](scripts/answer-golden.json)) with reference facts taken from the live docs, a follow-up turn, and four questions the docs do not answer. Each answer is graded by every `--judges` model (default GPT-5 mini and Claude Opus 5.5) against the live pages and the reference facts: mean quality, correct rate, reference-fact coverage, declines when it should, false declines, retrieval hit rate, and judge agreement. |
+| Speech-to-text | `node --env-file=.env.local scripts/voice-wer-eval.mjs --synthesize --save` | Speaks each utterance in [scripts/voice-wer-references.json](scripts/voice-wer-references.json) with every `--voices` speech model, transcribes it with every `--stt` model, and reports WER, exact-match rate, and domain-term recall per model and voice. `--samples-out` keeps the labeled transcripts. Synthetic speech is clean, so its WER is a floor; add an `audio` path to a reference to use a real recording. |
+
+Larger judges (GPT-5.5, Claude Opus 5.5) are judge-only: they appear in Compare's judge picker but not as answering models. They need AI Gateway credits.
 
 ## Validation
 

@@ -2,7 +2,9 @@
 // Score retrieval strategies for the Vercel docs index against a set of questions
 // with known answer pages (scripts/vercel-docs-eval.json).
 //
-//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,hybrid] [--verbose]
+//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,hybrid] [--verbose] [--save]
+//
+// --save writes the run to src/evals/results/retrieval.json for the Admin → Evals tab.
 //
 // Questions whose expected pages are not in the index are skipped, so a partial
 // test index can be scored too.
@@ -10,6 +12,7 @@ import { readFile } from "node:fs/promises"
 import { parseArgs } from "node:util"
 import { Client } from "@elastic/elasticsearch"
 import { publishEvalMetrics } from "./publish-eval-metrics.mjs"
+import { saveResult } from "./eval-lib.mjs"
 
 const { values } = parseArgs({
     options: {
@@ -18,6 +21,7 @@ const { values } = parseArgs({
         reranker: { type: "string", default: ".jina-reranker-v3" },
         verbose: { type: "boolean", default: false },
         "metrics-url": { type: "string" },
+        save: { type: "boolean", default: false },
     },
 })
 
@@ -160,4 +164,32 @@ if (values["metrics-url"] && scored.length) {
             searchErrorRate: rows.filter(({ failed }) => failed).length / rows.length,
         }
     }))
+}
+
+if (values.save && scored.length) {
+    const rate = (rows, k) => rows.length ? rows.filter((r) => r.rank && r.rank <= k).length / rows.length : null
+    const file = await saveResult("retrieval", {
+        kind: "retrieval_eval",
+        generatedAt: new Date().toISOString(),
+        index: values.index,
+        dataset: "scripts/vercel-docs-eval.json",
+        questions: questions.length,
+        scored: scored.length,
+        production: "linear_70",
+        types: types.map((type) => ({ type, n: scored.filter((q) => q.type === type).length })),
+        strategies: variantNames.map((name) => {
+            const rows = results[name]
+            return {
+                name,
+                recallAt1: rate(rows, 1),
+                recallAt5: rate(rows, 5),
+                recallAt10: rate(rows, 10),
+                mrr: rows.reduce((sum, r) => sum + (r.rank ? 1 / r.rank : 0), 0) / rows.length,
+                failed: rows.filter((r) => r.failed).length,
+                byType: Object.fromEntries(types.map((type) => [type, rate(rows.filter((r) => r.q.type === type), 5)])),
+                misses: rows.filter((r) => !r.rank).map((r) => r.q.question),
+            }
+        }),
+    })
+    console.log(`\nsaved ${file}`)
 }

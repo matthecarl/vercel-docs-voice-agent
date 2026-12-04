@@ -1,7 +1,7 @@
-import { getReasoningModel } from "@/app/lib/models"
+import { getJudgeModel } from "@/app/lib/models"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { describeModelError, recordModelUsage } from "@/app/lib/server/gateway"
-import { DEFAULT_JUDGE_MODEL } from "@/app/lib/evaluation"
+import { DEFAULT_JUDGE_MODEL, type GradeReference } from "@/app/lib/evaluation"
 import { gradeAnswer, type GradeDocument } from "@/app/lib/server/evaluation"
 
 export const maxDuration = 90
@@ -24,8 +24,19 @@ function readDocuments(value: unknown): GradeDocument[] | null {
     return documents
 }
 
+// Optional golden-set expectation: { facts: string[0..8], shouldDecline: boolean }.
+function readReference(value: unknown): GradeReference | null | undefined {
+    if (value === undefined) return undefined
+    if (!value || typeof value !== "object") return null
+    const { facts, shouldDecline } = value as Record<string, unknown>
+    if (typeof shouldDecline !== "boolean" || !Array.isArray(facts) || facts.length > 8) return null
+    if (facts.some((fact) => typeof fact !== "string" || !fact.trim() || fact.length > 500)) return null
+    if (!shouldDecline && !facts.length) return null
+    return { facts: facts as string[], shouldDecline }
+}
+
 // POST /api/evaluate
-// { question, answer, kind: "text" | "voice", model, judge?, documents: [{ rank, title, url, passages }] }
+// { question, answer, kind: "text" | "voice", model, judge?, documents: [{ rank, title, url, passages }], reference? }
 // Grades one answer against the live Vercel docs pages for the retrieved
 // documents (falling back to the indexed excerpt per page). Response: AnswerGrade.
 export async function POST(request: Request) {
@@ -41,8 +52,10 @@ export async function POST(request: Request) {
     const answer = typeof body.answer === "string" ? body.answer.trim() : ""
     const kind = body.kind === "voice" ? "voice" : body.kind === "text" ? "text" : null
     const model = typeof body.model === "string" && body.model.length <= 100 ? body.model : null
-    const judge = getReasoningModel(body.judge ?? DEFAULT_JUDGE_MODEL)
+    const judge = getJudgeModel(body.judge ?? DEFAULT_JUDGE_MODEL)
     const documents = readDocuments(body.documents)
+    const reference = readReference(body.reference)
+    if (reference === null) return Response.json({ error: "A reference needs up to 8 facts and a shouldDecline flag." }, { status: 400, headers })
     if (!question || question.length > 2000 || !answer || answer.length > 12_000 || !kind || !model || !documents) {
         return Response.json({ error: "Provide a question, an answer, its kind and model, and the retrieved documents." }, { status: 400, headers })
     }
@@ -50,7 +63,7 @@ export async function POST(request: Request) {
 
     const started = performance.now()
     try {
-        const grade = await gradeAnswer({ question, answer, kind, documents, judge, signal: request.signal })
+        const grade = await gradeAnswer({ question, answer, kind, documents, judge, signal: request.signal, ...(reference && { reference }) })
         recordModelUsage({
             operation: "evaluation",
             model: judge.id,

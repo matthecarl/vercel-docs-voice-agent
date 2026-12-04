@@ -3,9 +3,10 @@
 import React, { Suspense, useEffect, useRef, useState } from "react"
 import { ErrorBoundary } from "react-error-boundary"
 import { useSearchParams } from "next/navigation"
-import { Header, isAppView, type AppView } from "./components/Header"
+import { AdminNav, Header, isAdminView, isAppView, type AdminView, type AppView } from "./components/Header"
 import { ChatView } from "./components/zeit/ChatView"
 import { CompareView } from "./components/zeit/CompareView"
+import { EvalsView } from "./components/zeit/EvalsView"
 import { RealtimeView } from "./components/zeit/RealtimeView"
 import { ResultsView } from "./components/zeit/ResultsView"
 
@@ -32,6 +33,7 @@ function Shell() {
     const searchParams = useSearchParams()
     const requested = searchParams?.get("view")
     const [view, setView] = useState<AppView>(isAppView(requested) ? requested : "realtime")
+    const [adminView, setAdminView] = useState<AdminView>(isAdminView(requested) ? requested : "results")
 
     useEffect(() => {
         const viewport = window.visualViewport
@@ -53,6 +55,7 @@ function Shell() {
 
     function changeView(next: AppView) {
         setView(next)
+        if (isAdminView(next)) setAdminView(next)
         const url = new URL(window.location.href)
         if (next === "realtime") url.searchParams.delete("view")
         else url.searchParams.set("view", next)
@@ -61,19 +64,25 @@ function Shell() {
 
     return (
         <div ref={shellRef} className="app-shell">
-            <Header view={view} onViewChange={changeView} />
+            <Header view={view} onViewChange={changeView} adminView={adminView} />
             {/* Chat and Compare stay mounted so switching tabs keeps their results. */}
             <div id="view-chat" role="tabpanel" aria-labelledby="tab-chat" className="view" hidden={view !== "chat"}>
                 <ChatView />
             </div>
-            <div id="view-compare" role="tabpanel" aria-labelledby="tab-compare" className="view" hidden={view !== "compare"}>
-                <CompareView />
-            </div>
             <div id="view-realtime" role="tabpanel" aria-labelledby="tab-realtime" className="view" hidden={view !== "realtime"}>
                 {view === "realtime" && <RealtimeView onUseTextChat={() => changeView("chat")} />}
             </div>
-            <div id="view-results" role="tabpanel" aria-labelledby="tab-results" className="view" hidden={view !== "results"}>
-                {view === "results" && <ResultsView />}
+            <div id="view-admin" role="tabpanel" aria-labelledby="tab-admin" className="view" hidden={!isAdminView(view)}>
+                <AdminNav view={adminView} onViewChange={changeView} />
+                <div id="view-results" role="tabpanel" aria-labelledby="tab-results" className="view" hidden={view !== "results"}>
+                    {view === "results" && <ResultsView />}
+                </div>
+                <div id="view-compare" role="tabpanel" aria-labelledby="tab-compare" className="view" hidden={view !== "compare"}>
+                    <CompareView />
+                </div>
+                <div id="view-evals" role="tabpanel" aria-labelledby="tab-evals" className="view" hidden={view !== "evals"}>
+                    {view === "evals" && <EvalsView />}
+                </div>
             </div>
         </div>
     )

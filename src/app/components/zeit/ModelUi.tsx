@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import { remarkTranscriptLinks } from "@/app/lib/transcript-links"
 import {
+    JUDGE_MODELS,
     PROVIDERS,
     REASONING_MODELS,
     SPEECH_MODELS,
@@ -81,6 +82,7 @@ export function usePersistentState<T extends string | boolean | string[]>(
 }
 
 export const isReasoningId = (value: unknown): value is string => REASONING_MODELS.some((model) => model.id === value)
+export const isJudgeId = (value: unknown): value is string => JUDGE_MODELS.some((model) => model.id === value)
 export const isTranscriptionId = (value: unknown): value is string => TRANSCRIPTION_MODELS.some((model) => model.id === value)
 export const isSpeechId = (value: unknown): value is string => SPEECH_MODELS.some((model) => model.id === value)
 export const isString = (value: unknown): value is string => typeof value === "string"
@@ -92,10 +94,10 @@ function groupByProvider<T extends { provider: ProviderId }>(items: T[]) {
     return [...groups.entries()]
 }
 
-export function ReasoningModelSelect({ id, value, onChange, disabled }: { id: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+export function ReasoningModelSelect({ id, value, onChange, disabled, judges }: { id: string; value: string; onChange: (value: string) => void; disabled?: boolean; judges?: boolean }) {
     return (
         <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
-            {groupByProvider(REASONING_MODELS).map(([provider, models]) => (
+            {groupByProvider(judges ? JUDGE_MODELS : REASONING_MODELS).map(([provider, models]) => (
                 <optgroup key={provider} label={PROVIDERS[provider].label}>
                     {models.map((model) => (
                         <option key={model.id} value={model.id}>

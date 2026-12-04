@@ -1,0 +1,229 @@
+{
+  "kind": "retrieval_eval",
+  "generatedAt": "2026-12-04T23:23:20.665Z",
+  "index": "vercel-docs",
+  "dataset": "scripts/vercel-docs-eval.json",
+  "questions": 50,
+  "scored": 50,
+  "production": "linear_70",
+  "types": [
+    {
+      "type": "paraphrase",
+      "n": 31
+    },
+    {
+      "type": "keyword",
+      "n": 16
+    },
+    {
+      "type": "identifier",
+      "n": 3
+    }
+  ],
+  "strategies": [
+    {
+      "name": "bm25",
+      "recallAt1": 0.34,
+      "recallAt5": 0.54,
+      "recallAt10": 0.62,
+      "mrr": 0.4473571428571429,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.3548387096774194,
+        "keyword": 0.8125,
+        "identifier": 1
+      },
+      "misses": [
+        "How do I make a token that only works for one project?",
+        "Where can I see who did what on my team?",
+        "How do I remove someone from my team?",
+        "Connect my GoDaddy domain to my project",
+        "Add a TXT record to verify my domain",
+        "Use a different API key for preview and production",
+        "Give my serverless function more RAM",
+        "Run a job every night at midnight",
+        "Block all requests from a specific country",
+        "Send my application logs to Datadog",
+        "Let my functions read S3 without long-lived AWS keys",
+        "Users get errors right after a deploy because the old frontend calls the new backend",
+        "Send old blog URLs to their new location",
+        "Proxy /api to another backend without changing the URL in the browser",
+        "Automatically add and remove team members from our identity provider",
+        "I went over the free plan's limits, how long until I can use it again?",
+        "Track button clicks in Web Analytics",
+        "Stop a sandbox from sending data to arbitrary hosts",
+        "What can a Viewer do compared to a Developer on my team?"
+      ]
+    },
+    {
+      "name": "semantic",
+      "recallAt1": 0.56,
+      "recallAt5": 0.84,
+      "recallAt10": 0.96,
+      "mrr": 0.7037698412698412,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7741935483870968,
+        "keyword": 0.9375,
+        "identifier": 1
+      },
+      "misses": [
+        "Block all requests from a specific country",
+        "Users get errors right after a deploy because the old frontend calls the new backend"
+      ]
+    },
+    {
+      "name": "hybrid",
+      "recallAt1": 0.52,
+      "recallAt5": 0.82,
+      "recallAt10": 0.86,
+      "mrr": 0.6501904761904761,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7741935483870968,
+        "keyword": 0.875,
+        "identifier": 1
+      },
+      "misses": [
+        "Connect my GoDaddy domain to my project",
+        "Add a TXT record to verify my domain",
+        "Block all requests from a specific country",
+        "Let my functions read S3 without long-lived AWS keys",
+        "Users get errors right after a deploy because the old frontend calls the new backend",
+        "Send old blog URLs to their new location",
+        "Automatically add and remove team members from our identity provider"
+      ]
+    },
+    {
+      "name": "hybrid_w50",
+      "recallAt1": 0.48,
+      "recallAt5": 0.78,
+      "recallAt10": 0.96,
+      "mrr": 0.6240396825396824,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7096774193548387,
+        "keyword": 0.875,
+        "identifier": 1
+      },
+      "misses": [
+        "Give my serverless function more RAM",
+        "Users get errors right after a deploy because the old frontend calls the new backend"
+      ]
+    },
+    {
+      "name": "production",
+      "recallAt1": 0.52,
+      "recallAt5": 0.8,
+      "recallAt10": 0.86,
+      "mrr": 0.6595238095238096,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7419354838709677,
+        "keyword": 0.875,
+        "identifier": 1
+      },
+      "misses": [
+        "Connect my GoDaddy domain to my project",
+        "Add a TXT record to verify my domain",
+        "Block all requests from a specific country",
+        "Let my functions read S3 without long-lived AWS keys",
+        "Users get errors right after a deploy because the old frontend calls the new backend",
+        "Send old blog URLs to their new location",
+        "Automatically add and remove team members from our identity provider"
+      ]
+    },
+    {
+      "name": "production_k60",
+      "recallAt1": 0.52,
+      "recallAt5": 0.82,
+      "recallAt10": 0.86,
+      "mrr": 0.6501904761904761,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7741935483870968,
+        "keyword": 0.875,
+        "identifier": 1
+      },
+      "misses": [
+        "Connect my GoDaddy domain to my project",
+        "Add a TXT record to verify my domain",
+        "Block all requests from a specific country",
+        "Let my functions read S3 without long-lived AWS keys",
+        "Users get errors right after a deploy because the old frontend calls the new backend",
+        "Send old blog URLs to their new location",
+        "Automatically add and remove team members from our identity provider"
+      ]
+    },
+    {
+      "name": "linear_70",
+      "recallAt1": 0.64,
+      "recallAt5": 0.84,
+      "recallAt10": 0.94,
+      "mrr": 0.7433888888888889,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7741935483870968,
+        "keyword": 0.9375,
+        "identifier": 1
+      },
+      "misses": [
+        "Add a TXT record to verify my domain",
+        "Block all requests from a specific country",
+        "Users get errors right after a deploy because the old frontend calls the new backend"
+      ]
+    },
+    {
+      "name": "linear_85",
+      "recallAt1": 0.6,
+      "recallAt5": 0.84,
+      "recallAt10": 0.96,
+      "mrr": 0.7293253968253967,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7741935483870968,
+        "keyword": 0.9375,
+        "identifier": 1
+      },
+      "misses": [
+        "Block all requests from a specific country",
+        "Users get errors right after a deploy because the old frontend calls the new backend"
+      ]
+    },
+    {
+      "name": "rerank",
+      "recallAt1": 0.46,
+      "recallAt5": 0.82,
+      "recallAt10": 0.94,
+      "mrr": 0.6233571428571427,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.7741935483870968,
+        "keyword": 0.875,
+        "identifier": 1
+      },
+      "misses": [
+        "Run a job every night at midnight",
+        "Users get errors right after a deploy because the old frontend calls the new backend",
+        "Send old blog URLs to their new location"
+      ]
+    },
+    {
+      "name": "rerank_semantic",
+      "recallAt1": 0.48,
+      "recallAt5": 0.9,
+      "recallAt10": 0.96,
+      "mrr": 0.6433333333333333,
+      "failed": 0,
+      "byType": {
+        "paraphrase": 0.8387096774193549,
+        "keyword": 1,
+        "identifier": 1
+      },
+      "misses": [
+        "Block all requests from a specific country",
+        "Users get errors right after a deploy because the old frontend calls the new backend"
+      ]
+    }
+  ]
+}
