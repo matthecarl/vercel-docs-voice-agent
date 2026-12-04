@@ -9,6 +9,7 @@
 import { readFile } from "node:fs/promises"
 import { parseArgs } from "node:util"
 import { Client } from "@elastic/elasticsearch"
+import { publishEvalMetrics } from "./publish-eval-metrics.mjs"
 
 const { values } = parseArgs({
     options: {
@@ -16,6 +17,7 @@ const { values } = parseArgs({
         variants: { type: "string" },
         reranker: { type: "string", default: ".jina-reranker-v3" },
         verbose: { type: "boolean", default: false },
+        "metrics-url": { type: "string" },
     },
 })
 
@@ -24,7 +26,9 @@ const LEXICAL_FIELDS = ["title^3", "description^2", "content"]
 
 const bm25 = (q) => ({ standard: { query: { multi_match: { query: q, fields: LEXICAL_FIELDS } } } })
 const semantic = (q) => ({ standard: { query: { semantic: { field: "content_semantic", query: q } } } })
-const hybrid = (q, window) => ({ rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window } })
+const hybrid = (q, window, rankConstant) => ({
+    rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window, ...(rankConstant && { rank_constant: rankConstant }) },
+})
 // Weighted blend: min-max normalize each score list to 0-1, then sum with weights.
 const linear = (q, semanticWeight) => ({
     linear: {
@@ -55,6 +59,10 @@ const VARIANTS = {
     // rank_window_size defaults to size, which is what the index script's search does today.
     hybrid: (q) => hybrid(q, SIZE),
     hybrid_w50: (q) => hybrid(q, 50),
+    // The app's previous RRF query: window 10, rank_constant 1. The app now uses linear_70
+    // (src/app/lib/server/retrieval.ts buildSearchRequest).
+    production: (q) => hybrid(q, 10, 1),
+    production_k60: (q) => hybrid(q, 10, 60),
     linear_70: (q) => linear(q, 0.7),
     linear_85: (q) => linear(q, 0.85),
     rerank: (q) => rerankOver(hybrid(q, 50), q),
@@ -94,6 +102,7 @@ for (const name of variantNames) {
     for (const q of scored) {
         try {
             const response = await searchWithRetry({ index: values.index, size: SIZE, _source: ["title"], retriever: VARIANTS[name](q.question) })
+            if (response.timed_out || response._shards.failed) throw new Error("Incomplete search response")
             const ids = response.hits.hits.map((hit) => hit._id)
             const rank = ids.findIndex((id) => q.expected.includes(id)) + 1 // 0 = not in top SIZE
             results[name].push({ q, rank, top: response.hits.hits.slice(0, 3).map((hit) => hit._source.title) })
@@ -136,4 +145,19 @@ if (values.verbose) {
         console.log(`\n${name}: not ranked #1`)
         for (const r of misses) console.log(`  [${r.rank || "miss"}] ${r.q.question}\n        top 3: ${r.top.join(" | ")}`)
     }
+}
+
+if (values["metrics-url"] && scored.length) {
+    await publishEvalMetrics(values["metrics-url"], variantNames.map((strategy) => {
+        const rows = results[strategy]
+        return {
+            kind: "retrieval_eval",
+            strategy,
+            hitAt10: rows.filter(({ rank }) => rank > 0 && rank <= SIZE).length / rows.length,
+            mrrAt10: rows.reduce((sum, { rank }) => sum + (rank > 0 && rank <= SIZE ? 1 / rank : 0), 0) / rows.length,
+            scored: rows.length,
+            coverage: scored.length / questions.length,
+            searchErrorRate: rows.filter(({ failed }) => failed).length / rows.length,
+        }
+    }))
 }

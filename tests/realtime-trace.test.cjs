@@ -19,7 +19,7 @@ const T0 = Date.now() - 60_000
 // Modules run in a vm context; compare plain JSON copies across realms.
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
-function recorder() {
+function recorder(metric) {
     let now = T0
     const turns = []
     const sessions = []
@@ -27,6 +27,7 @@ function recorder() {
         traceSessionId: SESSION,
         agent: "gemini",
         now: () => now,
+        metric,
         send: { turn: (turn) => turns.push(turn), session: (session, final) => sessions.push({ session, final }) },
     })
     return { trace, turns, sessions, at: (ms) => { now = T0 + ms } }
@@ -62,6 +63,33 @@ test("a tool-calling turn reports request, first chunk, model end, and tool outp
     assert.deepEqual(plain(turn.usage), { inputTokens: 40, outputTokens: 12, inputTextTokens: 10, inputAudioTokens: 30, cachedInputTokens: 0 })
     assert.deepEqual(plain(turn.tools), [{ callId: "call_1", name: "searchVercelDocs", startedAt: T0 + 900, endedAt: T0 + 1500, ok: true, completed: true }])
     assert.equal(JSON.stringify(turn).includes("Let me"), false, "no transcript text leaves the browser")
+})
+
+test("spoken turn timing spans retrieval, actual audio, and playback drain", () => {
+    const metrics = []
+    const { trace, at } = recorder((event) => metrics.push(plain(event)))
+    at(100); trace.beginVoiceTurn("realtime")
+    at(200); trace.observeServer({ type: "response.created", response: { id: "tool" } })
+    at(215); trace.observeAudioReceived("tool")
+    at(240); trace.observePlayback("tool", "playing")
+    at(275); trace.observePlayback("tool", "stopped")
+    at(300); trace.observeServer({ type: "response.done", response: {
+        id: "tool", status: "completed", output: [{ type: "function_call", call_id: "call", name: "searchVercelDocs" }],
+    } })
+    at(500); trace.observeClient({ type: "conversation.item.create", item: { type: "function_call_output", call_id: "call", output: "{}" } })
+    at(550); trace.observeServer({ type: "response.created", response: { id: "answer" } })
+    at(600); trace.observeServer({ type: "response.output_audio_transcript.delta", delta: "A" })
+    at(700); trace.observeAudioReceived("answer")
+    at(750); trace.observePlayback("answer", "playing")
+    at(900); trace.observeServer({ type: "response.done", response: { id: "answer", status: "completed", output: [] } })
+    assert.equal(metrics.length, 0, "generation completion precedes playback completion")
+    at(1400); trace.observePlayback("answer", "stopped")
+    assert.deepEqual(metrics, [{
+        kind: "turn", surface: "realtime", mode: "realtime", model: "gemini", outcome: "success",
+        firstResponseMs: 140, completionMs: 1300, firstAudioMs: 115, playbackDelayMs: 25,
+    }])
+    trace.end("disconnect")
+    assert.equal(metrics.length, 1)
 })
 
 test("unanswered tools close at the next response and in-flight responses close at hang-up", () => {

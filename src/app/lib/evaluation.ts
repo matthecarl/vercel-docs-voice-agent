@@ -7,6 +7,8 @@ export const DEFAULT_JUDGE_MODEL = "openai/gpt-5-mini"
 
 export type Verdict ="correct" | "partially_correct" | "incorrect" | "declined"
 export type AnswerKind = "text" | "voice"
+/** Where an answer was given: a Compare run, a Chat turn, or a live Realtime voice turn. */
+export type AnswerSurface = "compare" | "chat" | "realtime"
 
 export const VERDICTS: Verdict[] = ["correct", "partially_correct", "incorrect", "declined"]
 
@@ -56,10 +58,12 @@ export function isResolvedAnswer(grade: Pick<AnswerGrade, "verdict"> | null | un
     return grade?.verdict === "correct"
 }
 
-/** One graded (or ungraded) answer from a Compare run, kept in this browser for cross-run results. */
+/** One graded (or ungraded) answer, kept in this browser for cross-run results. */
 export interface EvalRecord {
     id: string
     at: string
+    /** Missing on records saved before Chat and Realtime answers were kept: those came from Compare. */
+    surface?: AnswerSurface
     question: string
     kind: AnswerKind
     /** Reasoning model id or voice profile id. */
@@ -78,6 +82,7 @@ export interface EvalRecord {
 
 export interface ModelSummary {
     key: string
+    surface: AnswerSurface
     kind: AnswerKind
     model: string
     label: string
@@ -102,11 +107,11 @@ export function median(values: number[]): number | null {
 
 const numbers = (values: (number | null)[]) => values.filter((value): value is number => typeof value === "number" && Number.isFinite(value))
 
-/** Aggregate records per model (text and voice kept apart), in first-seen order. */
+/** Aggregate records per surface and model (text and voice kept apart), in first-seen order. */
 export function summarizeByModel(records: EvalRecord[]): ModelSummary[] {
     const groups = new Map<string, EvalRecord[]>()
     for (const record of records) {
-        const key = `${record.kind}:${record.model}`
+        const key = `${record.surface ?? "compare"}:${record.kind}:${record.model}`
         groups.set(key, [...(groups.get(key) ?? []), record])
     }
     return [...groups.entries()].map(([key, group]) => {
@@ -116,6 +121,7 @@ export function summarizeByModel(records: EvalRecord[]): ModelSummary[] {
         const totalCost = costs.reduce((sum, value) => sum + value, 0)
         return {
             key,
+            surface: group[0].surface ?? "compare",
             kind: group[0].kind,
             model: group[0].model,
             label: group.at(-1)!.label,

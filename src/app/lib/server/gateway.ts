@@ -1,5 +1,6 @@
 import { createGateway } from "ai"
 import { trace, SpanStatusCode, type Attributes } from "@opentelemetry/api"
+import { emitMetric } from "./metrics"
 
 // All model invocation goes through Vercel AI Gateway. Credentials stay on
 // the server: an AI Gateway API key when configured, otherwise the realtime
@@ -10,7 +11,7 @@ export function getGateway() {
 }
 
 export interface ModelFailure {
-    code: "rate_limited" | "unauthorized" | "plan_restricted" | "model_unavailable" | "timeout" | "bad_request" | "upstream_error"
+    code: "rate_limited" | "unauthorized" | "plan_restricted" | "model_unavailable" | "timeout" | "bad_request" | "upstream_error" | "empty_output"
     message: string
     status: number
 }
@@ -33,6 +34,9 @@ export function describeModelError(error: unknown, label: string): ModelFailure 
     const status = numberProp(error, "statusCode") ?? numberProp(error, "status")
     const name = error instanceof Error ? error.name : ""
     const type = error && typeof error === "object" && "type" in error ? String((error as { type: unknown }).type) : ""
+    if (name === "AI_NoContentGeneratedError") {
+        return { code: "empty_output", message: `${label} did not return an answer.`, status: 502 }
+    }
     if (name === "AbortError" || name === "TimeoutError") {
         return { code: "timeout", message: `${label} did not respond in time.`, status: 504 }
     }
@@ -59,6 +63,7 @@ export interface GatewayCost {
     costUsd?: number
     generationId?: string
     resolvedProvider?: string
+    fallback?: boolean
 }
 
 /** Extract cost and routing details AI Gateway attaches as provider metadata. */
@@ -69,7 +74,13 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
     const cost = Number(record.cost)
     const routing = record.routing && typeof record.routing === "object" ? (record.routing as Record<string, unknown>) : {}
     const provider = routing.finalProvider ?? routing.resolvedProvider
+    const models = Array.isArray(routing.modelAttempts) ? routing.modelAttempts : []
+    const modelAttempts = numberProp(routing, "modelAttemptCount") ?? models.length
+    const providerAttempts = numberProp(routing, "totalProviderAttemptCount") ??
+        models.reduce((total, model) => total + (numberProp(model, "providerAttemptCount") ??
+            (Array.isArray(model?.providerAttempts) ? model.providerAttempts.length : 0)), 0)
     return {
+        ...((modelAttempts > 0 || providerAttempts > 0) && { fallback: modelAttempts > 1 || providerAttempts > 1 }),
         ...(Number.isFinite(cost) && { costUsd: cost }),
         ...(typeof record.generationId === "string" && { generationId: record.generationId }),
         ...(typeof provider === "string" && { resolvedProvider: provider }),
@@ -97,18 +108,48 @@ export function modelTelemetry(operation: ModelOperation) {
 
 const tracer = trace.getTracer("zeit-docs-gateway")
 
+type ModelUsage = {
+    operation: ModelOperation
+    model: string
+    ok: boolean
+    cancelled?: boolean
+    providerMetadata?: unknown
+    latencyMs: number
+    attributes?: Record<string, string | number | boolean | undefined>
+}
+
+export function recordGatewayMetrics(event: ModelUsage) {
+    const routing = readGatewayMetadata(event.providerMetadata)
+    const outcome = event.cancelled ? "cancelled" : event.ok ? "success" : "error"
+    const tags = {
+        operation: event.operation,
+        model: event.model,
+        provider: routing.resolvedProvider ?? "unknown",
+        outcome,
+        ...(typeof event.attributes?.error_code === "string" && { error_code: event.attributes.error_code }),
+        ...(typeof event.attributes?.partial === "boolean" && { partial: String(event.attributes.partial) }),
+    }
+    emitMetric("gateway.duration_ms", event.latencyMs, tags)
+    if (!event.cancelled) emitMetric("gateway.error_rate", Number(!event.ok), tags)
+    if (routing.fallback !== undefined) emitMetric("gateway.fallback_rate", Number(routing.fallback), tags)
+    if (typeof event.attributes?.ttft_ms === "number") emitMetric("gateway.ttft_ms", event.attributes.ttft_ms, tags)
+    if (event.operation === "transcription") {
+        emitMetric("voice.stt_ms", event.latencyMs, tags)
+        const seconds = event.attributes?.audio_seconds
+        if (event.ok && typeof seconds === "number" && seconds > 0) {
+            emitMetric("voice.stt_realtime_factor", event.latencyMs / (seconds * 1000), tags)
+        }
+    }
+    if (event.operation === "speech") emitMetric("voice.tts_ms", event.latencyMs, tags)
+}
+
 /**
  * Structured usage log line (Vercel runtime logs) plus a `zeit.*` summary span.
  * The AI SDK spans omit Gateway cost unless full content capture is on, so this
  * span keeps cost, error class, and latency in traces regardless of content capture.
  */
-export function recordModelUsage(event: {
-    operation: ModelOperation
-    model: string
-    ok: boolean
-    latencyMs: number
-    attributes?: Record<string, string | number | boolean | undefined>
-}) {
+export function recordModelUsage(event: ModelUsage) {
+    if (event.operation !== "evaluation") recordGatewayMetrics(event)
     const attributes: Attributes = {
         "gen_ai.operation.name": event.operation,
         "gen_ai.request.model": event.model,
@@ -121,5 +162,5 @@ export function recordModelUsage(event: {
     const span = tracer.startSpan(`zeit.${event.operation}`, { attributes })
     if (!event.ok) span.setStatus({ code: SpanStatusCode.ERROR })
     span.end()
-    console.info("[zeit.usage]", JSON.stringify({ ...event, at: new Date().toISOString() }))
+    console.info("[zeit.usage]", JSON.stringify({ ...event, providerMetadata: undefined, at: new Date().toISOString() }))
 }

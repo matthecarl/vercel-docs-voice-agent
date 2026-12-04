@@ -152,6 +152,7 @@ async function runModel(
             operation: "chat",
             model: model.id,
             ok: true,
+            providerMetadata,
             latencyMs: metrics.totalMs,
             attributes: {
                 ttft_ms: metrics.timeToFirstTokenMs ?? undefined,
@@ -166,6 +167,9 @@ async function runModel(
         const failure = describeModelError(error, label)
         const totalMs = Math.round(performance.now() - started)
         send({ type: "error", model: model.id, code: failure.code, message: failure.message, partial: text.length > 0 })
-        recordModelUsage({ operation: "chat", model: model.id, ok: false, latencyMs: totalMs, attributes: { error_code: failure.code } })
+        recordModelUsage({
+            operation: "chat", model: model.id, ok: false, cancelled: requestSignal.aborted, providerMetadata, latencyMs: totalMs,
+            attributes: { error_code: failure.code, partial: text.length > 0, ttft_ms: firstTokenMs },
+        })
     }
 }

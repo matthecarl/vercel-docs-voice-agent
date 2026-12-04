@@ -11,13 +11,19 @@ function telemetryFixture(env = {}) {
     const spans = []
     const metrics = []
     const vercelMetrics = []
+    const voiceRoutes = load("src/app/lib/voice-routes.ts")
+    const models = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": voiceRoutes } })
     const route = load("src/app/api/telemetry/route.ts", {
         env,
         dependencies: {
             zod: require("zod"),
             "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
-                dependencies: { "@vercel/functions": { metric: (name, value, tags) => vercelMetrics.push({ name, value, ...tags }) } },
+                dependencies: { "@vercel/functions": { metric: (name, value, tags) => vercelMetrics.push({ name, value, ...tags }) }, },
             }),
+            "@/app/lib/server/client-metrics": load("src/app/lib/server/client-metrics.ts", {
+                dependencies: { zod: require("zod"), "../voice-routes": voiceRoutes, "../models": models },
+            }),
+            "node:crypto": require("node:crypto"),
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
             "@/app/lib/semconv": load("src/app/lib/semconv.ts"),
@@ -54,9 +60,9 @@ function telemetryFixture(env = {}) {
             },
         },
     })
-    const post = (payload) => route.POST(new Request("https://example.test/api/telemetry", {
+    const post = (payload, headers = {}) => route.POST(new Request("https://example.test/api/telemetry", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(payload),
     }))
     return { post, spans, metrics, vercelMetrics }
@@ -181,7 +187,7 @@ test("a mixed batch preserves per-event provider, default OpenAI, and transcript
 })
 
 test("realtime turns become step, chat, and execute_tool spans; forged turns are rejected", async () => {
-    const { post, spans } = telemetryFixture()
+    const { post, spans, vercelMetrics } = telemetryFixture()
     const t0 = Date.now() - 10_000
     const turn = {
         traceSessionId: "5a0c2b8e-1d4f-4c6a-9e7b-0123456789ab", agent: "grok", step: 2, responseId: "resp_9",
@@ -194,10 +200,47 @@ test("realtime turns become step, chat, and execute_tool spans; forged turns are
     const chat = spans.find(({ name }) => name.startsWith("chat")).attributes
     assert.equal(chat["gen_ai.provider.name"], "gateway")
     assert.equal(chat["zeit.realtime.upstream_provider"], "xai")
+    assert.deepEqual(vercelMetrics, [{
+        name: "voice.realtime_tool_ms", value: 500, model: "spacexai/grok-voice-3.0", transport: "gateway", outcome: "success",
+    }])
 
     spans.length = 0
     for (const forged of [{ ...turn, agent: "attacker" }, { ...turn, endedAt: t0 - 1 }, { ...turn, usage: { inputTokens: 1.5 } }]) {
         assert.equal((await post({ eventType: "realtime_turn", eventData: forged })).status, 400)
     }
     assert.deepEqual(spans, [])
+})
+
+test("client metrics use trusted labels, keep cancellation separate, and honor the function cap", async () => {
+    const { post, vercelMetrics } = telemetryFixture({ TELEMETRY_SAMPLING_RATE: "0" })
+    const turn = (patch = {}) => ({ eventType: "app_metrics", eventData: {
+        kind: "turn", mode: "realtime", surface: "realtime", model: "grok", outcome: "success",
+        firstResponseMs: 900, completionMs: 1400, firstAudioMs: 800, playbackDelayMs: 100, ...patch,
+    } })
+    assert.equal((await post(turn({ model: "unregistered" }))).status, 400)
+    assert.equal((await post(turn({ transcript: "private" }))).status, 400)
+    assert.equal((await post(turn({ outcome: "cancelled", completionMs: undefined }))).status, 200)
+    assert.equal(vercelMetrics.find(({ name }) => name === "turn.cancel_rate").value, 1)
+    assert.ok(!vercelMetrics.some(({ name }) => name === "turn.success_rate"))
+    vercelMetrics.length = 0
+
+    assert.equal((await post(Array.from({ length: 25 }, () => turn()))).status, 200)
+    assert.equal(vercelMetrics.length, 100)
+    assert.equal(vercelMetrics.find(({ name }) => name === "voice.realtime_first_audio_ms").value, 800)
+    assert.equal(vercelMetrics.find(({ name }) => name === "turn.first_response_ms").value, 900)
+    assert.ok(vercelMetrics.every(({ model, transport }) => model === "spacexai/grok-voice-3.0" && transport === "gateway"))
+})
+
+test("labeled evaluation metrics require the evaluation token", async () => {
+    const { post, vercelMetrics } = telemetryFixture({ METRICS_EVAL_TOKEN: "test-token" })
+    const event = (eventData) => ({ eventType: "app_metrics", eventData })
+    const batch = [
+        event({ kind: "stt_eval", model: "elevenlabs/scribe-v2", wordErrors: 2, referenceWords: 5 }),
+        event({ kind: "retrieval_eval", strategy: "linear_70", hitAt10: 0.9, mrrAt10: 0.7, scored: 10, coverage: 1, searchErrorRate: 0 }),
+    ]
+    assert.equal((await post(batch)).status, 403)
+    assert.equal(vercelMetrics.length, 0)
+    assert.equal((await post(batch, { "x-zeit-metrics-token": "test-token" })).status, 200)
+    assert.equal(vercelMetrics.find(({ name }) => name === "voice.stt_word_error_rate").value, 0.4)
+    assert.equal(vercelMetrics.find(({ name }) => name === "retrieval.hit_at_10").value, 0.9)
 })

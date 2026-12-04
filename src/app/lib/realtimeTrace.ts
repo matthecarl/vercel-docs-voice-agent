@@ -111,6 +111,21 @@ function toolFailed(output: unknown): boolean {
     }
 }
 
+type VoiceTurnOutcome = "success" | "cancelled" | "timeout" | "empty_output" | "partial_output" | "playback_error" | "error"
+type VoiceTurn = {
+    startedAt: number
+    mode: "realtime" | "realtime_typed"
+    responseId?: string
+    ignoredResponseId?: string
+    firstAudioAt?: number
+    firstPlaybackAt?: number
+    responseHasAudio?: boolean
+    responsePlayed?: boolean
+    playbackEndedAt?: number
+    generated?: boolean
+    timer: ReturnType<typeof setTimeout>
+}
+
 export class RealtimeTraceRecorder {
     private readonly startedAt: number
     private conversationId?: string
@@ -124,9 +139,10 @@ export class RealtimeTraceRecorder {
     private readonly responses = new Map<string, { startedAt: number; firstChunkAt?: number }>()
     private pending: PendingStep | null = null
     private ended = false
+    private voiceTurn?: VoiceTurn
 
     constructor(
-        private readonly options: { traceSessionId: string; agent: string; send: Sender; now?: () => number },
+        private readonly options: { traceSessionId: string; agent: string; send: Sender; now?: () => number; metric?: (event: Record<string, unknown>) => void },
     ) {
         this.startedAt = this.now()
     }
@@ -142,6 +158,54 @@ export class RealtimeTraceRecorder {
         } catch (error) {
             console.warn("Realtime trace was not reported:", error)
         }
+    }
+
+    beginVoiceTurn(mode: VoiceTurn["mode"]) {
+        if (this.ended || !this.options.metric) return
+        this.finishVoiceTurn("cancelled")
+        this.voiceTurn = { startedAt: this.now(), mode, ignoredResponseId: this.activeResponse, timer: setTimeout(() => {
+            this.finishVoiceTurn(this.voiceTurn?.generated ? "playback_error" : "timeout")
+        }, 120_000) }
+    }
+
+    observeAudioReceived(responseId: string) {
+        const turn = this.voiceTurn
+        if (!turn || turn.ignoredResponseId === responseId || (turn.responseId && turn.responseId !== responseId)) return
+        turn.responseId = responseId
+        turn.responseHasAudio = true
+        turn.firstAudioAt ??= this.now()
+    }
+
+    observePlayback(responseId: string, state: "playing" | "stopped" | "cleared") {
+        const turn = this.voiceTurn
+        if (!turn || !responseId || turn.ignoredResponseId === responseId || (turn.responseId && turn.responseId !== responseId)) return
+        if (state === "cleared") {
+            if (turn.responseId === responseId) this.finishVoiceTurn("cancelled")
+        } else if (state === "playing") {
+            turn.responseId = responseId
+            turn.firstPlaybackAt ??= this.now()
+            turn.responseHasAudio = true
+            turn.responsePlayed = true
+            turn.playbackEndedAt = undefined
+        } else if (turn.responsePlayed) {
+            turn.playbackEndedAt = this.now()
+            if (turn.generated) this.finishVoiceTurn("success")
+        }
+    }
+
+    finishVoiceTurn(outcome: VoiceTurnOutcome) {
+        const turn = this.voiceTurn
+        if (!turn) return
+        clearTimeout(turn.timer)
+        this.voiceTurn = undefined
+        const duration = (end?: number, start = turn.startedAt) => end === undefined ? undefined : Math.max(0, end - start)
+        this.report(() => this.options.metric?.({
+            kind: "turn", surface: "realtime", mode: turn.mode, model: this.options.agent, outcome,
+            firstResponseMs: duration(turn.firstPlaybackAt),
+            completionMs: outcome === "success" ? duration(turn.playbackEndedAt) : undefined,
+            firstAudioMs: duration(turn.firstAudioAt),
+            playbackDelayMs: turn.firstAudioAt === undefined ? undefined : duration(turn.firstPlaybackAt, turn.firstAudioAt),
+        }))
     }
 
     /** Outgoing client events, before they reach the transport. */
@@ -174,6 +238,7 @@ export class RealtimeTraceRecorder {
                 this.responses.set(id, { startedAt: Math.min(this.requestedAt ?? at, at) })
                 this.requestedAt = undefined
                 this.activeResponse = id
+                if (this.voiceTurn && !this.voiceTurn.responseId && this.voiceTurn.ignoredResponseId !== id) this.voiceTurn.responseId = id
                 return
             }
             case "response.done":
@@ -200,6 +265,27 @@ export class RealtimeTraceRecorder {
         const calls = (Array.isArray(response?.output) ? response.output : [])
             .filter((item: any) => item?.type === "function_call" && typeof item.call_id === "string" && typeof item.name === "string")
             .slice(0, MAX_TOOLS_PER_STEP)
+        const turn = this.voiceTurn
+        if (turn && id && turn.ignoredResponseId !== id && (!turn.responseId || turn.responseId === id)) {
+            if (response.status === "cancelled") this.finishVoiceTurn("cancelled")
+            else if (response.status !== "completed") this.finishVoiceTurn(turn.firstPlaybackAt !== undefined ? "partial_output" : "error")
+            else if (calls.length) {
+                turn.ignoredResponseId = id
+                turn.responseId = undefined
+                turn.responseHasAudio = false
+                turn.responsePlayed = false
+                turn.playbackEndedAt = undefined
+            } else {
+                const hasAudio = turn.responseHasAudio ||
+                    response.output?.some((item: any) => item.content?.some((part: any) => part.type === "output_audio" || part.type === "audio"))
+                if (!hasAudio) this.finishVoiceTurn(turn.firstPlaybackAt === undefined ? "empty_output" : "partial_output")
+                else {
+                    turn.responseId = id
+                    turn.generated = true
+                    if (turn.playbackEndedAt !== undefined) this.finishVoiceTurn("success")
+                }
+            }
+        }
         this.flush()
         const usage = readUsage(response?.usage)
         this.pending = {
@@ -243,6 +329,7 @@ export class RealtimeTraceRecorder {
     /** Close the session span. Safe to call more than once; only the first call reports. */
     end(endReason: string, { beacon = false } = {}) {
         if (this.ended) return
+        this.finishVoiceTurn(endReason === "error" ? "error" : "cancelled")
         this.flush()
         // A response that never finished still took model time; report it as an interrupted step.
         for (const id of [...this.responses.keys()]) {

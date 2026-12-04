@@ -11,10 +11,15 @@ const otel = {
     trace: { getTracer: () => ({ startSpan: () => ({ setStatus() {}, end() {} }) }) },
     SpanStatusCode: { ERROR: 2 },
 }
+function metricFixture(metrics = []) {
+    return load("src/app/lib/server/metrics.ts", {
+        dependencies: { "@vercel/functions": { metric: (name, value, tags) => metrics.push({ name, value, ...tags }) } },
+    })
+}
 const retrievalResult = {
     query: "q",
     index: "vercel-docs",
-    strategy: "hybrid-rrf",
+    strategy: "hybrid-linear",
     latencyMs: 42,
     documents: [
         { rank: 1, id: "a", title: "AI Gateway", url: "https://vercel.com/docs/ai-gateway", score: 1, passages: ["Gateway routes requests."] },
@@ -27,7 +32,7 @@ function stream(parts) {
 }
 
 function chatFixture({ streamFor, retrieve } = {}) {
-    const calls = { retrieve: [], stream: [], gatewayModels: [], logs: [] }
+    const calls = { retrieve: [], stream: [], gatewayModels: [], logs: [], metrics: [] }
     const ai = {
         createGateway: () => (id) => {
             calls.gatewayModels.push(id)
@@ -38,7 +43,7 @@ function chatFixture({ streamFor, retrieve } = {}) {
             return (streamFor ?? (() => stream([
                 { type: "text-delta", id: "t", text: "Gateway routes " },
                 { type: "text-delta", id: "t", text: "requests [1]." },
-                { type: "finish-step", response: { modelId: options.model.id }, providerMetadata: { gateway: { cost: "0.00012", generationId: "gen_1", routing: { finalProvider: "openai" } } } },
+                { type: "finish-step", response: { modelId: options.model.id }, providerMetadata: { gateway: { cost: "0.00012", generationId: "gen_1", routing: { finalProvider: "openai", modelAttempts: [{ providerAttempts: [{ provider: "vendor" }, { provider: "openai" }] }] } } } },
                 { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 800, outputTokens: 20, totalTokens: 820, outputTokenDetails: { reasoningTokens: 0 } } },
             ])))(options)
         },
@@ -49,7 +54,7 @@ function chatFixture({ streamFor, retrieve } = {}) {
     }
     const gateway = load("src/app/lib/server/gateway.ts", {
         env: { AI_GATEWAY_REALTIME_API_KEY: "fixture-only" },
-        dependencies: { ai, "@opentelemetry/api": otel },
+        dependencies: { ai, "@opentelemetry/api": otel, "./metrics": metricFixture(calls.metrics) },
         globals: { console: { ...console, info: (...args) => calls.logs.push(args.join(" ")) } },
     })
     const grounding = load("src/app/lib/server/grounding.ts")
@@ -112,6 +117,9 @@ test("comparison retrieves once and gives every model the identical grounded con
     // OpenAI GPT-5 models keep reasoning effort low for comparable latency.
     const openai = calls.stream.find((options) => options.model.id === "openai/gpt-5-mini")
     assert.equal(openai.providerOptions.openai.reasoningEffort, "low")
+    assert.equal(calls.metrics.filter(({ name }) => name === "gateway.ttft_ms").length, 3)
+    assert.deepEqual(calls.metrics.filter(({ name }) => name === "gateway.error_rate").map(({ value }) => value), [0, 0, 0])
+    assert.deepEqual(calls.metrics.filter(({ name }) => name === "gateway.fallback_rate").map(({ value }) => value), [1, 1, 1])
 })
 
 test("one failing model does not break the others and its error is sanitized", async () => {
@@ -199,7 +207,7 @@ function voiceFixture(kind, impl) {
     }
     const gateway = load("src/app/lib/server/gateway.ts", {
         env: { AI_GATEWAY_API_KEY: "fixture-only" },
-        dependencies: { ai, "@opentelemetry/api": otel },
+        dependencies: { ai, "@opentelemetry/api": otel, "./metrics": metricFixture(metrics) },
         globals: { console: { ...console, info() {} } },
     })
     const route = load(`src/app/api/voice/${kind}/route.ts`, {
@@ -209,7 +217,6 @@ function voiceFixture(kind, impl) {
             "@/app/lib/models": models,
             "@/app/lib/request-json": requestJson,
             "@/app/lib/server/gateway": gateway,
-            "@/app/lib/server/metrics": { emitMetric: (name, value, tags) => metrics.push({ name, value, ...tags }) },
             "@/app/lib/server/grounding": load("src/app/lib/server/grounding.ts"),
         },
     })
@@ -231,7 +238,8 @@ test("transcription accepts registry models only and reports latency", async () 
     assert.equal(body.model, "elevenlabs/scribe-v2")
     assert.equal(typeof body.latencyMs, "number")
     assert.equal(calls[0].model.id, "elevenlabs/scribe-v2")
-    assert.deepEqual(metrics[0], { name: "voice.stt_ms", value: body.latencyMs, model: "elevenlabs/scribe-v2", outcome: "success" })
+    assert.equal(metrics.find(({ name }) => name === "voice.stt_ms").value, body.latencyMs)
+    assert.equal(metrics.find(({ name }) => name === "voice.stt_realtime_factor").value, body.latencyMs / 2100)
 
     assert.equal((await route.POST(form("spacexai/grok-stt"))).status, 400, "streaming-only STT is not offered for recordings")
     assert.equal((await route.POST(form("openai/gpt-4o-mini-transcribe", 10))).status, 400, "empty recordings are rejected")
@@ -247,10 +255,10 @@ test("speech synthesis strips citations, checks voices, and returns audio with m
     assert.equal(ok.status, 200)
     assert.equal(ok.headers.get("content-type"), "audio/mpeg")
     assert.equal(ok.headers.get("x-zeit-model"), "elevenlabs/eleven-flash-v2.5")
+    assert.equal(metrics.find(({ name }) => name === "voice.tts_ms").value, Number(ok.headers.get("x-zeit-latency-ms")))
     assert.match(ok.headers.get("x-zeit-latency-ms"), /^\d+$/)
     assert.equal(calls[0].text, "Use preview deployments .")
     assert.equal(calls[0].voice, "21m00Tcm4TlvDq8ikWAM")
-    assert.deepEqual(metrics[0], { name: "voice.tts_ms", value: Number(ok.headers.get("x-zeit-latency-ms")), model: "elevenlabs/eleven-flash-v2.5", outcome: "success" })
 
     assert.equal((await route.POST(speak({ model: "openai/tts-1", voice: "not-a-voice", text: "Hi" }))).status, 400)
     assert.equal((await route.POST(speak({ model: "unknown/tts", text: "Hi" }))).status, 400)
@@ -259,7 +267,7 @@ test("speech synthesis strips citations, checks voices, and returns audio with m
 })
 
 test("plan-restricted Gateway models are explained without leaking upstream details", () => {
-    const gateway = load("src/app/lib/server/gateway.ts", { dependencies: { ai: { createGateway() {} }, "@opentelemetry/api": otel } })
+    const gateway = load("src/app/lib/server/gateway.ts", { dependencies: { ai: { createGateway() {} }, "@opentelemetry/api": otel, "./metrics": metricFixture() } })
     const error = Object.assign(new Error("Free tier users do not have access to this model. https://vercel.com/secret-link"), {
         statusCode: 403,
         type: "internal_server_error",
@@ -279,4 +287,43 @@ test("speech provider errors are mapped without leaking upstream details", async
     assert.equal(response.status, 503)
     assert.doesNotMatch(await response.text(), /raw upstream secret/)
     assert.ok(Response)
+})
+
+test("browser chat reports each Compare model once with its first visible output and terminal outcome", async () => {
+    const reported = []
+    const frames = []
+    let now = 100
+    const timing = {
+        dependencies: {
+            "../client-telemetry": { recordRealtimeTrace: (type, data) => reported.push({ type, ...data }) },
+        },
+        globals: { performance: { now: () => now } },
+    }
+    const turnMetrics = load("src/app/lib/client/turn-metrics.ts", timing)
+    const model = "openai/gpt-5-mini"
+    const other = "google/gemini-2.5-flash"
+    const events = [
+        { type: "delta", model, text: " " },
+        { type: "delta", model, text: "Answer" },
+        { type: "delta", model: other, text: "Partial answer" },
+        { type: "done", model, metrics: { finishReason: "stop" } },
+        { type: "error", model: other, partial: true },
+        { type: "end" },
+    ]
+    const { streamChat } = load("src/app/lib/client/zeit.ts", {
+        dependencies: { "./turn-metrics": turnMetrics },
+        globals: {
+            fetch: async () => new Response(events.map((event) => JSON.stringify(event)).join("\n")),
+            requestAnimationFrame: (callback) => frames.push(callback),
+        },
+    })
+    await streamChat([model, other], [{ role: "user", content: "Question" }], () => {}, undefined, { surface: "compare" })
+    assert.equal(reported.length, 0)
+    now = 200
+    while (frames.length) frames.shift()()
+    assert.deepEqual(reported.map(({ type, model, outcome, firstResponseMs, completionMs }) =>
+        ({ type, model, outcome, firstResponseMs, completionMs })), [
+        { type: "app_metrics", model, outcome: "success", firstResponseMs: 100, completionMs: 100 },
+        { type: "app_metrics", model: other, outcome: "partial_output", firstResponseMs: 100, completionMs: undefined },
+    ])
 })

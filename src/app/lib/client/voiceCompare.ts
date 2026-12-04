@@ -151,13 +151,23 @@ export interface VoiceRunOptions {
     question: { text: string } | { audio: Int16Array }
     signal: AbortSignal
     onUpdate: (state: VoiceRunState) => void
+    onMetric?: (event: Record<string, unknown>) => void
+    turnStartedAt?: number
 }
 
 /** Run one realtime voice model to the end of its first answer. Never throws; errors land in the state. */
 export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunState> {
     const state = initialVoiceState()
     const started = performance.now()
+    const turnStartedAt = options.turnStartedAt ?? started
     let askedAt = 0
+    let stage: "session_requested" | "waiting_for_data_channel" | "data_channel_open" = "session_requested"
+    let timedOut = false
+    let firstAudioAt: number | undefined
+    let responseStatus: string | undefined
+    const reportConnection = (outcome: "success" | "timeout" | "error" | "cancelled") => options.onMetric?.({
+        kind: "connection", surface: "compare", agent: options.profile, outcome, stage, durationMs: performance.now() - started,
+    })
     const audio: Uint8Array[] = []
     let audioBytes = 0
     const update = (patch: Partial<VoiceRunState>) => {
@@ -181,6 +191,7 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
         const socketConfig = model.getWebSocketConfig?.({ token: session.token, url: session.url })
         if (!socketConfig) throw new Error("This voice model cannot connect from the browser.")
         const serverTurns = usesServerTurns(options.model)
+        stage = "waiting_for_data_channel"
         const socket = new WebSocket(socketConfig.url, socketConfig.protocols)
         ws = socket
 
@@ -191,7 +202,10 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
 
         await new Promise<void>((resolve, reject) => {
             let asked = false
-            const timer = setTimeout(() => reject(new Error("The voice model did not finish within 60 seconds.")), RUN_TIMEOUT_MS)
+            const timer = setTimeout(() => {
+                timedOut = true
+                reject(new Error("The voice model did not finish within 60 seconds."))
+            }, RUN_TIMEOUT_MS)
             const abort = () => reject(new Error("Stopped."))
             options.signal.addEventListener("abort", abort, { once: true })
             const done = (error?: Error) => {
@@ -233,6 +247,8 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
                         if (!asked && (event.type === "session-created" || event.type === "session-updated" || event.type === "session-started")) {
                             asked = true
                             askedAt = performance.now()
+                            stage = "data_channel_open"
+                            reportConnection("success")
                             update({ status: "waiting" })
                             if ("text" in options.question) {
                                 await send({ type: "conversation-item-create", item: { type: "text-message", role: "user", text: options.question.text } })
@@ -249,6 +265,8 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
                             }
                         } else if (event.type === "audio-delta" && typeof event.delta === "string") {
                             const bytes = base64ToBytes(event.delta)
+                            if (!bytes.length) continue
+                            firstAudioAt ??= performance.now()
                             audio.push(bytes)
                             audioBytes += bytes.length
                             update({
@@ -268,6 +286,7 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
                         } else if (event.type === "input-transcription-completed" && typeof event.transcript === "string") {
                             update({ heard: event.transcript })
                         } else if (event.type === "response-done" && askedAt) {
+                            responseStatus = typeof event.status === "string" ? event.status : undefined
                             const usage = event.usage as { inputTokens?: number; outputTokens?: number } | undefined
                             update({
                                 status: "done",
@@ -294,6 +313,15 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
     } catch (error) {
         update({ status: "error", error: error instanceof Error ? error.message : "The voice run failed." })
     } finally {
+        const complete = state.status === "done" && (!responseStatus || responseStatus === "complete" || responseStatus === "completed")
+        const outcome = options.signal.aborted || responseStatus === "cancelled" ? "cancelled" : timedOut ? "timeout" :
+            complete ? (audioBytes > 0 ? "success" : "empty_output") : audioBytes ? "partial_output" : "error"
+        if (!askedAt) reportConnection(outcome === "success" || outcome === "empty_output" || outcome === "partial_output" ? "error" : outcome)
+        options.onMetric?.({
+            kind: "turn", model: options.profile, surface: "compare", mode: "compare_voice", outcome,
+            firstAudioMs: firstAudioAt === undefined || !askedAt ? undefined : Math.max(0, firstAudioAt - turnStartedAt),
+            completionMs: outcome === "success" ? performance.now() - turnStartedAt : undefined,
+        })
         try {
             ws?.close()
         } catch {

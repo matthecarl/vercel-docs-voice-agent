@@ -2,7 +2,7 @@ import { generateText, Output } from "ai"
 import { z } from "zod"
 import { modelDisplayName, type ReasoningModel } from "@/app/lib/models"
 import { qualityScore, VERDICTS, type AnswerGrade, type AnswerKind, type GradeSource } from "@/app/lib/evaluation"
-import { getGateway, modelTelemetry, readGatewayMetadata } from "./gateway"
+import { describeModelError, getGateway, modelTelemetry, readGatewayMetadata, recordGatewayMetrics } from "./gateway"
 
 // Grade an answer against Vercel's documentation. The retrieved excerpts show
 // what the model was given; the live pages (vercel.com/docs/<page>.md) are the
@@ -28,8 +28,10 @@ export interface LivePage {
 
 /** The Markdown URL for a Vercel docs page, or null for anything that is not a vercel.com/docs page. */
 export function liveMarkdownUrl(url: string | null): string | null {
-    if (!url || !DOCS_PAGE.test(url) || url.includes("..")) return null
-    return `${url.replace(/\/+$/, "")}.md`
+    // A citation can point at a section (#id); the live check reads the whole page.
+    const page = url?.split("#", 1)[0]
+    if (!page || !DOCS_PAGE.test(page) || page.includes("..")) return null
+    return `${page.replace(/\/+$/, "")}.md`
 }
 
 /** Drop YAML front matter, keeping its last_updated date. */
@@ -138,7 +140,7 @@ export async function gradeAnswer(options: {
     const { question, answer, kind, documents, judge, signal } = options
     const live = await Promise.all(documents.map((doc) => fetchLivePage(doc.url, signal)))
     const started = performance.now()
-    const result = await generateText({
+    const generate = () => generateText({
         model: getGateway()(judge.id),
         system: JUDGE_SYSTEM + (kind === "voice" ? VOICE_NOTE : ""),
         prompt: buildJudgePrompt(question, answer, documents, live),
@@ -149,7 +151,23 @@ export async function gradeAnswer(options: {
         abortSignal: AbortSignal.any([signal, AbortSignal.timeout(JUDGE_TIMEOUT_MS)]),
         ...(judge.providerOptions && { providerOptions: judge.providerOptions }),
     })
-    const output = result.output
+    let result: Awaited<ReturnType<typeof generate>>
+    let output: Awaited<ReturnType<typeof generate>>["output"]
+    try {
+        result = await generate()
+        output = result.output
+    } catch (error) {
+        recordGatewayMetrics({
+            operation: "evaluation", model: judge.id, ok: false, cancelled: signal.aborted,
+            latencyMs: performance.now() - started,
+            attributes: { error_code: describeModelError(error, judge.label).code },
+        })
+        throw error
+    }
+    recordGatewayMetrics({
+        operation: "evaluation", model: judge.id, ok: true, latencyMs: performance.now() - started,
+        providerMetadata: result.providerMetadata,
+    })
     const scores = {
         correctness: clampScore(output.correctness),
         groundedness: clampScore(output.groundedness),

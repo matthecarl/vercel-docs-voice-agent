@@ -1,5 +1,7 @@
 "use client"
 
+import { recordRealtimeTrace } from "@/app/lib/client-telemetry"
+import { startTurnMetrics } from "@/app/lib/client/turn-metrics"
 import React, { useEffect, useRef, useState } from "react"
 import {
     DEFAULT_SPEECH_MODEL,
@@ -15,7 +17,6 @@ import {
 } from "@/app/lib/models"
 import {
     citedRanks,
-    evaluateAnswer,
     formatCost,
     formatMs,
     formatTokens,
@@ -43,8 +44,9 @@ import {
     isTranscriptionId,
     usePersistentState,
 } from "./ModelUi"
-import { DEFAULT_JUDGE_MODEL, VERDICT_LABELS, type AnswerGrade, type AnswerKind, type EvalRecord, type Verdict } from "@/app/lib/evaluation"
-import { evalHistory, newRecordId, sessionHistory } from "@/app/lib/client/history"
+import { DEFAULT_JUDGE_MODEL, VERDICT_LABELS, type AnswerGrade, type AnswerKind, type Verdict } from "@/app/lib/evaluation"
+import { newRecordId, sessionHistory } from "@/app/lib/client/history"
+import { recordAnswer, type FinishedAnswer } from "@/app/lib/client/answers"
 import { looksUnanswered, sessionOutcome, type SessionRating } from "@/app/lib/outcomes"
 import { RatingBar } from "./SessionFeedback"
 import { QualityBars, QualityScatter, type QualityBar, type ScatterPoint } from "./EvalCharts"
@@ -99,16 +101,6 @@ interface Run {
 }
 
 /** What one finished answer needs in order to be graded and kept in Results. */
-interface FinishedAnswer {
-    kind: AnswerKind
-    model: string
-    label: string
-    answer: string
-    firstResponseMs: number | null
-    totalMs: number | null
-    costUsd: number | null
-    outputTokens: number | null
-}
 
 const VERDICT_TAG: Record<Verdict, string> = { correct: "tag-green", partially_correct: "tag-amber", incorrect: "tag-red", declined: "" }
 
@@ -161,6 +153,27 @@ function QualityCells({ state }: { state: GradeState | undefined }) {
             <td><span className={`tag ${VERDICT_TAG[state.grade.verdict]}`}>{VERDICT_LABELS[state.grade.verdict]}</span></td>
         </>
     )
+}
+
+function CompareVoicePlayback({ profile, label, url }: { profile: string; label: string; url: string }) {
+    const attempt = useRef<ReturnType<typeof startTurnMetrics> | null>(null)
+    const finish = (outcome: Parameters<ReturnType<typeof startTurnMetrics>["finish"]>[0]) => {
+        attempt.current?.finish(outcome)
+        attempt.current = null
+    }
+    useEffect(() => () => finish("cancelled"), [url])
+
+    return <audio
+        className="mt-3 w-full"
+        controls
+        src={url}
+        aria-label={label}
+        onPlay={() => { attempt.current ??= startTurnMetrics(profile, "compare", "compare_voice_playback") }}
+        onPlaying={() => attempt.current?.firstResponse()}
+        onEnded={() => finish("success")}
+        onError={() => finish("playback_error")}
+        onPause={(event) => { if (!event.currentTarget.ended) finish("cancelled") }}
+    />
 }
 
 type TranscriptionRow = { model: string; status: "pending" | "done" | "error"; result?: TranscriptionResult; error?: string }
@@ -258,6 +271,7 @@ export function CompareView() {
         prompt: string,
         pcm: Int16Array | null,
         signal: AbortSignal,
+        turnStartedAt: number,
         onFinished: (answer: FinishedAnswer) => void,
     ) {
         await Promise.all(
@@ -274,6 +288,8 @@ export function CompareView() {
                     instructions: buildVoicePrompt(retrieval, `${option.label} by ${route.provider}`),
                     question: pcm ? { audio: pcm } : { text: prompt },
                     signal,
+                    turnStartedAt,
+                    onMetric: (event) => recordRealtimeTrace("app_metrics", event),
                     onUpdate: (state) => {
                         patchVoice(runId, profile, state)
                         if (state.status !== "done" || finished) return
@@ -306,31 +322,18 @@ export function CompareView() {
         context: { runId: string; question: string; retrieval: RetrievalPayload; judge: string | null; signal: AbortSignal },
         finished: FinishedAnswer,
     ) {
-        const { answer, ...measured } = finished
-        const base: Omit<EvalRecord, "score" | "verdict" | "docsCoverQuestion" | "judge"> = {
-            ...measured,
-            id: newRecordId(),
-            at: new Date().toISOString(),
-            question: context.question,
-        }
-        const keep = (grade: AnswerGrade | null) =>
-            evalHistory.upsert({ ...base, score: grade?.score ?? null, verdict: grade?.verdict ?? null, docsCoverQuestion: grade?.docsCoverQuestion ?? null, judge: grade?.judge.model ?? null })
-        if (!context.judge || !answer.trim()) {
-            keep(null)
-            return
-        }
         const key = gradeKey(finished.kind, finished.model)
-        patchGrade(context.runId, key, { status: "pending" })
-        evaluateAnswer({ question: context.question, answer, kind: finished.kind, model: finished.model, judge: context.judge, documents: context.retrieval.documents }, context.signal)
-            .then((grade) => {
-                patchGrade(context.runId, key, { status: "done", grade })
-                keep(grade)
-            })
-            .catch((failure) => {
-                if (context.signal.aborted) return
-                patchGrade(context.runId, key, { status: "error", error: failure instanceof Error ? failure.message : "Grading failed." })
-                keep(null)
-            })
+        recordAnswer(
+            {
+                surface: "compare",
+                question: context.question,
+                documents: context.retrieval.documents,
+                judge: context.judge,
+                signal: context.signal,
+                onGrade: (state) => patchGrade(context.runId, key, state),
+            },
+            finished,
+        )
     }
 
     function patchResult(runId: string, model: string, patch: (result: ModelResult) => Partial<ModelResult>) {
@@ -339,12 +342,13 @@ export function CompareView() {
         )
     }
 
-    async function compare(text: string, recording?: Blob) {
+    async function compare(text: string, recording?: Blob, recordedAt?: number) {
         const prompt = text.trim()
         if (!prompt || runLockRef.current) return
         const models = REASONING_MODELS.map((model) => model.id).filter((id) => selected.includes(id))
         const voiceModels = VOICE_MODELS.map((model) => model.id).filter((id) => selectedVoice.includes(id))
         if (!models.length && !voiceModels.length) return
+        const turnStartedAt = recordedAt ?? performance.now()
         runLockRef.current = true
         for (const state of Object.values(run?.voice ?? {})) if (state.audioUrl) URL.revokeObjectURL(state.audioUrl)
         const runId = newRecordId()
@@ -374,11 +378,18 @@ export function CompareView() {
         // Voice models hear the same recording when there is one.
         const pcm = recording && voiceModels.length ? await toVoicePcm(recording).catch(() => null) : null
         let voiceRun: Promise<void> = Promise.resolve()
-        const failVoice = (message: string) =>
+        const failVoice = (message: string) => {
+            for (const profile of voiceModels) {
+                recordRealtimeTrace("app_metrics", {
+                    kind: "turn", surface: "compare", mode: "compare_voice", model: profile,
+                    outcome: controller.signal.aborted ? "cancelled" : "retrieval_error",
+                })
+            }
             updateRun(runId, (current) => ({
                 ...current,
                 voice: Object.fromEntries(Object.entries(current.voice).map(([profile, state]) => [profile, state.status === "done" ? state : { ...state, status: "error" as const, error: message }])),
             }))
+        }
 
         if (!models.length) {
             // Voice only: retrieve once here, then hand the same passages to every voice model.
@@ -388,7 +399,7 @@ export function CompareView() {
                 if (!response.ok || !Array.isArray(data?.documents)) throw new Error(typeof data?.error === "string" ? data.error : "Search is temporarily unavailable. Please try again.")
                 const retrieval = data as RetrievalPayload
                 updateRun(runId, (current) => ({ ...current, retrieval }))
-                await runVoiceModels(runId, voiceModels, retrieval, prompt, pcm, controller.signal, settle(retrieval))
+                await runVoiceModels(runId, voiceModels, retrieval, prompt, pcm, controller.signal, turnStartedAt, settle(retrieval))
             } catch (failure) {
                 const message = controller.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : "Search failed."
                 updateRun(runId, (current) => ({ ...current, retrievalError: current.retrieval ? null : message }))
@@ -404,6 +415,7 @@ export function CompareView() {
         // Answer text as streamed, so a finished answer can be graded without reading React state.
         const texts: Record<string, string> = {}
         let sharedRetrieval: RetrievalPayload | null = null
+        let voiceRetrievalFailed = false
         try {
             await streamChat(
                 models,
@@ -412,7 +424,7 @@ export function CompareView() {
                     if (event.type === "retrieval") {
                         sharedRetrieval = event
                         updateRun(runId, (current) => ({ ...current, retrieval: event }))
-                        if (voiceModels.length) voiceRun = runVoiceModels(runId, voiceModels, event, prompt, pcm, controller.signal, settle(event))
+                        if (voiceModels.length) voiceRun = runVoiceModels(runId, voiceModels, event, prompt, pcm, controller.signal, turnStartedAt, settle(event))
                     }
                     else if (event.type === "delta") {
                         texts[event.model] = (texts[event.model] ?? "") + event.text
@@ -436,10 +448,12 @@ export function CompareView() {
                     else if (event.type === "error" && event.model) patchResult(runId, event.model, () => ({ status: "error", error: { code: event.code, message: event.message } }))
                     else if (event.type === "error") {
                         updateRun(runId, (current) => ({ ...current, retrievalError: event.message }))
+                        voiceRetrievalFailed = true
                         failVoice(event.message)
                     }
                 },
                 controller.signal,
+                { surface: "compare", recordedAt },
             )
             await voiceRun
         } catch (failure) {
@@ -454,6 +468,7 @@ export function CompareView() {
                 ),
             }))
         } finally {
+            if (!sharedRetrieval && !voiceRetrievalFailed && voiceModels.length) failVoice(controller.signal.aborted ? "Stopped." : "Search failed.")
             updateRun(runId, (current) =>
                 current.retrievalError
                     ? current
@@ -475,7 +490,7 @@ export function CompareView() {
     }
 
     /** Transcribe the same recording with every STT model, then compare using the selected model's transcript. */
-    async function onRecorded(wav: Blob) {
+    async function onRecorded(wav: Blob, recordedAt: number) {
         // Transcription is part of the run: nothing else may start until its comparison has.
         if (runLockRef.current) return
         runLockRef.current = true
@@ -502,7 +517,14 @@ export function CompareView() {
         setTranscribing(false)
         if (primary?.result) {
             setQuestion(primary.result.text)
-            await compare(primary.result.text, wav)
+            await compare(primary.result.text, wav, recordedAt)
+        } else {
+            for (const model of selected) startTurnMetrics(model, "compare", "recorded_text", recordedAt).finish("transcription_error")
+            for (const profile of selectedVoice) {
+                recordRealtimeTrace("app_metrics", {
+                    kind: "turn", surface: "compare", mode: "compare_voice", model: profile, outcome: "transcription_error",
+                })
+            }
         }
     }
 
@@ -646,7 +668,7 @@ export function CompareView() {
                             }}
                         />
                         <div className="flex gap-2">
-                            <RecordButton onRecorded={(wav) => void onRecorded(wav)} disabled={locked} />
+                            <RecordButton onRecorded={(wav, recordedAt) => void onRecorded(wav, recordedAt)} disabled={locked} />
                             {busy ? (
                                 <button type="button" className="btn btn-soft" onClick={() => abortRef.current?.abort()}>Stop</button>
                             ) : (
@@ -797,7 +819,7 @@ export function CompareView() {
                                         {result.metrics && (
                                             <div className="answer-foot">
                                                 <AnswerMetricsList metrics={result.metrics} />
-                                                {result.text && <SpeakButton text={result.text} model={ttsModel} voice={voice} />}
+                                                {result.text && <SpeakButton text={result.text} model={ttsModel} voice={voice} surface="compare" />}
                                                 <GradePanel state={run.grades[gradeKey("text", result.model)]} />
                                             </div>
                                         )}
@@ -825,7 +847,7 @@ export function CompareView() {
                                             <p className="model-id mb-2">{option?.model ?? profile}</p>
                                             {state.heard && <p className="voice-line mb-2">Heard: &ldquo;{state.heard}&rdquo;</p>}
                                             {state.transcript && <p className={`answer${state.status === "speaking" ? " caret" : ""}`}>{state.transcript}</p>}
-                                            {state.audioUrl && <audio className="mt-3 w-full" controls src={state.audioUrl} aria-label={`${option?.label ?? profile} spoken answer`} />}
+                                            {state.audioUrl && <CompareVoicePlayback profile={profile} url={state.audioUrl} label={`${option?.label ?? profile} spoken answer`} />}
                                             {state.error && <p className={`notice ${state.error === "Stopped." ? "notice-warn" : "notice-error"} ${state.transcript ? "mt-3" : ""}`} role="alert">{state.error}</p>}
                                         </div>
                                         {(state.metrics.firstAudioMs !== null || state.metrics.connectMs !== null) && (

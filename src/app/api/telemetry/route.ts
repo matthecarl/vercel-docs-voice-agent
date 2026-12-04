@@ -7,9 +7,11 @@ import {
     recordRealtimeTurn,
 } from "@/app/lib/server/realtime-trace"
 import { VOICE_ROUTES, type VoiceProfileId } from "@/app/lib/voice-routes"
-import { emitMetric } from "@/app/lib/server/metrics"
-import { z } from "zod"
+import { APP_METRICS_EVENT, appMetricsSchema, recordAppMetrics } from "@/app/lib/server/client-metrics"
+import { emitMetric, type EmitMetric } from "@/app/lib/server/metrics"
+import { createHash, timingSafeEqual } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
 import {
     trace,
     context,
@@ -75,12 +77,12 @@ const DEBUG_MODE = process.env.DEBUG_TELEMETRY === "true"
 const CAPTURE_FULL_CONTENT = process.env.TELEMETRY_CAPTURE_FULL_CONTENT === "true"
 const MAX_TOKEN_COUNT = 67_108_864
 const VOICE_SWITCH_EVENT = "voice_model_switch"
-const unsampledEvents = new Set([...REALTIME_TRACE_EVENTS, VOICE_SWITCH_EVENT])
+const REALTIME_EVENTS = new Set([...REALTIME_TRACE_EVENTS, VOICE_SWITCH_EVENT, APP_METRICS_EVENT])
 const EVENT_TYPES = new Set([
     "token_usage", "tool_call", "realtime_fetch", "response_details", "full_transcript", "user_transcript",
     "response.done", "session.created", "conversation.item.input_audio_transcription.completed", "error",
     "conversation.item.create", "response.cancel", "session.update", "session.update.after.transfer",
-    ...unsampledEvents,
+    ...REALTIME_EVENTS,
 ])
 
 // Debug logger implementation
@@ -136,29 +138,41 @@ const switchModel = (agent: VoiceProfileId) => {
     return route.transport === "direct" ? directModel : route.model
 }
 
-function recordVoiceSwitch(eventData: unknown, remaining: number): number {
-    const data = voiceSwitchSchema.parse(eventData)
-    const points = data.outcome === "first_audio" ? 1 : 2
-    if (remaining < points) return remaining
-    const models = { from_model: switchModel(data.fromAgent), to_model: switchModel(data.toAgent) }
-    if (data.outcome === "first_audio") {
-        emitMetric("zeit.voice_switch.first_audio_ms", data.firstAudioMs, models)
-    } else {
-        const failed = data.outcome === "failed"
-        emitMetric("zeit.voice_switch.success", Number(!failed), models)
-        emitMetric("zeit.voice_switch.failure", Number(failed), {
-            ...models,
-            ...(failed && { failure_reason: data.failureReason }),
-        })
+/** Realtime spans and handoff metrics arrive with their own timing and bypass event sampling. */
+function recordRealtimeEvent(eventType: string, eventData: unknown, metric: EmitMetric): void {
+    if (eventType === APP_METRICS_EVENT) {
+        recordAppMetrics(appMetricsSchema.parse(eventData), metric, directModel)
+        return
     }
-    return remaining - points
-}
-
-/** realtime_turn / realtime_session: spans with their own timing, not sampled per event. */
-function recordRealtimeTrace(eventType: string, eventData: unknown): void {
+    if (eventType === VOICE_SWITCH_EVENT) {
+        const data = voiceSwitchSchema.parse(eventData)
+        const models = { from_model: switchModel(data.fromAgent), to_model: switchModel(data.toAgent) }
+        if (data.outcome === "first_audio") {
+            metric("zeit.voice_switch.first_audio_ms", data.firstAudioMs, models)
+        } else {
+            const failed = data.outcome === "failed"
+            metric("zeit.voice_switch.success", Number(!failed), models)
+            metric("zeit.voice_switch.failure", Number(failed), {
+                ...models,
+                ...(failed && { failure_reason: data.failureReason }),
+            })
+        }
+        return
+    }
     const parsed = parseRealtimeTrace(eventType, eventData)
     const deps = { tracer: realtimeTracer, directModel, ids: getRealtimeTraceIds() }
-    if ("turn" in parsed) recordRealtimeTurn(parsed.turn, deps)
+    if ("turn" in parsed) {
+        recordRealtimeTurn(parsed.turn, deps)
+        const route = VOICE_ROUTES[parsed.turn.agent as VoiceProfileId]
+        for (const tool of parsed.turn.tools) {
+            if (tool.name !== "searchVercelDocs") continue
+            metric("voice.realtime_tool_ms", tool.endedAt - tool.startedAt, {
+                model: switchModel(route.agent),
+                transport: route.transport,
+                outcome: tool.ok ? "success" : tool.completed ? "error" : "incomplete",
+            })
+        }
+    }
     else if ("session" in parsed) recordRealtimeSession(parsed.session, deps)
 }
 
@@ -632,6 +646,9 @@ function validateEventData(eventType: string, eventData: any): string | null {
     if (!eventData || typeof eventData !== "object" || Array.isArray(eventData)) {
         return "eventData must be an object"
     }
+    if (eventType === APP_METRICS_EVENT) {
+        return appMetricsSchema.safeParse(eventData).success ? null : "Invalid app metrics event."
+    }
     if (eventType === VOICE_SWITCH_EVENT) {
         return voiceSwitchSchema.safeParse(eventData).success ? null : "Invalid voice model switch event."
     }
@@ -784,12 +801,22 @@ export async function POST(req: NextRequest) {
             const validationError = validateEventData(envelope.eventType, envelope.eventData)
             if (validationError) return NextResponse.json({ error: validationError }, { status: 400 })
         }
+        if (envelopes.some((event) => event.eventType === APP_METRICS_EVENT &&
+            (event.eventData.kind === "retrieval_eval" || event.eventData.kind === "stt_eval"))) {
+            const token = process.env.METRICS_EVAL_TOKEN
+            const supplied = req.headers.get("x-zeit-metrics-token")
+            const digest = (value: string) => createHash("sha256").update(value).digest()
+            if (!token || !supplied || !timingSafeEqual(digest(token), digest(supplied))) {
+                return NextResponse.json({ error: "Evaluation metric publishing requires a valid token." }, { status: 403 })
+            }
+        }
         data = sanitizeTelemetry(data, CAPTURE_FULL_CONTENT)
-        // Vercel accepts at most 100 metric points per function invocation.
+        // The Vercel limit applies across all events in this invocation.
         let remainingMetrics = 100
-        const recordEvent = (eventType: string, eventData: unknown) => {
-            if (eventType === VOICE_SWITCH_EVENT) remainingMetrics = recordVoiceSwitch(eventData, remainingMetrics)
-            else recordRealtimeTrace(eventType, eventData)
+        const metric: EmitMetric = (name, value, attributes) => {
+            if (remainingMetrics <= 0) return
+            remainingMetrics--
+            emitMetric(name, value, attributes)
         }
 
         // Handle batch or single event
@@ -819,8 +846,8 @@ export async function POST(req: NextRequest) {
                     debug(`Skipping invalid event (${eventType}): ${validationError}`)
                     continue
                 }
-                if (unsampledEvents.has(eventType)) {
-                    recordEvent(eventType, eventData)
+                if (REALTIME_EVENTS.has(eventType)) {
+                    recordRealtimeEvent(eventType, eventData, metric)
                     continue
                 }
 
@@ -849,8 +876,8 @@ export async function POST(req: NextRequest) {
             if (validationError) {
                 throw new Error(`Invalid event data: ${validationError}`)
             }
-            if (unsampledEvents.has(eventType)) {
-                recordEvent(eventType, eventData)
+            if (REALTIME_EVENTS.has(eventType)) {
+                recordRealtimeEvent(eventType, eventData, metric)
                 return NextResponse.json({ success: true, message: `Telemetry recorded for ${eventType}` })
             }
 

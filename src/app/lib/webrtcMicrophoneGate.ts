@@ -14,7 +14,11 @@ const RECENT_PLAYBACK_MS = DRAIN_QUIET_SECONDS * 1000 + 300
 const MAX_SAMPLE_AGE_MS = 400
 
 /** Detect a quiet tail only after observing the reply's audio and generation completion. */
-export function watchWebRtcPlayback(readSample: () => PlaybackSample | null, onDrained: () => void): WebRtcPlaybackWatch {
+export function watchWebRtcPlayback(
+    readSample: () => PlaybackSample | null,
+    onDrained: () => void,
+    onAudible?: () => void,
+): WebRtcPlaybackWatch {
     let doneGenerating = false
     let heardReply = false
     let stopped = false
@@ -38,6 +42,7 @@ export function watchWebRtcPlayback(readSample: () => PlaybackSample | null, onD
         } else {
             lastProgressAt = performance.now()
             if (sample.rms >= AUDIBLE_RMS) {
+                onAudible?.()
                 heardReply = true
                 lastAudibleAt = lastProgressAt
             }
@@ -77,7 +82,7 @@ export type WebRtcMicrophoneGate = {
     hold: () => void
     release: (discard?: boolean) => void
     setRemotePlaybackStream: (stream: MediaStream) => void
-    watchPlayback: (onDrained: () => void) => WebRtcPlaybackWatch
+    watchPlayback: (onDrained: () => void, onAudible?: () => void) => WebRtcPlaybackWatch
     close: () => void
 }
 
@@ -165,7 +170,7 @@ export async function createWebRtcMicrophoneGate(
                     // cannot expose decoded remote audio for observation.
                 }
             },
-            watchPlayback(onDrained) {
+            watchPlayback(onDrained, onAudible) {
                 playbackWatch?.stop()
                 playbackWatch = watchWebRtcPlayback(() => {
                     if (audio.state !== "running" || playbackTrack?.readyState !== "live" || playbackTrack.muted ||
@@ -178,7 +183,7 @@ export async function createWebRtcMicrophoneGate(
                         duration: playbackSamples.length / audio.sampleRate,
                         rms: Math.sqrt(energy / playbackSamples.length),
                     }
-                }, onDrained)
+                }, onDrained, onAudible)
                 return playbackWatch
             },
             close,

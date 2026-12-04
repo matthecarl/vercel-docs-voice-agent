@@ -332,6 +332,7 @@ test("connection timeout leaves Connecting even while microphone permission rema
             "./useHandleServerEvent": { useHandleServerEvent: () => ({ current() {} }) },
             "../lib/client-telemetry": { recordRealtimeTrace() {} },
             "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
+            "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
         },
         globals: {
             window: {}, AbortController,
@@ -360,11 +361,19 @@ test("connection timeout leaves Connecting even while microphone permission rema
 test("response.done metadata reaches telemetry endpoint without transcript capture", async () => {
     const semconv = load("src/app/lib/semconv.ts")
     const attributes = []
+    const metricVoiceRoutes = load("src/app/lib/voice-routes.ts")
+    const metricModels = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": metricVoiceRoutes } })
     const route = load("src/app/api/telemetry/route.ts", {
         env: { TELEMETRY_CAPTURE_FULL_CONTENT: "false" },
         dependencies: {
             zod: require("zod"),
-            "@/app/lib/server/metrics": { emitMetric() {} },
+            "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
+                dependencies: { "@vercel/functions": { metric() {} }, },
+            }),
+            "@/app/lib/server/client-metrics": load("src/app/lib/server/client-metrics.ts", {
+                dependencies: { zod: require("zod"), "../voice-routes": metricVoiceRoutes, "../models": metricModels },
+            }),
+            "node:crypto": require("node:crypto"),
             "next/server": next,
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/semconv": semconv,
@@ -430,6 +439,7 @@ for (const failure of [
                 './useHandleServerEvent': { useHandleServerEvent: () => ({ current() {} }) },
                 '../lib/client-telemetry': { recordRealtimeTrace() {} },
                 '@/app/lib/realtimeTrace': load('src/app/lib/realtimeTrace.ts'),
+                '@/app/lib/client/realtimeTurns': load('src/app/lib/client/realtimeTurns.ts'),
             },
             globals: {
                 window: {}, AbortController, DOMException,
@@ -476,6 +486,7 @@ test("typed input waits for greeting cancellation acknowledgement before creatin
             "./useHandleServerEvent": { useHandleServerEvent: props => { sendEvent = props.sendClientEvent; return { current() {} } } },
             "../lib/client-telemetry": { recordServerEvent() {}, recordRealtimeTrace() {} },
             "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
+            "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
         },
         globals: {
             window: {}, AbortController, document: { createElement: () => ({ pause() {} }) },
@@ -528,6 +539,7 @@ function automaticConnectionFixture({ fail = false, agents = [{ name: "openai-di
             "./useHandleServerEvent": { useHandleServerEvent: () => ({ current() {} }) },
             "../lib/client-telemetry": { recordRealtimeTrace() {} },
             "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
+            "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
         },
         globals: {
             window: {}, AbortController, DOMException,
@@ -609,12 +621,12 @@ test("failed automatic connection does not loop and explicit retry remains avail
     assert.equal(fixture.requests(), 2)
 })
 
-function voiceTransferFixture() {
+function voiceTransferFixture({ gatewayConnectError } = {}) {
     const events = []
-    const switchEvents = []
     const directMessages = []
     const gatewayMessages = []
     const breadcrumbs = []
+    const switchEvents = []
     const refs = [], states = [], effects = []
     const props = {
         selectedAgentName: "openai-direct",
@@ -629,6 +641,8 @@ function voiceTransferFixture() {
     let refIndex = 0, stateIndex = 0, serverHandler, receiveDirect, receiveGateway, notifyGatewayPlayback, notifyGatewayBufferedSpeech, notifyDirectBufferedSpeech
     const timers = new Map()
     let timerId = 0
+    let clock = 0
+    const audioElement = { pause() {}, paused: false, muted: false, volume: 1 }
     const directTrack = { stop: () => { events.push("stop direct microphone") } }
     const microphone = {
         holding: false,
@@ -636,9 +650,9 @@ function voiceTransferFixture() {
         hold() { this.holding = true },
         release(discard) { this.holding = false; events.push(discard ? "discard held voice" : "release held voice") },
         close() { events.push("close direct microphone gate") },
-        watchPlayback(onDrained) {
+        watchPlayback(onDrained, onAudible) {
             const playback = {
-                completed: false, stopped: false, audible: false, onDrained,
+                completed: false, stopped: false, audible: false, onDrained, onAudible,
                 generationCompleted() { this.completed = true },
                 hasRecentPlayback() { return !this.stopped && this.audible },
                 stop() { this.stopped = true },
@@ -680,6 +694,7 @@ function voiceTransferFixture() {
                     }
                     async connect(stream) {
                         assert.equal(stream, gatewayStream)
+                        if (gatewayConnectError) throw gatewayConnectError
                         this.readyState = "open"
                         events.push("open gateway")
                         this.options.onOpen()
@@ -713,16 +728,18 @@ function voiceTransferFixture() {
             "./useHandleServerEvent": { useHandleServerEvent(params) { serverHandler = params; return { current() {} } } },
             "../lib/client-telemetry": {
                 recordServerEvent() {},
-                recordRealtimeTrace(event, data) {
-                    if (event === "voice_model_switch") switchEvents.push({ ...data })
+                recordRealtimeTrace(type, data) {
+                    if (type === "voice_model_switch") switchEvents.push({ ...data })
                 },
             },
             "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
+            "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
         },
         globals: {
             window: {}, AbortController, DOMException,
-            document: { createElement: () => ({ pause() {}, addEventListener() {} }) },
+            document: { createElement: () => audioElement },
             fetch: async () => Response.json({ value: "test", model: "direct-test" }),
+            performance: { now: () => clock },
             navigator: { mediaDevices: {
                 async getUserMedia() {
                     if (receiveDirect) {
@@ -757,8 +774,8 @@ function voiceTransferFixture() {
     }
 
     return {
-        switchEvents,
-        props, events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, microphone,
+        props, events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, microphone, switchEvents, audioElement,
+        advance: (ms) => { clock += ms },
         switchAgent: (...args) => serverHandler.switchVoiceAgent(...args),
         defer: (...args) => serverHandler.deferAgentTransfer(...args),
         direct: (message) => receiveDirect(message),
@@ -868,7 +885,7 @@ test("buffered speech outside push-to-talk is ignored while the talk button is n
 })
 
 test("cross-provider handoff releases the old call before opening one microphone and carries the question once", async () => {
-    const { events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent, switchEvents, gatewayPlayback } = voiceTransferFixture()
+    const { events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent } = voiceTransferFixture()
     await connect()
 
     const context = { user_question: "How do I request a tax transcript?", conversation_context: "Caller needs the official process." }
@@ -877,13 +894,6 @@ test("cross-provider handoff releases the old call before opening one microphone
     render().configure()
     await untilConnected()
     assert.equal(render().hook.supportsPushToTalk, false)
-    gatewayPlayback(true)
-    gatewayPlayback(false)
-    gatewayPlayback(true)
-    assert.deepEqual(switchEvents.map(({ outcome }) => outcome), ["connected", "first_audio"])
-    assert.equal(switchEvents[1].fromAgent, "openai-direct")
-    assert.equal(switchEvents[1].toAgent, "elevenlabs")
-    assert.ok(switchEvents[1].firstAudioMs >= 0)
     assert.equal(gatewayMessages.filter((event) => event.type === "response.create").length, 1)
     assert.equal(gatewayMessages[0].item.content[0].text, `Zeit Docs handoff: ${JSON.stringify(context)}`)
     assert.equal(breadcrumbs.at(-1)[0], "Agent: elevenlabs")
@@ -892,6 +902,64 @@ test("cross-provider handoff releases the old call before opening one microphone
     render().hook.onToggleConnection()
     assert.ok(events.includes("close gateway"))
     assert.ok(events.includes("stop gateway microphone"))
+})
+
+test("a voice switch records one connection success and the receiving model's first playback", async () => {
+    const fixture = voiceTransferFixture()
+    await fixture.connect()
+    fixture.direct({ type: "output_audio_buffer.started", response_id: "outgoing" })
+    fixture.direct({ type: "output_audio_buffer.stopped", response_id: "outgoing" })
+    assert.deepEqual(fixture.switchEvents, [])
+
+    fixture.render().hook.selectVoiceAgent("elevenlabs")
+    fixture.render().configure()
+    await fixture.untilConnected()
+    fixture.gateway({ type: "response.output_audio.delta", delta: "received but not played" })
+    const models = { fromAgent: "openai-direct", toAgent: "elevenlabs" }
+    assert.deepEqual(fixture.switchEvents, [{ ...models, outcome: "connected" }])
+    fixture.advance(1400)
+    fixture.gatewayPlayback(true)
+    fixture.advance(200)
+    fixture.gatewayPlayback(true)
+    assert.deepEqual(fixture.switchEvents, [
+        { ...models, outcome: "connected" },
+        { ...models, outcome: "first_audio", firstAudioMs: 1400 },
+    ])
+})
+
+test("a failed destination connection records one switch failure without an audio sample", async () => {
+    const fixture = voiceTransferFixture({ gatewayConnectError: new Error("provider unavailable") })
+    await fixture.connect()
+    fixture.switchAgent("elevenlabs", { user_question: "", conversation_context: "" })
+    fixture.render().configure()
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    assert.equal(fixture.render().hook.sessionStatus, "DISCONNECTED")
+    fixture.gatewayPlayback(true)
+    assert.deepEqual(fixture.switchEvents, [{
+        fromAgent: "openai-direct", toAgent: "elevenlabs", outcome: "failed", failureReason: "connection_failed",
+    }])
+})
+
+test("a WebRTC destination requires decoded audio and enabled playout to record first audio", async () => {
+    const fixture = voiceTransferFixture()
+    await fixture.connect("elevenlabs")
+    fixture.render().hook.selectVoiceAgent("openai-direct")
+    fixture.render().configure()
+    await fixture.untilConnected()
+    fixture.direct({ type: "output_audio_buffer.started", response_id: "direct-intro" })
+    const models = { fromAgent: "elevenlabs", toAgent: "openai-direct" }
+    const playback = fixture.microphone.playback.at(-1)
+    fixture.audioElement.muted = true
+    playback.onAudible()
+    assert.deepEqual(fixture.switchEvents, [{ ...models, outcome: "connected" }])
+    fixture.audioElement.muted = false
+    fixture.advance(950)
+    playback.onAudible()
+    playback.onAudible()
+    assert.deepEqual(fixture.switchEvents, [
+        { ...models, outcome: "connected" },
+        { ...models, outcome: "first_audio", firstAudioMs: 950 },
+    ])
 })
 
 test("switching direct agents keeps sending on the already open provider", async () => {

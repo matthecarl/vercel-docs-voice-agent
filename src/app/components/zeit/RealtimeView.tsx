@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { Main } from "../Main"
 import BottomToolbar from "../BottomToolbar"
 import MicrophoneRequiredDialog from "../MicrophoneRequiredDialog"
@@ -12,6 +12,10 @@ import { REALTIME_MODELS } from "@/app/lib/models"
 import { sessionOutcome, type EscalationChannel, type HandoffTurn, type SessionRating } from "@/app/lib/outcomes"
 import { sendOutcomeEvent } from "@/app/lib/client/zeit"
 import { newRecordId, sessionHistory } from "@/app/lib/client/history"
+import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
+import { onRealtimeTurn, type RealtimeTurnMetric } from "@/app/lib/client/realtimeTurns"
+import type { RetrievedDocument } from "@/app/lib/client/zeit"
+import type { TranscriptItem } from "@/app/types"
 import { EscalationCard, RatingBar } from "./SessionFeedback"
 
 /** Rate the voice session and reach a person. The voice agent points callers here when it cannot help. */
@@ -20,7 +24,9 @@ function RealtimeFeedback({ model }: { model: string }) {
     const [sessionId] = useState(newRecordId)
     const [startedAt] = useState(() => new Date().toISOString())
     const [rating, setRating] = useState<SessionRating | null>(null)
+    const [ratedAt, setRatedAt] = useState<number | null>(null)
     const [escalation, setEscalation] = useState<EscalationChannel | null>(null)
+    const [escalatedAt, setEscalatedAt] = useState<number | null>(null)
     const [offerOpen, setOfferOpen] = useState(false)
 
     const messages = transcriptItems.filter((item) => item.type === "MESSAGE" && !item.isHidden && item.title?.trim())
@@ -56,6 +62,14 @@ function RealtimeFeedback({ model }: { model: string }) {
     const report = (event: "rating" | "escalation", value: string) =>
         sendOutcomeEvent({ sessionId, surface: "realtime", event, value, model: modelId, questions })
 
+    // A new question after a handoff clears the "support opened" note (the session record keeps it).
+    useEffect(() => {
+        if (escalatedAt !== null && questions > escalatedAt) {
+            setOfferOpen(false)
+            setEscalatedAt(null)
+        }
+    }, [questions, escalatedAt])
+
     if (!questions && !rating) return null
     return (
         <div className="app-container">
@@ -64,9 +78,10 @@ function RealtimeFeedback({ model }: { model: string }) {
                     <EscalationCard
                         reasons={rating === "bad" ? ["bad_rating"] : []}
                         turns={handoff}
-                        escalated={escalation}
+                        escalated={escalatedAt !== null ? escalation : null}
                         onEscalate={(channel) => {
                             setEscalation(channel)
+                            setEscalatedAt(questions)
                             report("escalation", channel)
                         }}
                         onDismiss={() => setOfferOpen(false)}
@@ -75,9 +90,12 @@ function RealtimeFeedback({ model }: { model: string }) {
             )}
             <div className="realtime-feedback">
                 <RatingBar
-                    value={rating}
+                    // Asks again once the caller asks another question after rating.
+                    value={ratedAt === questions ? rating : null}
+                    hideWhenRated
                     onRate={(value) => {
                         setRating(value)
+                        setRatedAt(questions)
                         report("rating", value)
                         if (value === "bad") setOfferOpen(true)
                     }}
@@ -86,6 +104,97 @@ function RealtimeFeedback({ model }: { model: string }) {
             </div>
         </div>
     )
+}
+
+/** Documents from a `searchVercelDocs` result breadcrumb, shaped for the grader. */
+function searchDocuments(item: TranscriptItem): RetrievedDocument[] {
+    const results: unknown = item.data?.result?.results
+    if (!Array.isArray(results)) return []
+    return results.slice(0, 10).flatMap((doc) =>
+        doc && typeof doc === "object" && Number.isInteger(doc.rank) && typeof doc.title === "string"
+            ? [{
+                  rank: doc.rank,
+                  title: doc.title.slice(0, 300),
+                  url: typeof doc.url === "string" ? doc.url.slice(0, 500) : null,
+                  passages: typeof doc.content === "string" ? doc.content.split("\n\n").filter(Boolean).slice(0, 4).map((passage: string) => passage.slice(0, 3000)) : [],
+              } as RetrievedDocument]
+            : [],
+    )
+}
+
+/** The latest question, everything the model said after it, and the docs it searched, once the answer is complete. */
+function latestExchange(items: TranscriptItem[]) {
+    const userIndex = items.findLastIndex((item) => item.type === "MESSAGE" && item.role === "user" && !item.isHidden && item.title?.trim())
+    if (userIndex < 0) return null
+    const after = items.slice(userIndex + 1)
+    const replies = after.filter((item) => item.type === "MESSAGE" && item.role === "assistant" && !item.isHidden && item.title?.trim())
+    if (!replies.length || replies.some((item) => item.status !== "DONE")) return null
+    const search = after.findLast((item) => item.type === "BREADCRUMB" && item.title === "Function result: searchVercelDocs")
+    return {
+        key: replies.at(-1)!.itemId,
+        question: items[userIndex].title!.trim(),
+        answer: replies.map((item) => item.title!.trim()).join(" "),
+        documents: search ? searchDocuments(search) : [],
+    }
+}
+
+/**
+ * Keep each live voice answer in Results with the model that gave it, its
+ * latency, and a grade (when grading is on in Compare), so models can be
+ * compared on the same questions while switching between them.
+ */
+function RealtimeAnswerRecorder() {
+    const { transcriptItems } = useTranscript()
+    const itemsRef = useRef(transcriptItems)
+    const pendingRef = useRef<{ metric: RealtimeTurnMetric; at: number } | null>(null)
+    const recordedRef = useRef(new Set<string>())
+
+    function flush() {
+        const pending = pendingRef.current
+        if (!pending) return
+        // Give the transcript a few seconds to finish; drop the turn after that rather than pair it with the next one.
+        if (Date.now() - pending.at > 10_000) {
+            pendingRef.current = null
+            return
+        }
+        const exchange = latestExchange(itemsRef.current)
+        if (!exchange) return
+        pendingRef.current = null
+        if (recordedRef.current.has(exchange.key)) return
+        recordedRef.current.add(exchange.key)
+        const { metric } = pending
+        recordAnswer(
+            { surface: "realtime", question: exchange.question, documents: exchange.documents, judge: storedJudge() },
+            {
+                kind: "voice",
+                model: metric.model,
+                label: REALTIME_MODELS.find((option) => option.id === metric.model)?.label ?? metric.model,
+                answer: exchange.answer,
+                firstResponseMs: metric.firstResponseMs ?? null,
+                totalMs: metric.completionMs ?? null,
+                costUsd: null,
+                outputTokens: null,
+            },
+        )
+    }
+
+    useEffect(() => {
+        itemsRef.current = transcriptItems
+        flush()
+    })
+
+    useEffect(
+        () =>
+            onRealtimeTurn((metric) => {
+                // Only turns that produced an answer; cancelled or failed turns have nothing to grade.
+                if (metric.outcome !== "success" && metric.outcome !== "partial_output") return
+                pendingRef.current = { metric, at: Date.now() }
+                flush()
+            }),
+        [],
+    )
+
+    return null
 }
 
 // Native realtime voice (speech-to-speech). Mounted only while the tab is
@@ -177,6 +286,7 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
             />
 
             <RealtimeFeedback model={selectedAgentName} />
+            <RealtimeAnswerRecorder />
 
             <BottomToolbar
                 sessionStatus={sessionStatus}

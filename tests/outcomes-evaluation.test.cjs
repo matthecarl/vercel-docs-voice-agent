@@ -141,8 +141,16 @@ test("model summaries report medians, resolved rate, and cost per resolved answe
     assert.ok(Math.abs(solid.costPerResolvedUsd - 0.004) < 1e-12)
 
     const [voice] = evaluation.summarizeByModel([{ ...record("grok", 80, "correct", null, 800), kind: "voice" }])
-    assert.equal(voice.key, "voice:grok")
+    assert.equal(voice.key, "compare:voice:grok", "records saved before surfaces existed count as Compare")
+    assert.equal(voice.surface, "compare")
     assert.equal(voice.costPerResolvedUsd, null, "no cost reported, no outcome price")
+
+    const bySurface = evaluation.summarizeByModel([
+        { ...record("grok", 80, "correct", null, 800), kind: "voice", surface: "compare" },
+        { ...record("grok", 60, "incorrect", null, 1500), kind: "voice", surface: "realtime" },
+        { ...record("grok", 70, "correct", null, 1700), kind: "voice", surface: "realtime" },
+    ])
+    assert.equal(JSON.stringify(bySurface.map((summary) => [summary.key, summary.runs])), JSON.stringify([["compare:voice:grok", 1], ["realtime:voice:grok", 2]]), "live voice answers stay apart from Compare runs")
 })
 
 // ---- Judge -------------------------------------------------------------------
@@ -183,7 +191,7 @@ function judgeFixture({ output, fetchPage, generate } = {}) {
     const zod = require("zod")
     const gateway = load("src/app/lib/server/gateway.ts", {
         env: { AI_GATEWAY_API_KEY: "fixture-only" },
-        dependencies: { ai, "@opentelemetry/api": otel },
+        dependencies: { "./metrics": { emitMetric() {} }, ai, "@opentelemetry/api": otel },
         globals: { console: { ...console, info: (...args) => calls.logs.push(args.join(" ")) } },
     })
     const server = load("src/app/lib/server/evaluation.ts", {
@@ -217,6 +225,7 @@ test("only vercel.com/docs pages are fetched live, as Markdown", () => {
     const { server } = judgeFixture()
     assert.equal(server.liveMarkdownUrl("https://vercel.com/docs/fluid-compute"), "https://vercel.com/docs/fluid-compute.md")
     assert.equal(server.liveMarkdownUrl("https://vercel.com/docs/functions/"), "https://vercel.com/docs/functions.md")
+    assert.equal(server.liveMarkdownUrl("https://vercel.com/docs/cli/tokens#create-a-token-for-ci/cd"), "https://vercel.com/docs/cli/tokens.md", "a section link checks the whole page")
     for (const url of [null, "https://vercel.com/blog/x", "http://vercel.com/docs/x", "https://vercel.com.evil.example/docs/x", "https://vercel.com/docs/x?y=1", "https://vercel.com/docs/../account"]) {
         assert.equal(server.liveMarkdownUrl(url), null, String(url))
     }

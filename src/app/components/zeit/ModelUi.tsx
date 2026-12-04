@@ -1,5 +1,7 @@
 "use client"
 
+import { startTurnMetrics } from "@/app/lib/client/turn-metrics"
+
 import React, { useEffect, useRef, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import { remarkTranscriptLinks } from "@/app/lib/transcript-links"
@@ -283,25 +285,57 @@ export function SpeakButton({
     voice,
     autoPlay,
     disabled,
+    surface,
+    recordedAt,
 }: {
     text: string
     model: string
     voice: string
     autoPlay?: boolean
     disabled?: boolean
+    surface: "chat" | "compare"
+    recordedAt?: number
 }) {
     const [loading, setLoading] = useState(false)
     const [result, setResult] = useState<(SpeechResult & { key: string }) | null>(null)
     const [error, setError] = useState<string | null>(null)
     const audioRef = useRef<HTMLAudioElement | null>(null)
     const autoPlayedRef = useRef(false)
+    const playback = useRef<{ timer: ReturnType<typeof setTimeout>; metric: ReturnType<typeof startTurnMetrics> } | null>(null)
+
+    function finishPlayback(outcome: Parameters<ReturnType<typeof startTurnMetrics>["finish"]>[0]) {
+        if (!playback.current) return
+        clearTimeout(playback.current.timer)
+        playback.current.metric.finish(outcome)
+        playback.current = null
+    }
+
+    useEffect(() => () => finishPlayback("cancelled"), [])
     // Audio is cached per model, voice and text; changing any of them generates new audio.
     const key = `${model}|${voice}|${text}`
     const current = result?.key === key ? result : null
 
-    async function play() {
+    async function play(automatic = false) {
+        finishPlayback("cancelled")
+        const mode = automatic ? (recordedAt === undefined ? "auto_tts" : "recorded_auto_tts") : "manual_tts"
+        const metric = startTurnMetrics(model, surface, mode, automatic ? recordedAt : undefined)
+        const request = { metric, timer: setTimeout(() => finishPlayback("timeout"), 120_000) }
+        playback.current = request
+        const playAudio = () => {
+            if (playback.current !== request) return
+            const audio = audioRef.current
+            if (!audio) {
+                finishPlayback("playback_error")
+                return
+            }
+            audio.currentTime = 0
+            void audio.play().catch(() => {
+                if (playback.current === request) finishPlayback("playback_error")
+            })
+        }
         if (current) {
-            audioRef.current?.play().catch(() => undefined)
+            if (!audioRef.current?.paused) metric.firstResponse()
+            playAudio()
             return
         }
         setLoading(true)
@@ -309,8 +343,9 @@ export function SpeakButton({
         try {
             const speech = await synthesizeSpeech(text, model, voice || undefined)
             setResult({ ...speech, key })
-            requestAnimationFrame(() => audioRef.current?.play().catch(() => undefined))
+            requestAnimationFrame(playAudio)
         } catch (failure) {
+            if (playback.current === request) finishPlayback("error")
             setError(failure instanceof Error ? failure.message : "Speech generation failed.")
         } finally {
             setLoading(false)
@@ -320,7 +355,7 @@ export function SpeakButton({
     useEffect(() => {
         if (autoPlay && !disabled && !autoPlayedRef.current && text.trim()) {
             autoPlayedRef.current = true
-            void play()
+            void play(true)
         }
     }, [autoPlay, disabled, text])
 
@@ -340,13 +375,20 @@ export function SpeakButton({
             </span>
             {current && <span className="tag">TTS {formatMs(current.latencyMs)}</span>}
             {error && <span className="text-[var(--red)]">{error}</span>}
-            {current && <audio ref={audioRef} src={current.url} className="hidden" />}
+            {current && <audio
+                ref={audioRef}
+                src={current.url}
+                className="hidden"
+                onPlaying={() => playback.current?.metric.firstResponse()}
+                onEnded={() => finishPlayback("success")}
+                onError={() => finishPlayback("playback_error")}
+            />}
         </div>
     )
 }
 
 /** Click to start recording, click again to stop. Returns a 16 kHz WAV blob. */
-export function RecordButton({ onRecorded, disabled, label = "Speak" }: { onRecorded: (wav: Blob) => void; disabled?: boolean; label?: string }) {
+export function RecordButton({ onRecorded, disabled, label = "Speak" }: { onRecorded: (wav: Blob, recordedAt: number) => void; disabled?: boolean; label?: string }) {
     const recorderRef = useRef<UtteranceRecorder | null>(null)
     const [state, setState] = useState<"idle" | "recording" | "processing">("idle")
     const [elapsed, setElapsed] = useState(0)
@@ -363,9 +405,10 @@ export function RecordButton({ onRecorded, disabled, label = "Speak" }: { onReco
     async function stop() {
         const recorder = recorderRef.current
         if (!recorder) return
+        const recordedAt = performance.now()
         setState("processing")
         try {
-            onRecorded(await recorder.stop())
+            onRecorded(await recorder.stop(), recordedAt)
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : "Recording failed.")
         } finally {
