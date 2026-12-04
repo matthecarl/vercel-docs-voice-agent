@@ -3,6 +3,7 @@
 // no credentials reach the browser.
 import type { AnswerGrade, AnswerKind } from "@/app/lib/evaluation"
 import type { OutcomeSurface } from "@/app/lib/outcomes"
+import { startTurnMetrics, type TurnOutcome } from "./turn-metrics"
 
 export interface RetrievedDocument {
     rank: number
@@ -55,34 +56,82 @@ export async function streamChat(
     messages: ChatTurnPayload[],
     onEvent: (event: ChatStreamEvent) => void,
     signal?: AbortSignal,
+    timing?: { surface: "chat" | "compare"; recordedAt?: number },
 ): Promise<void> {
-    const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ models, messages }),
-        signal,
-        cache: "no-store",
-    })
-    if (!response.ok || !response.body) {
-        const data = await response.json().catch(() => null)
-        throw new Error(typeof data?.error === "string" ? data.error : `The request failed (HTTP ${response.status}).`)
-    }
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ""
-    for (;;) {
-        const { value, done } = await reader.read()
-        buffer += decoder.decode(value, { stream: !done })
-        let newline = buffer.indexOf("\n")
-        while (newline >= 0) {
-            const line = buffer.slice(0, newline).trim()
-            buffer = buffer.slice(newline + 1)
-            if (line) onEvent(JSON.parse(line) as ChatStreamEvent)
-            newline = buffer.indexOf("\n")
+    const turns = new Map<string, { metric: ReturnType<typeof startTurnMetrics>; started: boolean; settled: boolean }>(timing ? models.map((model) => [model, {
+        metric: startTurnMetrics(model, timing.surface, timing.recordedAt === undefined ? "text" : "recorded_text", timing.recordedAt),
+        started: false,
+        settled: false,
+    }] as const) : [])
+    const paintCallbacks: Array<() => void> = []
+    const afterPaint = (callback: () => void) => {
+        // Run after a paint opportunity. Flush on a timer when frames are throttled in a hidden tab.
+        paintCallbacks.push(callback)
+        if (paintCallbacks.length !== 1) return
+        let flushed = false
+        const flush = () => {
+            if (flushed) return
+            flushed = true
+            clearTimeout(timer)
+            for (const fn of paintCallbacks.splice(0)) fn()
         }
-        if (done) break
+        const timer = setTimeout(flush, 250)
+        requestAnimationFrame(() => requestAnimationFrame(flush))
     }
-    if (buffer.trim()) onEvent(JSON.parse(buffer) as ChatStreamEvent)
+    const settle = (turn: NonNullable<ReturnType<typeof turns.get>>, outcome: TurnOutcome) => {
+        if (turn.settled) return
+        turn.settled = true
+        if (turn.started || outcome === "success") afterPaint(() => turn.metric.finish(outcome))
+        else turn.metric.finish(outcome)
+    }
+    const dispatch = (event: ChatStreamEvent) => {
+        onEvent(event)
+        const turn = "model" in event && event.model ? turns.get(event.model) : undefined
+        if (event.type === "delta" && turn && !turn.started && event.text.trim()) {
+            turn.started = true
+            afterPaint(turn.metric.firstResponse)
+        } else if (event.type === "done" && turn) {
+            const reason = event.metrics.finishReason
+            settle(turn, !turn.started ? "empty_output" : reason === "length" || reason === "content-filter" ? "partial_output" : "success")
+        } else if (event.type === "error") {
+            const affected = turn ? [turn] : turns.values()
+            for (const item of affected) {
+                settle(item, event.scope === "retrieval" ? "retrieval_error" : event.code === "timeout" ? "timeout" :
+                    event.code === "empty_output" ? "empty_output" : item.started || event.partial ? "partial_output" : "error")
+            }
+        }
+    }
+    try {
+        const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ models, messages }),
+            signal,
+            cache: "no-store",
+        })
+        if (!response.ok || !response.body) {
+            const data = await response.json().catch(() => null)
+            throw new Error(typeof data?.error === "string" ? data.error : `The request failed (HTTP ${response.status}).`)
+        }
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ""
+        for (;;) {
+            const { value, done } = await reader.read()
+            buffer += decoder.decode(value, { stream: !done })
+            let newline = buffer.indexOf("\n")
+            while (newline >= 0) {
+                const line = buffer.slice(0, newline).trim()
+                buffer = buffer.slice(newline + 1)
+                if (line) dispatch(JSON.parse(line) as ChatStreamEvent)
+                newline = buffer.indexOf("\n")
+            }
+            if (done) break
+        }
+        if (buffer.trim()) dispatch(JSON.parse(buffer) as ChatStreamEvent)
+    } finally {
+        for (const turn of turns.values()) settle(turn, signal?.aborted ? "cancelled" : turn.started ? "partial_output" : "error")
+    }
 }
 
 /** Grade one answer against the live Vercel docs pages for its retrieved documents. */

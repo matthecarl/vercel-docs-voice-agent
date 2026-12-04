@@ -148,8 +148,8 @@ export interface HandoffTurn {
 
 const MAX_EMAIL_BODY = 1500
 
-/** A mailto: link carrying the conversation so the user does not have to retype it. */
-export function supportEmailHref(email: string | null, turns: HandoffTurn[]): string {
+/** The conversation as a plain-text message, so the user does not have to retype it. */
+export function supportEmailBody(turns: HandoffTurn[]): string {
     const lines = ["Hi, I asked the Zeit Docs assistant about Vercel and still need help.", ""]
     for (const turn of turns.slice(-3)) {
         lines.push(`Question: ${turn.question}`)
@@ -160,7 +160,13 @@ export function supportEmailHref(email: string | null, turns: HandoffTurn[]): st
         lines.push("")
     }
     lines.push("What I still need:", "")
-    const body = lines.join("\n").slice(0, MAX_EMAIL_BODY)
-    const query = `subject=${encodeURIComponent("Help with a Vercel docs question")}&body=${encodeURIComponent(body)}`
+    return lines.join("\n").slice(0, MAX_EMAIL_BODY)
+}
+
+export const SUPPORT_EMAIL_SUBJECT = "Help with a Vercel docs question"
+
+/** A mailto: link carrying the conversation. */
+export function supportEmailHref(email: string | null, turns: HandoffTurn[]): string {
+    const query = `subject=${encodeURIComponent(SUPPORT_EMAIL_SUBJECT)}&body=${encodeURIComponent(supportEmailBody(turns))}`
     return `mailto:${email ? encodeURIComponent(email).replace(/%40/g, "@") : ""}?${query}`
 }

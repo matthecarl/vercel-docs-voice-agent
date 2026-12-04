@@ -51,9 +51,10 @@ export async function POST(request: Request) {
         recordModelUsage({
             operation: "speech",
             model: model.id,
-            ok: true,
+            ok: bytes.byteLength > 0,
+            providerMetadata: result.providerMetadata,
             latencyMs,
-            attributes: { characters: text.length, audio_bytes: bytes.byteLength, media_type: mediaType, voice },
+            attributes: { characters: text.length, audio_bytes: bytes.byteLength, media_type: mediaType, voice, error_code: bytes.byteLength ? undefined : "empty_output" },
         })
         return new Response(new Uint8Array(bytes), {
             headers: {
@@ -71,6 +72,7 @@ export async function POST(request: Request) {
             operation: "speech",
             model: model.id,
             ok: false,
+            cancelled: request.signal.aborted,
             latencyMs: Math.round(performance.now() - started),
             attributes: { error_code: failure.code },
         })

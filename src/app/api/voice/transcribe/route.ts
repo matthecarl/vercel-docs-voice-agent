@@ -7,6 +7,18 @@ export const maxDuration = 60
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024
 
+// The browser emits a canonical PCM WAV. Other formats use the provider's duration.
+function recordedWavSeconds(bytes: ArrayBuffer): number | undefined {
+    if (bytes.byteLength < 44) return
+    const header = new DataView(bytes)
+    if (header.getUint32(0) !== 0x52494646 || header.getUint32(8) !== 0x57415645 ||
+        header.getUint32(12) !== 0x666d7420 || header.getUint32(16, true) !== 16 ||
+        header.getUint16(20, true) !== 1 || header.getUint32(36) !== 0x64617461) return
+    const byteRate = header.getUint32(28, true)
+    const dataBytes = header.getUint32(40, true)
+    if (byteRate > 0 && dataBytes > 0 && dataBytes <= bytes.byteLength - 44) return dataBytes / byteRate
+}
+
 // POST /api/voice/transcribe (multipart: audio=<file>, model=<gateway transcription id>)
 // Speech-to-text for the pipeline voice mode. The browser sends one recorded
 // utterance (16 kHz mono WAV), so comparisons can reuse the identical audio.
@@ -30,26 +42,35 @@ export async function POST(request: Request) {
         return Response.json({ error: "The recording is too large. Keep questions under a minute." }, { status: 413, headers })
     }
 
-    const started = performance.now()
+    let started = performance.now()
     try {
+        const bytes = await audio.arrayBuffer()
+        started = performance.now()
         const result = await transcribe({
             model: getGateway().transcriptionModel(model.id),
-            audio: new Uint8Array(await audio.arrayBuffer()),
+            audio: new Uint8Array(bytes),
             maxRetries: 1,
             telemetry: modelTelemetry("transcription"),
             abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]),
         })
         const latencyMs = Math.round(performance.now() - started)
+        const text = result.text.trim()
         recordModelUsage({
             operation: "transcription",
             model: model.id,
-            ok: true,
+            ok: !!text,
+            providerMetadata: result.providerMetadata,
             latencyMs,
-            attributes: { audio_bytes: audio.size, audio_seconds: result.durationInSeconds, language: result.language },
+            attributes: {
+                audio_bytes: audio.size,
+                audio_seconds: recordedWavSeconds(bytes) ?? result.durationInSeconds,
+                language: result.language,
+                error_code: text ? undefined : "empty_output",
+            },
         })
         return Response.json(
             {
-                text: result.text.trim(),
+                text,
                 model: model.id,
                 provider: model.provider,
                 latencyMs,
@@ -64,6 +85,7 @@ export async function POST(request: Request) {
             operation: "transcription",
             model: model.id,
             ok: false,
+            cancelled: request.signal.aborted,
             latencyMs: Math.round(performance.now() - started),
             attributes: { error_code: failure.code },
         })

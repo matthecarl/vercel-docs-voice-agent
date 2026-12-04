@@ -64,7 +64,8 @@ interface GatewayTransportOptions {
     config: Experimental_RealtimeSessionOptions["sessionConfig"]
     playbackEnabled: boolean
     onEvent: (event: WireEvent) => void
-    onPlaybackChange?: (isPlaying: boolean) => void
+    onPlaybackChange?: (isPlaying: boolean, responseId?: string) => void
+    onAudioReceived?: (responseId: string) => void
     onBufferedSpeech?: () => void
     onOpen: () => void
     onClose: () => void
@@ -76,6 +77,7 @@ export class GatewayRealtimeTransport {
     readyState: RTCDataChannelState = "connecting"
     private session: GatewaySession
     private playbackEnabled: boolean
+    private audioResponseId?: string
     private activeResponse: string | null = null
     private interruptedResponses = new Set<string>()
     private completedResponses = new Set<string>()
@@ -114,10 +116,15 @@ export class GatewayRealtimeTransport {
                 buildSessionConfig: gatewayModel.buildSessionConfig.bind(gatewayModel),
                 parseServerEvent: (raw) => {
                     const event = gatewayModel.parseServerEvent(raw)
-                    return (Array.isArray(event) ? event : [event]).filter(
-                        (part) => part.type !== "audio-delta" ||
-                            (this.playbackEnabled && !this.interruptedResponses.has(part.responseId)),
-                    )
+                    return (Array.isArray(event) ? event : [event]).filter((part) => {
+                        if (part.type !== "audio-delta") return true
+                        if (this.interruptedResponses.has(part.responseId)) return false
+                        if (part.delta) {
+                            options.onAudioReceived?.(part.responseId)
+                            this.audioResponseId = part.responseId
+                        }
+                        return this.playbackEnabled
+                    })
                 },
             },
             api: { token: `/api/session/gateway?agent=${encodeURIComponent(options.agent)}` },
@@ -140,7 +147,7 @@ export class GatewayRealtimeTransport {
             }
         }, (isPlaying) => {
             if (this.readyState !== "open") return
-            options.onPlaybackChange?.(isPlaying)
+            options.onPlaybackChange?.(isPlaying, this.audioResponseId)
             if (!isPlaying) void this.replayAudio()
         })
     }
@@ -368,6 +375,9 @@ export class GatewayRealtimeTransport {
                 // Speech detection can acknowledge the leading frames of a replay.
                 this.stopAssistantOutput()
                 emit({ type: "input_audio_buffer.speech_started" })
+                break
+            case "speech-stopped":
+                emit({ type: "input_audio_buffer.speech_stopped" })
                 break
             case "input-transcription-completed":
                 emit({ type: "conversation.item.added", item: { id: event.itemId, type: "message", role: "user" } })

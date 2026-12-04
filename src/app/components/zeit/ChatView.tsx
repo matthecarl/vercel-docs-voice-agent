@@ -1,5 +1,6 @@
 "use client"
 
+import { startTurnMetrics } from "@/app/lib/client/turn-metrics"
 import React, { useEffect, useRef, useState } from "react"
 import {
     DEFAULT_REASONING_MODEL,
@@ -31,6 +32,7 @@ import {
     type TurnSignal,
 } from "@/app/lib/outcomes"
 import { sessionHistory, type SessionRecord } from "@/app/lib/client/history"
+import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { AnswerFeedbackButtons, EscalationCard, RatingBar } from "./SessionFeedback"
 import {
     AnswerMarkdown,
@@ -66,6 +68,7 @@ interface ChatTurn {
     id: string
     question: string
     voice?: VoiceInput
+    recordedAt?: number
     model: string
     provider: ProviderId
     label: string
@@ -136,7 +139,7 @@ export function ChatView() {
         setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch(turn) } : turn)))
     }
 
-    async function send(question: string, voiceInput?: VoiceInput) {
+    async function send(question: string, voiceInput?: VoiceInput, recordedAt?: number) {
         const text = question.trim()
         const selected = getReasoningModel(model)
         if (!text || busy || !selected) return
@@ -150,23 +153,45 @@ export function ChatView() {
         if (!startedAt) setStartedAt(new Date().toISOString())
         setTurns((current) => [
             ...current,
-            { id, question: text, voice: voiceInput, model: selected.id, provider: selected.provider, label: selected.label, retrieval: null, text: "", status: "pending" },
+            { id, question: text, voice: voiceInput, recordedAt, model: selected.id, provider: selected.provider, label: selected.label, retrieval: null, text: "", status: "pending" },
         ])
         setInput("")
         setBusy(true)
         const controller = new AbortController()
         abortRef.current = controller
+        // Kept beside the turn state so the finished answer can be saved to Results.
+        let answer = ""
+        let retrieval: RetrievalPayload | null = null
         try {
             await streamChat(
                 [selected.id],
                 [...history, { role: "user", content: text }],
                 (event) => {
-                    if (event.type === "retrieval") updateTurn(id, () => ({ retrieval: event }))
-                    else if (event.type === "delta") updateTurn(id, (turn) => ({ status: "streaming", text: turn.text + event.text }))
-                    else if (event.type === "done") updateTurn(id, () => ({ status: "done", metrics: event.metrics }))
-                    else if (event.type === "error") updateTurn(id, () => ({ status: "error", error: { code: event.code, message: event.message } }))
+                    if (event.type === "retrieval") {
+                        retrieval = event
+                        updateTurn(id, () => ({ retrieval: event }))
+                    } else if (event.type === "delta") {
+                        answer += event.text
+                        updateTurn(id, (turn) => ({ status: "streaming", text: turn.text + event.text }))
+                    } else if (event.type === "done") {
+                        updateTurn(id, () => ({ status: "done", metrics: event.metrics }))
+                        recordAnswer(
+                            { surface: "chat", question: text, documents: (retrieval as RetrievalPayload | null)?.documents ?? [], judge: storedJudge() },
+                            {
+                                kind: "text",
+                                model: selected.id,
+                                label: selected.label,
+                                answer,
+                                firstResponseMs: event.metrics.timeToFirstTokenMs,
+                                totalMs: event.metrics.totalMs,
+                                costUsd: event.metrics.costUsd,
+                                outputTokens: event.metrics.outputTokens,
+                            },
+                        )
+                    } else if (event.type === "error") updateTurn(id, () => ({ status: "error", error: { code: event.code, message: event.message } }))
                 },
                 controller.signal,
+                { surface: "chat", recordedAt },
             )
             updateTurn(id, (turn) => (turn.status === "pending" || turn.status === "streaming" ? { status: "error", error: { message: "The answer ended unexpectedly." } } : {}))
         } catch (failure) {
@@ -181,14 +206,15 @@ export function ChatView() {
         }
     }
 
-    async function onRecorded(wav: Blob) {
+    async function onRecorded(wav: Blob, recordedAt: number) {
         setVoiceError(null)
         setTranscribing(true)
         try {
             const result = await transcribeRecording(wav, sttModel)
             if (!result.text.trim()) throw new Error("No speech was recognized. Try again.")
-            await send(result.text, { model: result.model, latencyMs: result.latencyMs })
+            await send(result.text, { model: result.model, latencyMs: result.latencyMs }, recordedAt)
         } catch (failure) {
+            startTurnMetrics(model, "chat", "recorded_text", recordedAt).finish("transcription_error")
             setVoiceError(failure instanceof Error ? failure.message : "Transcription failed.")
         } finally {
             setTranscribing(false)
@@ -391,7 +417,7 @@ export function ChatView() {
                                         <div className="answer-foot">
                                             {turn.metrics && <AnswerMetricsList metrics={turn.metrics} />}
                                             {turn.status === "done" && turn.text && (
-                                                <SpeakButton text={turn.text} model={ttsModel} voice={voice} autoPlay={speakReplies && turn.id === latestId} />
+                                                <SpeakButton text={turn.text} model={ttsModel} voice={voice} surface="chat" recordedAt={turn.recordedAt} autoPlay={speakReplies && turn.id === latestId} />
                                             )}
                                             {turn.retrieval && <SourcesPanel retrieval={turn.retrieval} answerText={turn.text} />}
                                             {turn.status === "done" && turn.text && (
@@ -426,7 +452,7 @@ export function ChatView() {
                 >
                     {voiceError && <p className="notice notice-error composer-inner mb-2" role="alert">{voiceError}</p>}
                     <div className="composer-inner">
-                        <RecordButton onRecorded={(wav) => void onRecorded(wav)} disabled={busy || transcribing} label={transcribing ? "Transcribing…" : "Speak"} />
+                        <RecordButton onRecorded={(wav, recordedAt) => void onRecorded(wav, recordedAt)} disabled={busy || transcribing} label={transcribing ? "Transcribing…" : "Speak"} />
                         <textarea
                             className="control flex-1"
                             rows={1}
@@ -456,7 +482,9 @@ export function ChatView() {
                         <div className="composer-inner composer-meta">
                             {finished.length > 0 ? (
                                 <RatingBar
-                                    value={rating?.value ?? null}
+                                    // Asks again once another answer comes in after the last rating.
+                                    value={rating && rating.atTurn === finished.length ? rating.value : null}
+                                    hideWhenRated
                                     onRate={rate}
                                     onContact={latestTurn && !busy ? () => setContactTurnId(latestTurn.id) : undefined}
                                 />

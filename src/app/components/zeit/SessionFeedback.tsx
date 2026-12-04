@@ -1,8 +1,9 @@
 "use client"
 
-import React from "react"
+import React, { useState } from "react"
 import {
     SESSION_RATINGS,
+    supportEmailBody,
     supportEmailHref,
     supportLinks,
     type AnswerFeedback,
@@ -20,6 +21,7 @@ export function RatingBar({
     prompt = "How are we doing?",
     thanks = "Thanks for rating this session.",
     label = "Rate this session",
+    hideWhenRated = false,
 }: {
     value: SessionRating | null
     onRate: (rating: SessionRating) => void
@@ -27,7 +29,15 @@ export function RatingBar({
     prompt?: string
     thanks?: string
     label?: string
+    /** Once rated, drop the prompt and options (the caller passes null again to ask again). */
+    hideWhenRated?: boolean
 }) {
+    const contact = onContact && (
+        <button type="button" className="feedback-link" onClick={onContact}>
+            Talk to a person
+        </button>
+    )
+    if (value && hideWhenRated) return contact ? <div className="feedback-bar">{contact}</div> : null
     return (
         <div className="feedback-bar" role="group" aria-label={label}>
             <span className="feedback-prompt">{value ? thanks : prompt}</span>
@@ -45,11 +55,7 @@ export function RatingBar({
                     </button>
                 ))}
             </span>
-            {onContact && (
-                <button type="button" className="feedback-link" onClick={onContact}>
-                    Talk to a person
-                </button>
-            )}
+            {contact}
         </div>
     )
 }
@@ -96,27 +102,79 @@ export function EscalationCard({
 }) {
     const support = supportLinks()
     const reason = REASON_ORDER.find((candidate) => reasons.includes(candidate))
+    const [copied, setCopied] = useState<boolean | null>(null)
+
+    // mailto: alone fails silently when no mail app is set up, so the message is always copied too.
+    async function copyConversation() {
+        try {
+            await navigator.clipboard.writeText(supportEmailBody(turns))
+            setCopied(true)
+        } catch {
+            setCopied(false)
+        }
+    }
+
     if (escalated) {
+        const emailTitle = support.email
+            ? `An email to ${support.email} should open in your mail app.`
+            : copied
+              ? "Conversation copied."
+              : "Couldn’t copy the conversation."
+        const emailText = support.email
+            ? copied
+                ? "If nothing opened, the message is also on your clipboard: paste it into an email to that address."
+                : "If nothing opened, write to that address and describe your question."
+            : copied
+              ? `Paste it into a request on the support page that just opened, so a person can pick up from here.`
+              : "Open the support page and describe your question, so a person can pick up from here."
         return (
             <aside className="escalation-card" role="status" aria-live="polite">
-                <p className="escalation-title">
-                    {escalated === "email" ? "Your email to support is ready in your mail app." : "Support opened in a new tab."}
+                <p className="escalation-title">{escalated === "email" ? emailTitle : "Support opened in a new tab."}</p>
+                <p className="escalation-text">
+                    {escalated === "email" ? emailText : "A person can pick up from here."} You can keep asking questions in the meantime.
                 </p>
-                <p className="escalation-text">A person can pick up from here. You can keep asking questions in the meantime.</p>
             </aside>
         )
     }
     return (
         <aside className="escalation-card" role="region" aria-label="Get help from a person">
             <p className="escalation-title">{reason ? REASON_COPY[reason] : "Need more help?"}</p>
-            <p className="escalation-text">Would you like to talk to a person, or send an email with this conversation?</p>
+            <p className="escalation-text">
+                {support.email
+                    ? "Would you like to talk to a person, or send an email with this conversation?"
+                    : "Would you like to talk to a person, or copy this conversation to send to support?"}
+            </p>
             <div className="escalation-actions">
                 <a className="btn btn-primary" href={support.phone ? `tel:${support.phone.replace(/[^+0-9]/g, "")}` : support.personUrl} target={support.phone ? undefined : "_blank"} rel="noopener noreferrer" onClick={() => onEscalate("person")}>
                     {support.phone ? `Call ${support.phone}` : "Talk to a person"}
                 </a>
-                <a className="btn btn-soft" href={supportEmailHref(support.email, turns)} onClick={() => onEscalate("email")}>
-                    Send an email
-                </a>
+                {support.email ? (
+                    <a
+                        className="btn btn-soft"
+                        href={supportEmailHref(support.email, turns)}
+                        onClick={() => {
+                            void copyConversation()
+                            onEscalate("email")
+                        }}
+                    >
+                        Send an email
+                    </a>
+                ) : (
+                    // No support address configured: a blank-recipient mailto goes nowhere, so copy the
+                    // conversation and open the support page to paste it into.
+                    <a
+                        className="btn btn-soft"
+                        href={support.personUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => {
+                            void copyConversation()
+                            onEscalate("email")
+                        }}
+                    >
+                        Copy conversation for support
+                    </a>
+                )}
                 <button type="button" className="btn btn-ghost" onClick={onDismiss}>
                     Keep chatting
                 </button>

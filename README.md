@@ -70,7 +70,7 @@ Configure server-side variables in an untracked `.env.local`. Never put keys in 
 | `DEMO_PASSWORD_ENABLED` | Optional. `false` makes the app shell and search public |
 | `DEMO_ACCESS_BYPASS` | Optional. Exactly `true` turns the demo login off everywhere, including paid model routes |
 | `NEXT_PUBLIC_SUPPORT_URL` | Optional. HTTPS page for **Talk to a person**, default `https://vercel.com/help` |
-| `NEXT_PUBLIC_SUPPORT_EMAIL` | Optional. Recipient for **Send an email**; unset leaves the recipient blank in the user's mail app |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | Optional. Recipient for **Send an email** (also copies the conversation to the clipboard in case no mail app opens); unset replaces it with **Copy conversation for support**, which copies the conversation and opens the support page |
 | `NEXT_PUBLIC_SUPPORT_PHONE` | Optional. When set, **Talk to a person** becomes a `tel:` link |
 
 ```sh
@@ -83,7 +83,7 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/docs/search?q=` | Hybrid (BM25 + semantic, RRF) search of `vercel-docs`; returns ranked documents with titles, URLs, and passages |
+| `GET /api/docs/search?q=` | Hybrid search (semantic and BM25, weighted 70/30) of `vercel-docs`; returns ranked documents with titles, URLs, and passages |
 | `POST /api/chat` | `{ models: string[1..4], messages }` → NDJSON stream: `retrieval`, then per-model `start` / `delta` / `done` (metrics) / `error`, then `end` |
 | `POST /api/voice/transcribe` | Multipart `audio` + `model` → transcript with latency |
 | `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |
@@ -92,6 +92,25 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 | `POST /api/outcomes` | `{ sessionId, surface, event: "rating" \| "answer_feedback" \| "escalation" \| "outcome", value, model, questions }` → 204; records a `zeit.outcome` span |
 
 Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session; without it (for example the EDOT `--require` build), each turn is its own trace, correlated by `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
+
+## Vercel custom metrics
+
+Open **Observability → Custom Metrics** after the deployment has handled traffic, or run `vercel metrics schema` from the linked project. Use p50/p95 for durations and the mean of the 0/1 samples for rates. Check sample counts, and filter by mode, model, outcome, or transport before comparing.
+
+| Metrics | Measurement source |
+| --- | --- |
+| `gateway.duration_ms`, `gateway.ttft_ms`, `gateway.error_rate`, `gateway.fallback_rate` | AI SDK call boundaries in chat, grading, transcription, and speech. The fallback rate uses responses carrying Gateway attempt data. |
+| `retrieval.duration_ms`, `retrieval.search_took_ms`, `retrieval.search_overhead_ms`, `retrieval.error_rate`, `retrieval.empty_context_rate` | One sample per shared `vercel-docs` lookup. Search overhead is the app's Elasticsearch client elapsed time minus the response's `took`. |
+| `voice.stt_ms`, `voice.stt_realtime_factor`, `voice.tts_ms` | Pipeline STT and TTS calls. The real-time factor uses the input WAV duration or the duration reported by the provider. |
+| `voice.realtime_connect_ms`, `voice.realtime_connect_error_rate`, `voice.realtime_first_audio_ms`, `voice.playback_start_delay_ms`, `voice.realtime_tool_ms` | Browser connection, audio, and tool events. Raw audio arrival is available on Gateway WebSocket. Direct WebRTC uses observed playback, so first audio arrival and the arrival-to-playback gap are absent on that route. |
+| `zeit.voice_switch.success`, `zeit.voice_switch.failure`, `zeit.voice_switch.first_audio_ms` | Sum the 0/1 outcomes for switches attempted while connected. Group by `from_model` or `to_model`. First-audio latency is sampled separately when the new voice produces audio. |
+| `turn.first_response_ms`, `turn.completion_ms`, `turn.success_rate`, `turn.cancel_rate` | Text uses the browser's next paint opportunity. Audio uses playback start and drain. Compare records voice generation and playback under separate modes. Cancellations have their own rate and are excluded from the success rate. |
+
+Browser events reuse `/api/telemetry`. Metric samples carry timings and bounded labels. Use the existing traces for individual requests and realtime tool calls.
+
+The labeled retrieval eval uses [scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json). Run the current ranking variant with `node --env-file=.env.local scripts/vercel-docs-eval.mjs --variants linear_70`. Hit@10 and MRR@10 use the queries with at least one expected page present, with incomplete or failed searches counted as misses. Index coverage and the search error rate are published alongside the scores.
+
+For STT word error rate, run `node scripts/voice-wer-eval.mjs <labeled-transcripts.json>` on records with `model`, `reference`, and `hypothesis` strings. Each model's rate is total word edits divided by total reference words. Add `--metrics-url <app-url>` to either eval command to publish numeric scores. Publishing requires the same `METRICS_EVAL_TOKEN` in the script environment and target app, plus `DEMO_PASSWORD` when demo access is gated.
 
 ## Validation
 

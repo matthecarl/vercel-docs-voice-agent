@@ -50,7 +50,8 @@ function getClient() {
 }
 
 async function downloadPages() {
-    const response = await fetch(SOURCE_URL)
+    // Without this header vercel.com answers 413 CONTENT_TOO_LARGE for the 13 MB file.
+    const response = await fetch(SOURCE_URL, { headers: { Accept: "text/markdown" } })
     if (!response.ok) throw new Error(`Download failed: ${response.status}`)
     const parts = (await response.text()).split(SEPARATOR)
     // parts = [preamble, frontmatter1, body1, frontmatter2, body2, ...]

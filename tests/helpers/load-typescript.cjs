@@ -1,4 +1,4 @@
-/* global require, module, __dirname, console, URL, Buffer, Headers, Request, Response, ReadableStream, TextDecoder, TextEncoder, AbortSignal, performance */
+/* global require, module, __dirname, console, URL, Buffer, Headers, Request, Response, ReadableStream, TextDecoder, TextEncoder, AbortSignal, performance, setTimeout, clearTimeout */
 const fs = require("node:fs")
 const path = require("node:path")
 const vm = require("node:vm")
@@ -27,6 +27,8 @@ module.exports = function loadTypeScript(file, { dependencies = {}, env = {}, gl
         TextEncoder,
         AbortSignal,
         performance,
+        setTimeout: (...args) => setTimeout(...args).unref(),
+        clearTimeout,
         fetch() {
             throw new Error("Unexpected network request")
         },

@@ -10,6 +10,8 @@ import { OutcomeBars, QualityBars, QualityScatter, type OutcomeRow } from "./Eva
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`)
 const OUTCOMES: SessionOutcome[] = ["resolved", "escalated", "unresolved", "open"]
 const SURFACE_SUFFIX: Record<string, string> = { realtime: " (voice)", compare: " (Compare voice)" }
+// Answers from Chat and live Realtime voice are kept apart from Compare runs of the same model.
+const ANSWER_SURFACE_SUFFIX: Record<string, string> = { compare: "", chat: " (Chat)", realtime: " (live voice)" }
 
 function byQuality(a: ModelSummary, b: ModelSummary) {
     return (b.medianScore ?? -1) - (a.medianScore ?? -1) || (a.medianFirstResponseMs ?? Infinity) - (b.medianFirstResponseMs ?? Infinity)
@@ -24,7 +26,9 @@ function confirmClear(what: string, clear: () => void) {
 export function ResultsView() {
     const records = useStoredList(evalHistory)
     const sessions = useStoredList(sessionHistory)
-    const models = summarizeByModel(records).sort(byQuality)
+    const models = summarizeByModel(records)
+        .map((model) => ({ ...model, label: `${model.label}${ANSWER_SURFACE_SUFFIX[model.surface] ?? ""}` }))
+        .sort(byQuality)
     const graded = records.filter((record) => record.verdict !== null)
     const questions = new Set(records.map((record) => record.question.trim().toLowerCase())).size
 
@@ -86,7 +90,7 @@ export function ResultsView() {
                         </div>
                     </div>
                     {!records.length ? (
-                        <p className="notice">No answers yet. Run a question in Compare and each model&apos;s answer, metrics, and grade appear here.</p>
+                        <p className="notice">No answers yet. Ask a question in Compare, Chat, or Realtime voice and each model&apos;s answer, metrics, and grade appear here.</p>
                     ) : (
                         <>
                             <dl className="stat-tiles">
@@ -156,7 +160,8 @@ export function ResultsView() {
                             </div>
                             <p className="field-hint">
                                 Resolved is the share of graded answers judged correct. Cost per resolved answer appears once every answer for a model reported a cost and was graded;
-                                voice models do not report cost through the realtime API.
+                                voice models do not report cost through the realtime API. Chat and live voice answers are graded with the judge set under Grading in Compare.
+                                Live voice first response runs from the end of your speech to the first audio played.
                             </p>
                         </>
                     )}
