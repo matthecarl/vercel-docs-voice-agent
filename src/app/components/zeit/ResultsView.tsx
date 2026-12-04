@@ -9,6 +9,7 @@ import { OutcomeBars, QualityBars, QualityScatter, type OutcomeRow } from "./Eva
 
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`)
 const OUTCOMES: SessionOutcome[] = ["resolved", "escalated", "unresolved", "open"]
+const SURFACE_SUFFIX: Record<string, string> = { realtime: " (voice)", compare: " (Compare voice)" }
 
 function byQuality(a: ModelSummary, b: ModelSummary) {
     return (b.medianScore ?? -1) - (a.medianScore ?? -1) || (a.medianFirstResponseMs ?? Infinity) - (b.medianFirstResponseMs ?? Infinity)
@@ -35,7 +36,7 @@ export function ResultsView() {
         const key = `${session.surface}:${session.model ?? "unknown"}`
         const row = outcomeRows.get(key) ?? {
             key,
-            label: `${session.modelLabel ?? session.model ?? "Unknown"}${session.surface === "realtime" ? " (voice)" : ""}`,
+            label: `${session.modelLabel ?? session.model ?? "Unknown"}${SURFACE_SUFFIX[session.surface] ?? ""}`,
             counts: { resolved: 0, escalated: 0, unresolved: 0, open: 0 },
             rated: 0,
             great: 0,

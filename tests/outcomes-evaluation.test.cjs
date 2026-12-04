@@ -287,6 +287,7 @@ test("outcome events accept only known signals and never question text", async (
     assert.equal((await post(valid)).status, 204)
     assert.equal((await post({ ...valid, event: "escalation", value: "email", model: null })).status, 204)
     assert.equal((await post({ ...valid, event: "outcome", value: "resolved", surface: "realtime" })).status, 204)
+    assert.equal((await post({ ...valid, event: "rating", value: "bad", surface: "compare", model: "elevenlabs", questions: 1 })).status, 204, "Compare voice ratings are accepted")
     for (const body of [
         { ...valid, value: "amazing" },
         { ...valid, event: "rating", value: "helpful" },
@@ -299,7 +300,8 @@ test("outcome events accept only known signals and never question text", async (
     ]) {
         assert.equal((await post(body)).status, 400, JSON.stringify(body))
     }
-    assert.equal(spans.length, 3)
+    assert.equal(spans.length, 4)
+    assert.equal(spans[3].options.attributes["zeit.surface"], "compare")
     assert.equal(spans[0].name, "zeit.outcome")
     assert.equal(spans[0].options.attributes["zeit.outcome.value"], "great")
     assert.equal(spans[0].options.attributes["gen_ai.conversation.id"], "abc123")

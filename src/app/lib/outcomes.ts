@@ -9,7 +9,8 @@ export type AnswerFeedback = "helpful" | "not_helpful"
 export type EscalationChannel = "person" | "email"
 export type SessionOutcome = "resolved" | "escalated" | "unresolved" | "open"
 export type EscalationReason = "unknown_answer" | "not_helpful" | "bad_rating" | "repeated_questions"
-export type OutcomeSurface = "chat" | "realtime"
+/** Chat, a live Realtime voice session, or one voice model's answer in Compare. */
+export type OutcomeSurface = "chat" | "realtime" | "compare"
 
 export const SESSION_RATINGS: { id: SessionRating; label: string }[] = [
     { id: "great", label: "Great" },
@@ -27,6 +28,7 @@ export const OUTCOME_LABELS: Record<SessionOutcome, string> = {
 export const isSessionRating = (value: unknown): value is SessionRating => value === "great" || value === "fine" || value === "bad"
 export const isAnswerFeedback = (value: unknown): value is AnswerFeedback => value === "helpful" || value === "not_helpful"
 export const isEscalationChannel = (value: unknown): value is EscalationChannel => value === "person" || value === "email"
+export const isOutcomeSurface = (value: unknown): value is OutcomeSurface => value === "chat" || value === "realtime" || value === "compare"
 export const isSessionOutcome = (value: unknown): value is SessionOutcome =>
     value === "resolved" || value === "escalated" || value === "unresolved" || value === "open"
 

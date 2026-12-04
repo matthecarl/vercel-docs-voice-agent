@@ -12,11 +12,25 @@ import {
     type SessionRating,
 } from "@/app/lib/outcomes"
 
-/** "How are we doing?" for the whole session: Great, Fine, or Bad. */
-export function RatingBar({ value, onRate, onContact }: { value: SessionRating | null; onRate: (rating: SessionRating) => void; onContact?: () => void }) {
+/** "How are we doing?" for the whole session (or one Compare answer): Great, Fine, or Bad. */
+export function RatingBar({
+    value,
+    onRate,
+    onContact,
+    prompt = "How are we doing?",
+    thanks = "Thanks for rating this session.",
+    label = "Rate this session",
+}: {
+    value: SessionRating | null
+    onRate: (rating: SessionRating) => void
+    onContact?: () => void
+    prompt?: string
+    thanks?: string
+    label?: string
+}) {
     return (
-        <div className="feedback-bar" role="group" aria-label="Rate this session">
-            <span className="feedback-prompt">{value ? "Thanks for rating this session." : "How are we doing?"}</span>
+        <div className="feedback-bar" role="group" aria-label={label}>
+            <span className="feedback-prompt">{value ? thanks : prompt}</span>
             <span className="feedback-options">
                 {SESSION_RATINGS.map((rating) => (
                     <button

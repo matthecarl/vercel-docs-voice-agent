@@ -1,7 +1,7 @@
 import { trace } from "@opentelemetry/api"
 import type { Attributes } from "@opentelemetry/api"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
-import { isAnswerFeedback, isEscalationChannel, isSessionOutcome, isSessionRating } from "@/app/lib/outcomes"
+import { isAnswerFeedback, isEscalationChannel, isOutcomeSurface, isSessionOutcome, isSessionRating } from "@/app/lib/outcomes"
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
 const tracer = trace.getTracer("zeit-docs-outcomes")
@@ -14,7 +14,7 @@ const VALUE_CHECKS: Record<string, (value: unknown) => boolean> = {
 }
 
 // POST /api/outcomes
-// { sessionId, surface: "chat" | "realtime", event: "rating" | "answer_feedback" | "escalation" | "outcome", value, model, questions }
+// { sessionId, surface: "chat" | "realtime" | "compare", event: "rating" | "answer_feedback" | "escalation" | "outcome", value, model, questions }
 // Records one session outcome signal as a `zeit.outcome` span and a
 // `[zeit.outcome]` log line, so resolution, escalation, and rating rates can be
 // charted per model alongside cost and latency. No question or answer text is accepted.
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const valid =
         typeof sessionId === "string" &&
         /^[A-Za-z0-9_-]{4,64}$/.test(sessionId) &&
-        (surface === "chat" || surface === "realtime") &&
+        isOutcomeSurface(surface) &&
         typeof event === "string" &&
         event in VALUE_CHECKS &&
         VALUE_CHECKS[event](value) &&

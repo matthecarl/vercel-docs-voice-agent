@@ -19,6 +19,7 @@ import {
     formatCost,
     formatMs,
     formatTokens,
+    sendOutcomeEvent,
     streamChat,
     transcribeRecording,
     type AnswerMetrics,
@@ -43,7 +44,9 @@ import {
     usePersistentState,
 } from "./ModelUi"
 import { DEFAULT_JUDGE_MODEL, VERDICT_LABELS, type AnswerGrade, type AnswerKind, type EvalRecord, type Verdict } from "@/app/lib/evaluation"
-import { evalHistory, newRecordId } from "@/app/lib/client/history"
+import { evalHistory, newRecordId, sessionHistory } from "@/app/lib/client/history"
+import { looksUnanswered, sessionOutcome, type SessionRating } from "@/app/lib/outcomes"
+import { RatingBar } from "./SessionFeedback"
 import { QualityBars, QualityScatter, type QualityBar, type ScatterPoint } from "./EvalCharts"
 import { EXAMPLE_QUESTIONS } from "./ChatView"
 import { buildVoicePrompt, initialVoiceState, runVoiceModel, toVoicePcm, type VoiceRunState } from "@/app/lib/client/voiceCompare"
@@ -88,6 +91,8 @@ interface Run {
     retrievalError: string | null
     results: Record<string, ModelResult>
     voice: Record<string, VoiceRunState>
+    /** Great / Fine / Bad given to each voice model's answer in this run. */
+    voiceRatings: Record<string, SessionRating>
     grades: Record<string, GradeState>
     /** Judge used for this run's grades, or null when grading was off. */
     judge: string | null
@@ -197,6 +202,37 @@ export function CompareView() {
     function toggleVoice(id: string, checked: boolean) {
         if (checked && selectedVoice.length < MAX_COMPARE_MODELS) setSelectedVoice([...selectedVoice, id])
         if (!checked && totalSelected > 1) setSelectedVoice(selectedVoice.filter((candidate) => candidate !== id))
+    }
+
+    /**
+     * Rate one voice model's answer. Each (run, voice model) pair is its own
+     * one-question session in Results and in the `zeit.outcome` log, under the
+     * "compare" surface so it never mixes with live Realtime sessions.
+     */
+    function rateVoice(profile: string, value: SessionRating) {
+        if (!run) return
+        const state = run.voice[profile]
+        const option = VOICE_MODELS.find((model) => model.id === profile)
+        const sessionId = `${run.id}-${profile}`.slice(0, 64)
+        const unanswered = looksUnanswered(state?.transcript ?? "", run.retrieval?.documents.length ?? 0)
+        const now = new Date().toISOString()
+        setRun((current) => (current && current.id === run.id ? { ...current, voiceRatings: { ...current.voiceRatings, [profile]: value } } : current))
+        sessionHistory.upsert({
+            id: sessionId,
+            surface: "compare",
+            startedAt: sessionHistory.read().find((record) => record.id === sessionId)?.startedAt ?? now,
+            updatedAt: now,
+            model: profile,
+            modelLabel: option?.label ?? profile,
+            questions: 1,
+            helpful: 0,
+            notHelpful: 0,
+            unanswered: unanswered ? 1 : 0,
+            rating: value,
+            escalation: null,
+            outcome: sessionOutcome({ turns: [{ unanswered }], rating: value, escalated: false }),
+        })
+        sendOutcomeEvent({ sessionId, surface: "compare", event: "rating", value, model: profile, questions: 1 })
     }
 
     function patchVoice(profile: string, state: VoiceRunState) {
@@ -317,6 +353,7 @@ export function CompareView() {
             retrievalError: null,
             results: Object.fromEntries(models.map((model) => [model, { model, text: "", status: "pending" }])),
             voice: Object.fromEntries(voiceModels.map((profile) => [profile, initialVoiceState()])),
+            voiceRatings: {},
         })
         setBusy(true)
         const controller = new AbortController()
@@ -784,6 +821,17 @@ export function CompareView() {
                                                     {state.metrics.inputTokens !== null && <div className="metric"><dt>Tokens</dt><dd>{formatTokens(state.metrics.inputTokens)} in / {formatTokens(state.metrics.outputTokens)} out</dd></div>}
                                                 </dl>
                                                 <GradePanel state={run.grades[gradeKey("voice", profile)]} />
+                                            </div>
+                                        )}
+                                        {state.status === "done" && (
+                                            <div className="answer-foot">
+                                                <RatingBar
+                                                    value={run.voiceRatings[profile] ?? null}
+                                                    onRate={(value) => rateVoice(profile, value)}
+                                                    prompt="How did this voice model do?"
+                                                    thanks="Thanks for rating this answer."
+                                                    label={`Rate ${option?.label ?? profile}`}
+                                                />
                                             </div>
                                         )}
                                     </article>
