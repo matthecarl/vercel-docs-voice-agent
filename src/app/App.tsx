@@ -31,7 +31,7 @@ function Shell() {
     const shellRef = useRef<HTMLDivElement>(null)
     const searchParams = useSearchParams()
     const requested = searchParams?.get("view")
-    const [view, setView] = useState<AppView>(isAppView(requested) ? requested : "chat")
+    const [view, setView] = useState<AppView>(isAppView(requested) ? requested : "realtime")
 
     useEffect(() => {
         const viewport = window.visualViewport
@@ -54,7 +54,7 @@ function Shell() {
     function changeView(next: AppView) {
         setView(next)
         const url = new URL(window.location.href)
-        if (next === "chat") url.searchParams.delete("view")
+        if (next === "realtime") url.searchParams.delete("view")
         else url.searchParams.set("view", next)
         window.history.replaceState(window.history.state, "", url)
     }
