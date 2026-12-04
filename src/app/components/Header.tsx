@@ -2,14 +2,15 @@ import React from "react"
 import Link from "next/link"
 import { VercelMark } from "./zeit/ModelUi"
 
-export type AppView = "chat" | "realtime" | "results" | "compare" | "evals"
-export type AdminView = Extract<AppView, "results" | "compare" | "evals">
+export type AppView = "chat" | "realtime" | "results" | "compare" | "evals" | "task-outcomes"
+export type AdminView = Extract<AppView, "results" | "compare" | "evals" | "task-outcomes">
 
 /** Tools for evaluating models, grouped under Admin. Their ?view= links keep working. */
 export const ADMIN_VIEWS: { id: AdminView; label: string }[] = [
     { id: "results", label: "Results" },
     { id: "compare", label: "Compare" },
     { id: "evals", label: "Evals" },
+    { id: "task-outcomes", label: "Task outcomes" },
 ]
 
 const PRIMARY_VIEWS: { id: Exclude<AppView, AdminView>; label: string }[] = [

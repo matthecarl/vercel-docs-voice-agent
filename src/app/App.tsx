@@ -9,6 +9,7 @@ import { CompareView } from "./components/zeit/CompareView"
 import { EvalsView } from "./components/zeit/EvalsView"
 import { RealtimeView } from "./components/zeit/RealtimeView"
 import { ResultsView } from "./components/zeit/ResultsView"
+import { TaskOutcomesView } from "./components/zeit/TaskOutcomesView"
 
 function Loading() {
     return <div className="app-container py-12 text-sm text-[var(--text-secondary)]">Loading…</div>
@@ -82,6 +83,9 @@ function Shell() {
                 </div>
                 <div id="view-evals" role="tabpanel" aria-labelledby="tab-evals" className="view" hidden={view !== "evals"}>
                     {view === "evals" && <EvalsView />}
+                </div>
+                <div id="view-task-outcomes" role="tabpanel" aria-labelledby="tab-task-outcomes" className="view" hidden={view !== "task-outcomes"}>
+                    {view === "task-outcomes" && <TaskOutcomesView />}
                 </div>
             </div>
         </div>

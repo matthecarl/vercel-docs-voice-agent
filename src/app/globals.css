@@ -280,6 +280,33 @@ body {
 .escalation-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .6rem; }
 .realtime-feedback { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; padding-block: .4rem; }
 
+.task-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; padding-block: .4rem; font-size: .8rem; }
+.task-feedback .btn { min-height: 28px; padding: .12rem .65rem; font-size: .75rem; }
+.task-feedback .btn[aria-pressed="true"] { color: var(--surface); background: var(--foreground); }
+.task-feedback-status { color: var(--text-secondary); font-size: .75rem; }
+.task-feedback-status:empty { display: none; }
+.task-report { flex: 1; min-height: 0; overflow: auto; }
+.task-report-inner { display: grid; gap: 1rem; padding-block: clamp(1.25rem, 3vw, 2.25rem); }
+.task-report-header, .task-table-heading, .task-table-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.task-report-header h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; letter-spacing: -.035em; }
+.task-report-header p, .task-report-note { font-size: .82rem; line-height: 1.55; color: var(--text-secondary); }
+.task-report-login { max-width: 34rem; padding: 1rem; }
+.task-scorecard { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: .75rem; }
+.task-score { border-top: 2px solid var(--foreground); padding: 1rem; }
+.task-score h2, .task-table-heading h2 { font-size: .95rem; font-weight: 650; }
+.task-rates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .75rem; }
+.task-rate { font-size: .8rem; line-height: 1.6; }
+.task-rate + .task-rate { border-left: 1px solid var(--border); padding-left: 1rem; }
+.task-rate-value { font-size: clamp(1.65rem, 4vw, 2.3rem); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.055em; line-height: 1.25; }
+.task-table-heading, .task-table-pagination, .task-table-empty { padding: .8rem 1rem; }
+.task-table-scroll { overflow-x: auto; }
+.task-table { width: 100%; min-width: 48rem; font-size: .8rem; border-collapse: collapse; }
+.task-table th, .task-table td { padding: .65rem 1rem; border-top: 1px solid var(--border); text-align: left; vertical-align: top; }
+.task-table th { background: var(--muted); font-weight: 550; }
+.task-table td:not(:nth-child(3)) { white-space: nowrap; }
+.task-table code, .task-row-detail { overflow-wrap: anywhere; }
+.task-row-detail, .task-table-pagination, .task-table-empty { color: var(--text-secondary); font-size: .75rem; }
+
 /* ---- Grades and charts ------------------------------------------------------ */
 .grade { border-top: 1px solid var(--border); padding-top: .5rem; display: flex; flex-direction: column; gap: .35rem; font-size: .75rem; color: var(--text-secondary); }
 .grade-head { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }

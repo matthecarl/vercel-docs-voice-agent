@@ -181,6 +181,7 @@ export interface TranscriptionResult {
     latencyMs: number
     language: string | null
     durationSeconds: number | null
+    costUsd: number | null
 }
 
 export async function transcribeRecording(audio: Blob, model: string, signal?: AbortSignal): Promise<TranscriptionResult> {

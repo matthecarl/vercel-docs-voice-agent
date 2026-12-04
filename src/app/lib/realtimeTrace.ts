@@ -142,7 +142,15 @@ export class RealtimeTraceRecorder {
     private voiceTurn?: VoiceTurn
 
     constructor(
-        private readonly options: { traceSessionId: string; agent: string; send: Sender; now?: () => number; metric?: (event: Record<string, unknown>) => void },
+        private readonly options: {
+            traceSessionId: string
+            agent: string
+            send: Sender
+            now?: () => number
+            metric?: (event: Record<string, unknown>) => void
+            onVoiceTurnStart?: (startedAt: number) => void
+            onVoiceTurnResult?: (completedAt: number) => void
+        },
     ) {
         this.startedAt = this.now()
     }
@@ -163,9 +171,11 @@ export class RealtimeTraceRecorder {
     beginVoiceTurn(mode: VoiceTurn["mode"]) {
         if (this.ended || !this.options.metric) return
         this.finishVoiceTurn("cancelled")
-        this.voiceTurn = { startedAt: this.now(), mode, ignoredResponseId: this.activeResponse, timer: setTimeout(() => {
+        const startedAt = this.now()
+        this.voiceTurn = { startedAt, mode, ignoredResponseId: this.activeResponse, timer: setTimeout(() => {
             this.finishVoiceTurn(this.voiceTurn?.generated ? "playback_error" : "timeout")
         }, 120_000) }
+        this.report(() => this.options.onVoiceTurnStart?.(startedAt))
     }
 
     observeAudioReceived(responseId: string) {
@@ -282,6 +292,8 @@ export class RealtimeTraceRecorder {
                 else {
                     turn.responseId = id
                     turn.generated = true
+                    // The answer is available even when the browser has not drained its audio.
+                    this.report(() => this.options.onVoiceTurnResult?.(at))
                     if (turn.playbackEndedAt !== undefined) this.finishVoiceTurn("success")
                 }
             }

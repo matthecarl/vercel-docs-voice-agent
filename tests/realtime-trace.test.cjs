@@ -19,7 +19,7 @@ const T0 = Date.now() - 60_000
 // Modules run in a vm context; compare plain JSON copies across realms.
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
-function recorder(metric) {
+function recorder(metric, onVoiceTurnResult) {
     let now = T0
     const turns = []
     const sessions = []
@@ -28,6 +28,7 @@ function recorder(metric) {
         agent: "gemini",
         now: () => now,
         metric,
+        onVoiceTurnResult,
         send: { turn: (turn) => turns.push(turn), session: (session, final) => sessions.push({ session, final }) },
     })
     return { trace, turns, sessions, at: (ms) => { now = T0 + ms } }
@@ -67,7 +68,8 @@ test("a tool-calling turn reports request, first chunk, model end, and tool outp
 
 test("spoken turn timing spans retrieval, actual audio, and playback drain", () => {
     const metrics = []
-    const { trace, at } = recorder((event) => metrics.push(plain(event)))
+    const results = []
+    const { trace, at } = recorder((event) => metrics.push(plain(event)), (finished) => results.push(finished))
     at(100); trace.beginVoiceTurn("realtime")
     at(200); trace.observeServer({ type: "response.created", response: { id: "tool" } })
     at(215); trace.observeAudioReceived("tool")
@@ -76,12 +78,14 @@ test("spoken turn timing spans retrieval, actual audio, and playback drain", () 
     at(300); trace.observeServer({ type: "response.done", response: {
         id: "tool", status: "completed", output: [{ type: "function_call", call_id: "call", name: "searchVercelDocs" }],
     } })
+    assert.equal(results.length, 0, "tool preamble is not the completed task answer")
     at(500); trace.observeClient({ type: "conversation.item.create", item: { type: "function_call_output", call_id: "call", output: "{}" } })
     at(550); trace.observeServer({ type: "response.created", response: { id: "answer" } })
     at(600); trace.observeServer({ type: "response.output_audio_transcript.delta", delta: "A" })
     at(700); trace.observeAudioReceived("answer")
     at(750); trace.observePlayback("answer", "playing")
     at(900); trace.observeServer({ type: "response.done", response: { id: "answer", status: "completed", output: [] } })
+    assert.deepEqual(results, [T0 + 900], "feedback can appear as soon as the final answer is available")
     assert.equal(metrics.length, 0, "generation completion precedes playback completion")
     at(1400); trace.observePlayback("answer", "stopped")
     assert.deepEqual(metrics, [{

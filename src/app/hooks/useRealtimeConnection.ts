@@ -39,6 +39,8 @@ export function useRealtimeConnection({
     setSelectedAgentName,
     selectedAgentConfigSet,
     autoConnect = true,
+    onTaskTurnStart,
+    onTaskTurnEnd,
 }: UseRealtimeConnectionProps) {
     const [sessionStatus, setSessionStatus] = useState<SessionStatus>("DISCONNECTED")
     const [connectionError, setConnectionError] = useState<string | null>(null)
@@ -361,12 +363,16 @@ export function useRealtimeConnection({
             : undefined
         routeAgentRef.current = agentName
         traceRef.current?.end("replaced")
+        const taskModel = route?.model ?? agentName
         const voiceTrace = new RealtimeTraceRecorder({
             traceSessionId: uuidv4(),
             agent: agentName,
+            onVoiceTurnStart: (startedAt) => onTaskTurnStart?.(taskModel, startedAt),
+            onVoiceTurnResult: (completedAt) => onTaskTurnEnd?.(taskModel, true, completedAt),
             metric: (event) => {
                 recordRealtimeTrace("app_metrics", event)
                 emitRealtimeTurn(event)
+                onTaskTurnEnd?.(taskModel, event.outcome === "success" || typeof event.firstResponseMs === "number")
             },
             send: {
                 turn: (turn) => recordRealtimeTrace("realtime_turn", turn),

@@ -71,7 +71,7 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
     const gateway = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).gateway : undefined
     if (!gateway || typeof gateway !== "object") return {}
     const record = gateway as Record<string, unknown>
-    const cost = Number(record.cost)
+    const cost = typeof record.cost === "number" || (typeof record.cost === "string" && record.cost.trim()) ? Number(record.cost) : NaN
     const routing = record.routing && typeof record.routing === "object" ? (record.routing as Record<string, unknown>) : {}
     const provider = routing.finalProvider ?? routing.resolvedProvider
     const models = Array.isArray(routing.modelAttempts) ? routing.modelAttempts : []
@@ -81,7 +81,7 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
             (Array.isArray(model?.providerAttempts) ? model.providerAttempts.length : 0)), 0)
     return {
         ...((modelAttempts > 0 || providerAttempts > 0) && { fallback: modelAttempts > 1 || providerAttempts > 1 }),
-        ...(Number.isFinite(cost) && { costUsd: cost }),
+        ...(Number.isFinite(cost) && cost >= 0 && { costUsd: cost }),
         ...(typeof record.generationId === "string" && { generationId: record.generationId }),
         ...(typeof provider === "string" && { resolvedProvider: provider }),
     }

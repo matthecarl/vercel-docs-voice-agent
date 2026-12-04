@@ -1,6 +1,6 @@
 import { transcribe } from "ai"
 import { getTranscriptionModel, modelDisplayName } from "@/app/lib/models"
-import { describeModelError, getGateway, modelTelemetry, recordModelUsage } from "@/app/lib/server/gateway"
+import { describeModelError, getGateway, modelTelemetry, readGatewayMetadata, recordModelUsage } from "@/app/lib/server/gateway"
 
 export const maxDuration = 60
 
@@ -74,6 +74,7 @@ export async function POST(request: Request) {
                 model: model.id,
                 provider: model.provider,
                 latencyMs,
+                costUsd: readGatewayMetadata(result.providerMetadata).costUsd ?? null,
                 language: result.language ?? null,
                 durationSeconds: result.durationInSeconds ?? null,
             },

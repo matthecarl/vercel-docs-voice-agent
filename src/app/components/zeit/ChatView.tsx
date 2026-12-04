@@ -33,7 +33,9 @@ import {
 } from "@/app/lib/outcomes"
 import { sessionHistory, type SessionRecord } from "@/app/lib/client/history"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
+import { useTaskResult } from "@/app/hooks/useTaskResult"
 import { AnswerFeedbackButtons, EscalationCard, RatingBar } from "./SessionFeedback"
+import { TaskFeedback } from "./TaskFeedback"
 import {
     AnswerMarkdown,
     AnswerMetricsList,
@@ -62,6 +64,7 @@ export const EXAMPLE_QUESTIONS = [
 export interface VoiceInput {
     model: string
     latencyMs: number
+    costUsd: number | null
 }
 
 interface ChatTurn {
@@ -114,6 +117,7 @@ export function ChatView() {
     const [voiceError, setVoiceError] = useState<string | null>(null)
     const abortRef = useRef<AbortController | null>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
+    const taskResult = useTaskResult()
 
     // Session outcome signals: a session rating, per-answer feedback, and any human handoff.
     const [sessionId, setSessionId] = useState(newId)
@@ -139,10 +143,10 @@ export function ChatView() {
         setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch(turn) } : turn)))
     }
 
-    async function send(question: string, voiceInput?: VoiceInput, recordedAt?: number) {
+    async function send(question: string, voiceInput?: VoiceInput, recordedAt?: number, recordedTask?: ReturnType<typeof taskResult.begin>) {
         const text = question.trim()
         const selected = getReasoningModel(model)
-        if (!text || busy || !selected) return
+        if (!text || busy || (transcribing && !recordedTask) || !selected) return
         const history: ChatTurnPayload[] = turns
             .filter((turn) => turn.status === "done" && turn.text)
             .flatMap((turn) => [
@@ -150,6 +154,7 @@ export function ChatView() {
                 { role: "assistant" as const, content: turn.text },
             ])
         const id = newId()
+        const task = recordedTask ?? taskResult.begin("chat", selected.id)
         if (!startedAt) setStartedAt(new Date().toISOString())
         setTurns((current) => [
             ...current,
@@ -161,6 +166,9 @@ export function ChatView() {
         abortRef.current = controller
         // Kept beside the turn state so the finished answer can be saved to Results.
         let answer = ""
+        let costUsd: number | null = null
+        let answerModel = selected.id as string
+        let completed = false
         let retrieval: RetrievalPayload | null = null
         try {
             await streamChat(
@@ -174,6 +182,9 @@ export function ChatView() {
                         answer += event.text
                         updateTurn(id, (turn) => ({ status: "streaming", text: turn.text + event.text }))
                     } else if (event.type === "done") {
+                        costUsd = event.metrics.costUsd
+                        answerModel = event.metrics.responseModel || selected.id
+                        completed = true
                         updateTurn(id, () => ({ status: "done", metrics: event.metrics }))
                         recordAnswer(
                             { surface: "chat", question: text, documents: (retrieval as RetrievalPayload | null)?.documents ?? [], judge: storedJudge() },
@@ -201,19 +212,30 @@ export function ChatView() {
                 error: aborted ? (turn.text ? undefined : { code: "stopped", message: "Stopped." }) : { message: failure instanceof Error ? failure.message : "The request failed." },
             }))
         } finally {
+            taskResult.finish(task, {
+                model: answerModel,
+                costUsd: costUsd == null && voiceInput?.costUsd == null ? null : (costUsd ?? 0) + (voiceInput?.costUsd ?? 0),
+                partialCost: costUsd == null || (!!voiceInput && voiceInput.costUsd == null) || (completed && speakReplies),
+                additionalModels: [...(voiceInput ? [voiceInput.model] : []), ...(completed && speakReplies ? [ttsModel] : [])],
+                producedAnswer: !!answer.trim(),
+            })
             if (abortRef.current === controller) abortRef.current = null
             setBusy(false)
         }
     }
 
     async function onRecorded(wav: Blob, recordedAt: number) {
+        const task = taskResult.begin("voice", model, Date.now() - Math.max(0, Math.round(performance.now() - recordedAt)))
         setVoiceError(null)
         setTranscribing(true)
+        let transcriptionCost: number | null = null
         try {
             const result = await transcribeRecording(wav, sttModel)
+            transcriptionCost = result.costUsd
             if (!result.text.trim()) throw new Error("No speech was recognized. Try again.")
-            await send(result.text, { model: result.model, latencyMs: result.latencyMs }, recordedAt)
+            await send(result.text, { model: result.model, latencyMs: result.latencyMs, costUsd: transcriptionCost }, recordedAt, task)
         } catch (failure) {
+            taskResult.finish(task, { model, additionalModels: [sttModel], costUsd: transcriptionCost, producedAnswer: false })
             startTurnMetrics(model, "chat", "recorded_text", recordedAt).finish("transcription_error")
             setVoiceError(failure instanceof Error ? failure.message : "Transcription failed.")
         } finally {
@@ -291,12 +313,14 @@ export function ChatView() {
 
     function escalate(channel: EscalationChannel) {
         if (!latestTurn) return
+        taskResult.escalate()
         setEscalation({ channel, turnId: latestTurn.id })
         report("escalation", channel)
     }
 
     function newConversation() {
         reportOutcome(record)
+        taskResult.reset()
         setTurns([])
         setSessionId(newId())
         setStartedAt(null)
@@ -473,11 +497,12 @@ export function ChatView() {
                                 Stop
                             </button>
                         ) : (
-                            <button type="submit" className="btn btn-primary" disabled={!input.trim()}>
+                            <button type="submit" className="btn btn-primary" disabled={transcribing || !input.trim()}>
                                 Send
                             </button>
                         )}
                     </div>
+                    {taskResult.prompt && !busy && !transcribing && <div className="composer-inner"><TaskFeedback tracker={taskResult} /></div>}
                     {turns.length > 0 && (
                         <div className="composer-inner composer-meta">
                             {finished.length > 0 ? (
@@ -491,7 +516,7 @@ export function ChatView() {
                             ) : (
                                 <span />
                             )}
-                            {!busy && (
+                            {!busy && !transcribing && (
                                 <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" onClick={newConversation}>
                                     New conversation
                                 </button>

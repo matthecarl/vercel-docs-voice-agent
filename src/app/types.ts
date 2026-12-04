@@ -131,6 +131,8 @@ export interface UseRealtimeConnectionProps {
     setSelectedAgentName: (name: string) => void
     selectedAgentConfigSet: AgentConfig[] | null
     autoConnect?: boolean
+    onTaskTurnStart?: (model: string, startedAt: number) => void
+    onTaskTurnEnd?: (model: string, producedAnswer: boolean, completedAt?: number) => void
 }
 
 /**
