@@ -71,7 +71,8 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
     const gateway = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).gateway : undefined
     if (!gateway || typeof gateway !== "object") return {}
     const record = gateway as Record<string, unknown>
-    const cost = Number(record.cost)
+    // Gateway sends cost as a number or a numeric string. A missing or null cost is unknown, not $0.
+    const cost = typeof record.cost === "number" || (typeof record.cost === "string" && record.cost.trim()) ? Number(record.cost) : NaN
     const routing = record.routing && typeof record.routing === "object" ? (record.routing as Record<string, unknown>) : {}
     const provider = routing.finalProvider ?? routing.resolvedProvider
     const models = Array.isArray(routing.modelAttempts) ? routing.modelAttempts : []

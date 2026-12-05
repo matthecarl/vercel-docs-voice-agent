@@ -20,15 +20,16 @@ export interface FinishedAnswer {
 /**
  * The judge chosen under Grading in Compare, or null when grading is off.
  * Chat and Realtime grade with the same setting, so one switch covers every tab.
+ * Grading is off until someone turns it on: each grade is an extra paid model call.
  */
 export function storedJudge(): string | null {
     try {
-        const grade: unknown = JSON.parse(localStorage.getItem("zeit.compare.grade") ?? "true")
-        if (grade === false) return null
+        const grade: unknown = JSON.parse(localStorage.getItem("zeit.compare.grade") ?? "false")
+        if (grade !== true) return null
         const judge: unknown = JSON.parse(localStorage.getItem("zeit.compare.judge") ?? "null")
         return typeof judge === "string" && getReasoningModel(judge) ? judge : DEFAULT_JUDGE_MODEL
     } catch {
-        return DEFAULT_JUDGE_MODEL
+        return null
     }
 }
 

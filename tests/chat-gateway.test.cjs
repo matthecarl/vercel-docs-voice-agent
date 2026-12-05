@@ -327,3 +327,33 @@ test("browser chat reports each Compare model once with its first visible output
         { type: "app_metrics", model: other, outcome: "partial_output", firstResponseMs: 100, completionMs: undefined },
     ])
 })
+
+test("a missing or null Gateway cost is unknown, not $0", () => {
+    const gateway = load("src/app/lib/server/gateway.ts", {
+        dependencies: { ai: {}, "@opentelemetry/api": otel, "./metrics": { emitMetric() {} } },
+    })
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: null } }).costUsd, undefined)
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: "" } }).costUsd, undefined)
+    assert.equal(gateway.readGatewayMetadata({ gateway: {} }).costUsd, undefined)
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: "0.00012" } }).costUsd, 0.00012)
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: 0 } }).costUsd, 0)
+})
+
+test("speech text without spaces is still cut at the character limit", async () => {
+    let spoken
+    const grounding = load("src/app/lib/server/grounding.ts")
+    const route = load("src/app/api/voice/speech/route.ts", {
+        dependencies: {
+            ai: { generateSpeech: async ({ text }) => { spoken = text; return { audio: { uint8Array: new Uint8Array([1]), mediaType: "audio/mpeg" } } } },
+            "@/app/lib/models": models,
+            "@/app/lib/request-json": requestJson,
+            "@/app/lib/server/gateway": { describeModelError: () => ({}), getGateway: () => ({ speechModel: (id) => ({ id }) }), modelTelemetry: () => ({}), recordModelUsage() {} },
+            "@/app/lib/server/grounding": grounding,
+        },
+    })
+    const response = await route.POST(new Request("https://demo.example/api/voice/speech", {
+        method: "POST", body: JSON.stringify({ model: models.DEFAULT_SPEECH_MODEL, text: "字".repeat(3000) }),
+    }))
+    assert.equal(response.status, 200)
+    assert.equal(spoken.length, 2501)
+})
