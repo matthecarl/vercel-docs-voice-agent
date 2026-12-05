@@ -6,10 +6,10 @@ const path = require("node:path")
 const vm = require("node:vm")
 const load = require("./helpers/load-typescript.cjs")
 
-const processorPath = path.join(__dirname, "../public/fedflow-microphone.worklet.js")
+const processorPath = path.join(__dirname, "../public/zeit-microphone.worklet.js")
 
 function fixture(sampleRate = 100) {
-    let FedFlowMicrophone
+    let ZeitMicrophone
     const events = []
     vm.runInNewContext(fs.readFileSync(processorPath, "utf8"), {
         AudioWorkletProcessor: class {
@@ -17,11 +17,11 @@ function fixture(sampleRate = 100) {
         },
         sampleRate,
         registerProcessor(name, processor) {
-            assert.equal(name, "fedflow-microphone")
-            FedFlowMicrophone = processor
+            assert.equal(name, "zeit-microphone")
+            ZeitMicrophone = processor
         },
     })
-    const processor = new FedFlowMicrophone()
+    const processor = new ZeitMicrophone()
     return {
         processor,
         events,
@@ -138,7 +138,7 @@ test("cancelled startup closes the audio context and both microphone tracks befo
     class AudioContext {
         audioWorklet = {
             addModule(pathname) {
-                assert.equal(pathname, "/fedflow-microphone.worklet.js")
+                assert.equal(pathname, "/zeit-microphone.worklet.js")
                 return new Promise((resolve) => { finishModule = resolve })
             },
         }

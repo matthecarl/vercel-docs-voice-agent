@@ -4,7 +4,7 @@
     "description": "Compare AI models on one shared Vercel docs knowledge source, with grounded chat, voice, and AI Gateway.",
     "repository": {
         "type": "git",
-        "url": "https://github.com/matthecarl/FedFlow.git"
+        "url": "https://github.com/matthecarl/vercel-docs-voice-agent.git"
     },
     "engines": {
         "node": ">=22"
