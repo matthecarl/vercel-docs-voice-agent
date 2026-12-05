@@ -63,9 +63,12 @@ if (!runtimeState.started) {
     // tracing view when deployed on Vercel, and also to the OTLP endpoint
     // (OTEL_EXPORTER_OTLP_*) when one is set, so spans reach both Vercel and
     // Elastic. @vercel/otel flushes spans at the end of each request.
+    // Next.js already opens the server span for each request (the one Vercel
+    // shows), so HttpInstrumentation only traces outgoing calls; tracing
+    // incoming requests too added a duplicate root transaction outside Vercel.
     registerOTel({
         idGenerator: realtimeTraceIds,
-        instrumentations: ["auto", new HttpInstrumentation()],
+        instrumentations: ["auto", new HttpInstrumentation({ disableIncomingRequestInstrumentation: true })],
         logRecordProcessors: hasOtlpEndpoint
             ? [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ timeoutMillis: 30000 }) })]
             : [],
