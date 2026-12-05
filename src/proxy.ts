@@ -77,6 +77,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-    // Gate every path, including static assets, while the demo login is on.
-    matcher: "/:path*",
+    // Gate pages and APIs, but skip hashed build assets and metadata files: running the
+    // proxy on them costs a function invocation (and a cold start) per file, and its
+    // no-store headers stop the CDN from caching immutable chunks.
+    matcher: "/((?!_next/static|_next/image|favicon.ico|robots.txt).*)",
 }

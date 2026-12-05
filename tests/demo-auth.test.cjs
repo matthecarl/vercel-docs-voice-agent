@@ -67,10 +67,17 @@ test("preflight and internal-looking headers do not bypass credential checking",
     assert.equal(response.status, 401)
 })
 
-test("the Next matcher protects API, data, static, image, and dotted paths", () => {
+test("the Next matcher protects pages, API, data, public, and dotted paths", () => {
     const { config } = gate()
-    for (const url of ["/", "/api/session", "/api/chat", "/api/voice/speech", "/api/docs/search?q=test", "/_next/data/build/index.json", "/_next/static/chunks/app.js", "/_next/image?url=%2Fimage.png&w=100&q=75", "/favicon.ico", "/private.json", "/error-test", "/.well-known/anything"]) {
+    for (const url of ["/", "/api/session", "/api/chat", "/api/voice/speech", "/api/docs/search?q=test", "/_next/data/build/index.json", "/arrow.svg", "/private.json", "/error-test", "/.well-known/anything"]) {
         assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }), true, url)
+    }
+})
+
+test("the Next matcher skips hashed build assets, image optimization, and metadata files", () => {
+    const { config } = gate()
+    for (const url of ["/_next/static/chunks/app.js", "/_next/static/media/font.woff2", "/_next/image?url=%2Fimage.png&w=100&q=75", "/favicon.ico", "/robots.txt"]) {
+        assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }), false, url)
     }
 })
 
