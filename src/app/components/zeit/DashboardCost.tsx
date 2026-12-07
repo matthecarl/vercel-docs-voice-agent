@@ -41,7 +41,7 @@ export function DashboardCost({ days, from }: { days: DashboardRange; from?: str
                         <label htmlFor="dashboard-cost-source">Data source</label>
                         <InfoTip label="Data source">
                             <p><strong>Saved answer eval</strong>: the golden-set benchmark in <code>src/evals/results/answers.json</code>; it ignores the time range. Refresh with <code>{`node --env-file=.env.local scripts/answer-golden-eval.mjs --models ${baseline},<candidate> --save`}</code> against a running app (the default judges include the official judge), then rebuild.</p>
-                            <p><strong>Pilot runs in this browser</strong>: answers from Chat, Compare, and Realtime kept in this browser’s localStorage (<code>zeit.results.answers</code>) since the start of the selected range. Only answers graded by the official judge count.</p>
+                            <p><strong>Pilot runs in this browser</strong>: answers from Chat, Compare, and Realtime kept in this browser’s localStorage (<code>zeit.results.answers</code>) since the start of the selected range. Only answers graded by the official judge count: choose it as the judge under Grading in Compare, which Chat and Realtime also use.</p>
                         </InfoTip>
                     </span>
                     <select id="dashboard-cost-source" className="select" value={source} onChange={(event) => setSource(event.target.value)}>

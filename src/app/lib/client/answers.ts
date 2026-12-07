@@ -2,7 +2,7 @@
 // against the live Vercel docs when grading is on. Shared by Compare, Chat and
 // Realtime voice so every model's answers land in one cross-run table.
 import { DEFAULT_JUDGE_MODEL, type AnswerGrade, type AnswerKind, type AnswerSurface, type EvalRecord } from "@/app/lib/evaluation"
-import { getReasoningModel } from "@/app/lib/models"
+import { getJudgeModel } from "@/app/lib/models"
 import { evalHistory, newRecordId } from "./history"
 import { evaluateAnswer, type RetrievedDocument } from "./zeit"
 
@@ -26,7 +26,7 @@ export function storedJudge(): string | null {
         const grade: unknown = JSON.parse(localStorage.getItem("zeit.compare.grade") ?? "true")
         if (grade === false) return null
         const judge: unknown = JSON.parse(localStorage.getItem("zeit.compare.judge") ?? "null")
-        return typeof judge === "string" && getReasoningModel(judge) ? judge : DEFAULT_JUDGE_MODEL
+        return typeof judge === "string" && getJudgeModel(judge) ? judge : DEFAULT_JUDGE_MODEL
     } catch {
         return DEFAULT_JUDGE_MODEL
     }
