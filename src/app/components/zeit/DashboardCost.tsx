@@ -7,6 +7,7 @@ import { getJudgeModel, getReasoningModel } from "@/app/lib/models"
 import type { GoldenEvalResult } from "@/evals/types"
 import answersSnapshot from "@/evals/results/answers.json"
 import { percentage, shortDate } from "./DashboardCharts"
+import { InfoTip } from "./InfoTip"
 import styles from "./DashboardView.module.css"
 
 const snapshot = answersSnapshot as unknown as GoldenEvalResult | null
@@ -23,18 +24,31 @@ export function DashboardCost({ days, from }: { days: DashboardRange; from?: str
     const start = from ? Date.parse(from) : today - (days - 1) * 86_400_000
     const sourceRecords = source === "benchmark" ? benchmark : browser.filter((record) => Date.parse(record.at) >= start)
     return (
-        <article className={`${styles.pilotCard} ${styles.costCard}`} aria-labelledby="dashboard-cost-title">
+        <article className={`${styles.pilotCard} ${styles.costCard}`} aria-labelledby="dashboard-cost-name">
             <div className={styles.pilotHeader}>
                 <div>
-                    <h3 id="dashboard-cost-title">Cost per correct answer</h3>
+                    <h3 id="dashboard-cost-title">
+                        <span id="dashboard-cost-name">Cost per correct answer</span>
+                        <InfoTip label="Cost per correct answer">
+                            <p>What each correct answer costs: the total recorded cost of the matched answers ÷ the number graded correct, for the baseline and for one candidate model on the same questions.</p>
+                            <p>Savings = 1 − candidate ÷ baseline. Target met needs ≥{percentage(PILOT_TARGETS.savings)} savings and at least as many correct answers as the baseline; cost appears only when every matched pair has both costs. Logic: <code>compareMatchedCosts</code> in <code>src/app/lib/dashboard.ts</code>.</p>
+                        </InfoTip>
+                    </h3>
                     <p>Target <strong>≥{percentage(PILOT_TARGETS.savings)} savings</strong> with equal or better correctness</p>
                 </div>
-                <label>Data source
-                    <select className="select" value={source} onChange={(event) => setSource(event.target.value)}>
+                <div className={styles.field}>
+                    <span>
+                        <label htmlFor="dashboard-cost-source">Data source</label>
+                        <InfoTip label="Data source">
+                            <p><strong>Saved answer eval</strong>: the golden-set benchmark in <code>src/evals/results/answers.json</code>; it ignores the time range. Refresh with <code>{`node --env-file=.env.local scripts/answer-golden-eval.mjs --models ${baseline},<candidate> --save`}</code> against a running app (the default judges include the official judge), then rebuild.</p>
+                            <p><strong>Pilot runs in this browser</strong>: answers from Chat, Compare, and Realtime kept in this browser’s localStorage (<code>zeit.results.answers</code>) since the start of the selected range. Only answers graded by the official judge count.</p>
+                        </InfoTip>
+                    </span>
+                    <select id="dashboard-cost-source" className="select" value={source} onChange={(event) => setSource(event.target.value)}>
                         <option value="benchmark">Saved answer eval</option>
                         <option value="browser">Pilot runs in this browser</option>
                     </select>
-                </label>
+                </div>
             </div>
             <CostComparison key={source} records={sourceRecords} saved={source === "benchmark"} />
         </article>
@@ -63,14 +77,23 @@ function CostComparison({ records, saved }: { records: CostRecord[]; saved: bool
     return (
         <>
             <div className={styles.costFilters}>
-                <div className={styles.fixedChoice}>Baseline · starting model <code title={baseline}>{baselineLabel}</code></div>
+                <div className={styles.fixedChoice}>
+                    <span>Baseline · starting model<InfoTip label="Baseline">
+                        <p>The model every candidate is compared with: the app’s default reasoning model (<code>PILOT_COST.baseline</code>, the first entry in <code>REASONING_MODELS</code>).</p>
+                    </InfoTip></span>
+                    <code title={baseline}>{baselineLabel}</code></div>
                 <label>Candidate model
                     <select className="select" value={candidate} onChange={(event) => setCandidate(event.target.value)}>
                         <option value="" disabled>{candidates.length ? "Choose a model" : "No graded candidates"}</option>
                         {candidates.map((model) => <option key={model}>{model}</option>)}
                     </select>
                 </label>
-                <div className={styles.fixedChoice}>Official judge <code title={judge}>{judgeLabel}</code></div>
+                <div className={styles.fixedChoice}>
+                    <span>Official judge<InfoTip label="Official judge">
+                        <p>Only this judge’s grades count, so both models are scored by the same grader (<code>PILOT_COST.judge</code>). An answer is correct when this judge’s verdict is “correct”.</p>
+                    </InfoTip></span>
+                    <code title={judge}>{judgeLabel}</code>
+                </div>
             </div>
             {comparison && comparison.pairs > 0 ? (
                 <>
@@ -89,7 +112,10 @@ function CostComparison({ records, saved }: { records: CostRecord[]; saved: bool
                         ))}
                     </div>
                     <div className={styles.costFoot}>
-                        <span>{comparison.pairs} matched pairs · {comparison.priced} with both costs</span>
+                        <span>{comparison.pairs} matched pairs · {comparison.priced} with both costs<InfoTip label="Matched pairs">
+                            <p>A pair is one question answered by both models with the same question text, answer type, and app view, each graded by the official judge. When a model has several grades for it, the latest counts.</p>
+                            <p>“With both costs” counts pairs where both answers have a recorded cost; cost per correct answer needs all of them.</p>
+                        </InfoTip></span>
                         <span className={styles.status} data-state={status === null ? "empty" : status ? "met" : "missed"}>
                             {status === null ? "Cost comparison unavailable" : status ? "Target met" : "Off target"}
                             {comparison.savings !== null && ` · ${percentage(Math.abs(comparison.savings))} ${comparison.savings >= 0 ? "lower" : "higher"} cost`}

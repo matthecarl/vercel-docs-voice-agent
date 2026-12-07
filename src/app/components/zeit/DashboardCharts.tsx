@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import type { DashboardMetric, MetricSeries } from "@/app/lib/dashboard"
 import { formatMs } from "@/app/lib/client/zeit"
+import { InfoTip } from "./InfoTip"
 import styles from "./DashboardView.module.css"
 
 const percentages = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 })
@@ -9,11 +10,35 @@ const utcDate = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", 
 export const shortDate = (date: string) => utcDate.format(new Date(date))
 
 const charts = {
-    retrieval: { title: "Retrieval latency", description: "p95 for the shared Elasticsearch lookup", dimension: null, rate: false },
-    firstResponse: { title: "Time to first response", description: "p95 to visible text or audible playback", dimension: "Mode", rate: false },
-    turnSuccess: { title: "Turn success", description: "Complete responses, excluding cancellations", dimension: "Mode", rate: true },
-    gatewayErrors: { title: "Gateway errors", description: "Failed AI SDK calls, excluding cancellations", dimension: "Operation", rate: true },
-} satisfies Record<DashboardMetric, { title: string; description: string; dimension: string | null; rate: boolean }>
+    retrieval: {
+        title: "Retrieval latency", description: "p95 for the shared Elasticsearch lookup", dimension: null, rate: false,
+        info: <>
+            <p>How long the docs search behind each answer takes, at the 95th percentile.</p>
+            <p>Server wall time of each <code>retrieveVercelDocs()</code> call (Elasticsearch hybrid search, 70% semantic and 30% BM25, plus parsing), including failed and cancelled lookups. Recorded as <code>retrieval.duration_ms</code> by <code>/api/chat</code> and <code>/api/docs/search</code> (used by the Realtime docs tool and Compare).</p>
+        </>,
+    },
+    firstResponse: {
+        title: "Time to first response", description: "p95 to visible text or audible playback", dimension: "Mode", rate: false,
+        info: <>
+            <p>How long users wait for an answer to start, at p95, across Chat, Compare, and Realtime.</p>
+            <p>Timed in the browser from the user’s action (send, stop recording, press play, or stop speaking) to the first painted text or audible playback, then sent to <code>/api/telemetry</code> and stored as <code>turn.first_response_ms</code>. Unlike the scorecard, every mode is included; the breakdown splits it by model and mode.</p>
+        </>,
+    },
+    turnSuccess: {
+        title: "Turn success", description: "Complete responses, excluding cancellations", dimension: "Mode", rate: true,
+        info: <>
+            <p>Share of finished turns that completed normally.</p>
+            <p>Each browser turn reports 1 for success or 0 for a timeout, empty or partial output, or a playback, retrieval, transcription, or other error; the value is the average. Cancelled turns are left out. Sent to <code>/api/telemetry</code> and stored as <code>turn.success_rate</code>.</p>
+        </>,
+    },
+    gatewayErrors: {
+        title: "Gateway errors", description: "Failed AI SDK calls, excluding cancellations", dimension: "Operation", rate: true,
+        info: <>
+            <p>Share of AI model calls that failed.</p>
+            <p>Every server-side model call (chat, transcription, speech, and judge evaluation) records 1 if it failed and 0 if it succeeded; cancelled calls are left out. Stored as <code>gateway.error_rate</code>; the breakdown splits it by model and operation.</p>
+        </>,
+    },
+} satisfies Record<DashboardMetric, { title: string; description: string; info: ReactNode; dimension: string | null; rate: boolean }>
 
 const labels: Record<string, string> = {
     text: "Typed text", recorded_text: "Recorded text", realtime: "Realtime voice", realtime_typed: "Realtime typed",
@@ -35,7 +60,7 @@ export function DashboardChart({ metric, series, state }: { metric: DashboardMet
         <article className={styles.metricCard} aria-labelledby={`dashboard-metric-${metric}`}>
             <div className={styles.metricHeader}>
                 <div>
-                    <h3 id={`dashboard-metric-${metric}`}>{config.title}</h3>
+                    <h3><span id={`dashboard-metric-${metric}`}>{config.title}</span><InfoTip label={config.title}>{config.info}</InfoTip></h3>
                     <p>{config.description}</p>
                 </div>
                 <div className={styles.metricReadout}>
