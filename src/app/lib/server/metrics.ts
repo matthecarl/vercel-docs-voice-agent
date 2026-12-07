@@ -1,4 +1,5 @@
 import { metric } from "@vercel/functions"
+import { collectDashboardMetric } from "./dashboard-store"
 
 export type EmitMetric = (name: string, value: number, attributes?: Record<string, string>) => void
 
@@ -9,5 +10,10 @@ export const emitMetric: EmitMetric = (name, value, attributes) => {
         metric(name, value, attributes)
     } catch {
         // The runtime metric sink may be unavailable.
+    }
+    try {
+        collectDashboardMetric(name, value, attributes)
+    } catch {
+        // Dashboard collection is also best-effort.
     }
 }

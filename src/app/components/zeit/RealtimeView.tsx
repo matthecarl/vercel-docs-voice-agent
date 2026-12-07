@@ -42,6 +42,7 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
     const modelId = model || null
     const label = REALTIME_MODELS.find((option) => option.id === model)?.label ?? modelId
 
+    const outcomeReported = useRef("")
     useEffect(() => {
         if (!questions && !rating && !escalation) return
         sessionHistory.upsert({
@@ -59,6 +60,11 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
             escalation,
             outcome,
         })
+        const key = `${sessionId}:${outcome}`
+        if (outcomeReported.current !== key) {
+            outcomeReported.current = key
+            sendOutcomeEvent({ sessionId, surface: "realtime", event: "outcome", value: outcome, model: modelId, questions })
+        }
     }, [sessionId, startedAt, modelId, label, questions, rating, escalation, outcome])
 
     const report = (event: "rating" | "escalation", value: string) =>

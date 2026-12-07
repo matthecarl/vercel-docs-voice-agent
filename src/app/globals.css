@@ -168,6 +168,10 @@ body {
 .subnav .tab { padding-block: .3rem; font-size: .8rem; }
 .subnav .tab[aria-selected="true"] { background: var(--muted); }
 .subnav .tab[aria-selected="true"]::after { display: none; }
+@media (max-width: 32rem) {
+  .subnav .tabs { flex-wrap: wrap; }
+  .subnav .tab { padding-inline: .45rem; }
+}
 .control-label { display: block; font-size: .75rem; font-weight: 500; color: var(--text-secondary); margin-bottom: .3rem; }
 .btn { min-height: 36px; }
 .app-alert { flex: none; padding-block: .5rem; max-height: 25dvh; overflow: auto; }

@@ -280,8 +280,10 @@ export function ChatView() {
     useEffect(() => {
         if (!recordJson) return
         const next = JSON.parse(recordJson) as Omit<SessionRecord, "updatedAt">
+        const previous = outcomeRef.current.record
         outcomeRef.current = { sessionId: next.id, record: next }
         sessionHistory.upsert({ ...next, updatedAt: new Date().toISOString() })
+        if (previous?.id !== next.id || previous.outcome !== next.outcome) reportOutcome(next)
     }, [recordJson])
 
     // Report the final outcome when the page goes away mid-session.

@@ -2,6 +2,7 @@ import { trace } from "@opentelemetry/api"
 import type { Attributes } from "@opentelemetry/api"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { isAnswerFeedback, isEscalationChannel, isOutcomeSurface, isSessionOutcome, isSessionRating } from "@/app/lib/outcomes"
+import { collectSessionOutcome } from "@/app/lib/server/dashboard-store"
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
 const tracer = trace.getTracer("zeit-docs-outcomes")
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
         const status = error instanceof InvalidRequestError ? error.status : 400
         return Response.json({ error: error instanceof Error ? error.message : "Invalid request." }, { status, headers })
     }
-    const { sessionId, surface, event, value, model, questions } = body
+    const { sessionId, surface, event, value, model, questions, observedAt } = body
     const valid =
         typeof sessionId === "string" &&
         /^[A-Za-z0-9_-]{4,64}$/.test(sessionId) &&
@@ -50,5 +51,15 @@ export async function POST(request: Request) {
     }
     tracer.startSpan("zeit.outcome", { attributes }).end()
     console.info("[zeit.outcome]", JSON.stringify({ sessionId, surface, event, value, model, questions, at: new Date().toISOString() }))
+    if (event === "outcome" && (surface === "chat" || surface === "realtime") && isSessionOutcome(value) && typeof sessionId === "string") {
+        const now = Date.now()
+        const at = typeof observedAt === "number" && Number.isSafeInteger(observedAt) && observedAt >= now - 86_400_000 && observedAt <= now + 60_000
+            ? observedAt : now
+        try {
+            collectSessionOutcome(sessionId, surface, value, at)
+        } catch {
+            // Analytics must not interrupt feedback.
+        }
+    }
     return new Response(null, { status: 204, headers })
 }
