@@ -1,4 +1,6 @@
 # Start here
+
+> This is the original project brief, kept for history. For how the app works today, read [README.md](README.md) and [architecture.md](architecture.md).
 # Project: Transform FedFlow into Zeit Docs
 
 ## 1. Project Overview

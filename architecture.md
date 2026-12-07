@@ -1,8 +1,52 @@
 # Zeit Docs architecture
 
-One knowledge source, many models. Retrieval is fixed: the existing `vercel-docs` Elasticsearch index, queried with hybrid lexical + semantic search. Only the model layer changes, and it is centralized in a registry and served through Vercel AI Gateway.
+One knowledge source, many models. Retrieval is fixed: the `vercel-docs` Elasticsearch index, queried with one hybrid (semantic + BM25) search. Only the model layer changes. Models are listed in a registry and called through Vercel AI Gateway, except the direct OpenAI WebRTC voice route.
 
-## Grounded chat and comparison
+Next.js 16 App Router on Vercel Functions (Node.js runtime). `/realtime`, `/chat`, and `/admin` share one layout (`src/app/(views)/layout.tsx`) that renders the client app (`src/app/App.tsx`); `/` redirects to `/realtime`, and older `/?view=` links redirect to the matching route. Everything server-side is a route handler under `src/app/api`.
+
+## Realtime voice (the landing view)
+
+The browser talks to the voice model directly. The server only mints a short-lived credential and answers the model's search tool calls.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (RealtimeView)
+  participant S as /api/session or /api/session/gateway
+  participant M as Realtime model (AI Gateway WebSocket or OpenAI WebRTC)
+  participant D as /api/docs/search
+  participant E as Elasticsearch vercel-docs
+  participant T as /api/telemetry
+  B->>S: request credential (demo login required)
+  S-->>B: credential valid 60 s
+  B->>M: connect, stream microphone audio
+  M-->>B: function call searchVercelDocs(query)
+  B->>D: GET ?q=query
+  D->>E: hybrid linear retriever, top 10
+  E-->>D: ranked pages + passages
+  D-->>B: documents
+  B->>M: function output, then one response.create
+  M-->>B: spoken answer + transcript
+  B->>T: turn timings, token counts, tool names (no audio, no text by default)
+```
+
+Two transports, chosen per voice route in `src/app/lib/voice-routes.ts`:
+
+| Route | Credential | Transport | Models |
+| --- | --- | --- | --- |
+| AI Gateway | `POST /api/session/gateway?agent=` mints a model-bound token with `gateway.experimental_realtime.getToken` (`expiresAfterSeconds: 60`) | WebSocket, `src/app/hooks/gatewayRealtimeTransport.ts` (AI SDK `experimental_realtime` session, which captures the microphone and plays audio). | `openai/gpt-realtime-2.1`, `google/gemini-3.8-live`, `spacexai/grok-voice-3.0`, `elevenlabs/eleven-realtime-v1-max` |
+| Direct OpenAI | `POST /api/session` creates an OpenAI client secret (`expires_after: 60 s`) | WebRTC, `src/app/lib/realtimeConnection.ts`. A microphone-gate AudioWorklet (`public/zeit-microphone.worklet.js`, wrapped by `src/app/lib/webrtcMicrophoneGate.ts`) holds caller speech while a reply is playing and replays it in order. | `gpt-realtime-2.1-mini` (`OPENAI_REALTIME_MODEL`) |
+
+How one turn works in code:
+
+1. `src/app/components/zeit/RealtimeView.tsx` renders `Main` (session strip, transcript, events pane) and drives `useRealtimeConnection`.
+2. `src/app/hooks/useRealtimeConnection.ts` fetches the credential, opens the transport, sends the session config (instructions and the `searchVercelDocs` tool from `src/app/agentConfigs/zeitDocs.ts`), and routes every server event to `useHandleServerEvent`.
+3. `src/app/hooks/useHandleServerEvent.ts` builds the transcript, runs tool calls (`executeAgentTool` → `searchVercelDocsUtil` in `src/app/agentConfigs/utility.ts` → `/api/docs/search`), and records one `tool_call` telemetry event per call.
+4. `src/app/lib/realtimeResponseCoordinator.ts` serializes `response.create` and `response.cancel`: parallel tool calls finish before exactly one continuation, interruptions wait for the cancelled response to complete, and queued speech is replayed once.
+5. `src/app/lib/realtimeTrace.ts` collects per-turn timings and usage. `src/app/lib/client-telemetry.ts` posts them to `/api/telemetry`, and `src/app/lib/server/realtime-trace.ts` turns them into OpenTelemetry spans: `invoke_agent {model}` > `step {n}` > `chat {model}` / `execute_tool {name}`.
+
+Leaving `/realtime` unmounts the view and closes the session. The demo password gate always applies to `/api/session*` and `/api/telemetry`, even when the rest of the app is public.
+
+## Grounded chat and comparison (Admin)
 
 ```mermaid
 flowchart LR
@@ -16,53 +60,73 @@ flowchart LR
   Models[OpenAI · Gemini · Grok · Claude · …]
   Browser -->|question + selected models| Chat
   Chat --> Retrieval
-  Retrieval <-->|linear 70/30: semantic + multi_match| Elastic
+  Retrieval <-->|linear retriever: 0.7 semantic + 0.3 BM25| Elastic
   Chat -->|same system prompt + passages, in parallel| Gateway
   Gateway --> Models
   Chat -->|NDJSON: retrieval, deltas, metrics per model| Browser
 ```
 
-- Retrieval runs once per request and returns the top ten documents (`RETRIEVAL_SIZE`) with their highlighted `content_semantic` passages. Scores from the `semantic` query and the BM25 `multi_match` are min-max normalized and blended 70/30 toward semantic (`buildSearchRequest` in `retrieval.ts`), which beat the earlier RRF query on `scripts/vercel-docs-eval.mjs`. The same numbered excerpts go into every model's system prompt, so a comparison only varies the model.
+- Retrieval (`src/app/lib/server/retrieval.ts`) runs once per request: an Elasticsearch `linear` retriever over a `semantic` query (weight 0.7) and a `multi_match` BM25 query (weight 0.3), each min-max normalized, `rank_window_size` 50, top 10 documents (`RETRIEVAL_SIZE`) with highlighted passages. Short follow-ups reuse the previous question's topic. The same numbered excerpts go into every model's system prompt (`src/app/lib/server/grounding.ts`), so a comparison varies only the model.
 - Each model streams independently. One model's failure (for example `plan_restricted` on a team without AI Gateway credits) is reported in its own card and does not stop the others.
-- Metrics per answer: retrieval latency, time to first token, total time, input/output/reasoning tokens, Gateway-reported cost, resolved provider, and generation id. They are also logged server-side as `[zeit.usage]` lines and `zeit.*` OpenTelemetry spans; the AI SDK `@ai-sdk/otel` integration adds GenAI semantic-convention spans for chat, transcription, and speech calls. Realtime voice turns are reported by the browser (`lib/realtimeTrace.ts`) and recorded by `/api/telemetry` (`lib/server/realtime-trace.ts`) as `invoke_agent` > `step` > `chat` / `execute_tool` spans in the same shape.
+- Pipeline voice in Chat and Compare: browser recording → 16 kHz WAV → `/api/voice/transcribe` (Gateway STT) → grounded chat → `/api/voice/speech` (Gateway TTS).
+- Grading (`/api/evaluate`, `src/app/lib/server/evaluation.ts`): a judge model scores each answer against the passages and the live `vercel.com/docs/<page>.md`.
 
-## Voice
+## Measurement
 
-Two separate paths, kept separate from reasoning models:
+| Signal | Written by | Stored in |
+| --- | --- | --- |
+| GenAI spans for chat, STT, TTS, grading | AI SDK `@ai-sdk/otel`, registered in `src/instrumentation.ts` | Vercel tracing; OTLP endpoint if `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`src/instrumentation.node.ts`) |
+| Realtime voice spans | Browser → `/api/telemetry` → `src/app/lib/server/realtime-trace.ts` | Same |
+| `[zeit.usage]` log lines, `zeit.*` spans | `src/app/lib/server/gateway.ts` | Vercel logs and tracing |
+| Custom metrics (`gateway.*`, `retrieval.*`, `voice.*`, `turn.*`) | `src/app/lib/server/metrics.ts`, browser samples via `/api/telemetry` | Vercel Observability → Custom Metrics |
+| Dashboard series and session outcomes | `src/app/lib/server/dashboard-store.ts` | Elasticsearch `zeit-docs-dashboard`, read by `/api/admin/dashboard` |
+| Task outcomes (did the user say it solved their task) | Browser → `/api/task-results` | Elasticsearch `zeit-docs-task-results`, read by `/api/admin/task-results` |
+| Session outcome events | Browser → `/api/outcomes` | `zeit.outcome` spans and log lines |
+| Offline eval snapshots | `scripts/*-eval.mjs --save` | `src/evals/results/*.json` (committed), rendered by the Evals view |
 
-1. **Pipeline (Chat and Compare):** browser recording → 16 kHz WAV → `/api/voice/transcribe` (AI Gateway STT) → grounded chat → `/api/voice/speech` (AI Gateway TTS). Compare sends one recording to every STT model and reads every answer with the same TTS model and voice.
-2. **Native realtime (Realtime voice):** the server mints a short-lived credential (AI Gateway realtime token, or a direct OpenAI client secret). The browser connects over WebSocket or WebRTC, and the realtime model calls the `searchVercelDocs` tool, which hits `/api/docs/search`. The voice session closes when you leave the tab.
+Telemetry never carries audio. Prompts, transcripts and spoken text are recorded only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`; credentials are redacted (`src/app/lib/telemetry-safety.ts`).
 
-```mermaid
-flowchart LR
-  Browser[Browser: Realtime voice]
-  Session[Function: short-lived credential]
-  Realtime[AI Gateway realtime or OpenAI WebRTC]
-  Search["/api/docs/search"]
-  Elastic[(vercel-docs)]
-  Browser -->|request credential| Session
-  Session -->|credential| Browser
-  Browser <-->|audio| Realtime
-  Browser -->|tool call| Search
-  Search <--> Elastic
-  Browser -->|tool result| Realtime
-```
+## Caching and ISR
+
+Short answer: there is nothing for ISR to regenerate, and response caching is off on purpose. The cache worth adding is retrieval results. The cheapest win, prompt caching, already happens at the model provider.
+
+| Layer | Today | Why |
+| --- | --- | --- |
+| Pages `/realtime`, `/chat`, `/admin` | Prerendered at build (`○` in `next build` output). Served with `Cache-Control: private, no-store` by `src/proxy.ts`. `/` is a dynamic redirect. | The pages are a client app with no server data, so they are already static. ISR would regenerate identical HTML. `no-store` stops a shared CDN copy from bypassing the demo password. |
+| Build assets `/_next/static/*` | Immutable, cached by the Vercel CDN and the browser. | The proxy matcher skips them, so they keep Next.js's long-lived cache headers. |
+| API routes `/api/*` | Dynamic (`ƒ`), `private, no-store`. | Every response is per user, per question, paid, or carries a short-lived credential. |
+| Realtime credentials | Never cached; they expire after 60 s. | A cached token would let one caller reuse another's session. |
+| Retrieval (`retrieveVercelDocs`) | Not cached: one Elasticsearch query per question. | Candidate, see below. |
+| Model prompt prefix | Cached by the provider automatically. Realtime usage reports `cached_tokens`, recorded as `gen_ai.usage.cached_tokens`. | Instructions and tool definitions are identical on every turn, so repeat turns bill the cached input rate. |
+
+Options, in order of value:
+
+1. **Cache retrieval by normalized query** with `use cache` + `cacheLife("hours")` + `cacheTag("vercel-docs")`, and call `revalidateTag("vercel-docs")` after `scripts/vercel-docs-index.mjs` reindexes. This needs `cacheComponents: true` in `next.config.ts` (a repo-wide rendering-model change) or the older `unstable_cache`. Hit rate is the open question: spoken questions rarely repeat word for word, but the suggested questions do. Check `retrieval.duration_ms` sample counts per query first. The default in-memory cache is per function instance; `use cache: remote` is shared across instances, at the cost of a network round trip.
+2. **Cache the admin dashboard aggregate** (`/api/admin/dashboard?days=`) for a minute. Low traffic, so low value.
+3. **Let the CDN cache the page shells** only if the demo gate is turned off for good (`DEMO_ACCESS_BYPASS=true`). The proxy still runs on every request, so this saves only a small HTML response.
 
 ## Code map
 
 | Concern | Location |
 | --- | --- |
-| Model registry and provider capabilities | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |
+| Page shell and views | `src/app/page.tsx` (redirect), `src/app/(views)/*`, `src/app/App.tsx`, `src/app/components/Header.tsx`, `src/app/components/zeit/*View.tsx` |
+| Realtime voice UI | `src/app/components/zeit/RealtimeView.tsx`, `src/app/components/{Main,Transcript,Events,AudioDancerComponent}.tsx`, `src/app/contexts/*` |
+| Realtime voice engine | `src/app/hooks/useRealtimeConnection.ts`, `src/app/hooks/useHandleServerEvent.ts`, `src/app/hooks/gatewayRealtimeTransport.ts`, `src/app/lib/realtimeConnection.ts`, `src/app/lib/webrtcMicrophoneGate.ts`, `src/app/lib/realtimeResponseCoordinator.ts` |
+| Voice agent instructions and tool | `src/app/agentConfigs/zeitDocs.ts`, `src/app/agentConfigs/utility.ts` |
+| Model registry | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |
 | Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search` |
 | Gateway client, error mapping, usage logging | `src/app/lib/server/gateway.ts` |
 | Grounding prompt and chat validation | `src/app/lib/server/grounding.ts` |
-| Model routes | `src/app/api/chat`, `src/app/api/voice/{transcribe,speech}`, `src/app/api/session` |
-| UI | `src/app/components/zeit/*` (Chat, Compare, Realtime views, shared model UI), `src/app/lib/client/zeit.ts` |
-| Access control | `src/proxy.ts` (demo Basic auth on model routes) |
+| Model routes | `src/app/api/chat`, `src/app/api/voice/{transcribe,speech}`, `src/app/api/session`, `src/app/api/session/gateway`, `src/app/api/evaluate` |
+| Telemetry | `src/instrumentation.ts`, `src/instrumentation.node.ts`, `src/app/api/telemetry`, `src/app/lib/realtimeTrace.ts`, `src/app/lib/client-telemetry.ts`, `src/app/lib/server/{realtime-trace,metrics,client-metrics}.ts` |
+| Outcomes and dashboards | `src/app/api/{outcomes,task-results}`, `src/app/api/admin/{dashboard,task-results}`, `src/app/lib/server/{dashboard-store,task-results}.ts` |
+| Access control | `src/proxy.ts` (demo Basic auth) |
+| Indexer and evals | `scripts/vercel-docs-index.mjs`, `scripts/*-eval.mjs`, `scripts/check-*.mjs` |
 
-## Constraints
+## Constraints and known gaps
 
-- The app never indexes, chunks, or embeds content; it reads the existing `vercel-docs` index.
-- API keys stay server-side. The browser receives only short-lived realtime credentials.
+- The app reads `vercel-docs`; it does not write it. `scripts/vercel-docs-index.mjs` builds the index offline from Vercel's `llms-full.txt` (chunks with title and heading context, `semantic_text` embeddings).
+- API keys stay server-side. The browser receives only 60-second realtime credentials.
+- With `DEMO_PASSWORD_ENABLED=false`, `/api/docs/search` and `/api/admin/*` are public; only paid model routes, credentials, outcomes, task results and telemetry stay gated.
 - Source pages can be stale. Answers cite the retrieved pages so reviewers can check them.
-- Vercel **Ready** does not prove model, Gateway plan, or Elasticsearch health; run `scripts/check-demo.mjs --models` against the deployment.
+- A Vercel **Ready** deployment does not prove model, Gateway plan, or Elasticsearch health. Run `scripts/check-demo.mjs --models` and `scripts/check-realtime.mjs` against it.
