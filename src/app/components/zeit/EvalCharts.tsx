@@ -1,13 +1,24 @@
 "use client"
 
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useRef, useState, type ReactNode } from "react"
 import { formatMs } from "@/app/lib/client/zeit"
 import type { AnswerKind } from "@/app/lib/evaluation"
 import { OUTCOME_LABELS, type SessionOutcome } from "@/app/lib/outcomes"
+import { InfoTip } from "./InfoTip"
 
 // Small, dependency-free charts for answer quality and session outcomes.
 // Identity is never color alone: every mark has a direct label, a legend
 // appears when both kinds are present, and each chart sits beside a table.
+
+/** Chart caption, with an optional info bubble explaining how the chart is computed. */
+function ChartTitle({ title, info }: { title: string; info?: ReactNode }) {
+    return (
+        <figcaption className="viz-title">
+            {title}
+            {info && <InfoTip label={title}>{info}</InfoTip>}
+        </figcaption>
+    )
+}
 
 const KIND_LABEL: Record<AnswerKind, string> = { text: "Text model", voice: "Voice model" }
 
@@ -50,10 +61,10 @@ export interface QualityBar {
 }
 
 /** Horizontal 0–100 quality bars, one per model. */
-export function QualityBars({ rows, title }: { rows: QualityBar[]; title: string }) {
+export function QualityBars({ rows, title, info }: { rows: QualityBar[]; title: string; info?: ReactNode }) {
     return (
         <figure className="viz">
-            <figcaption className="viz-title">{title}</figcaption>
+            <ChartTitle title={title} info={info} />
             <KindLegend kinds={rows.map((row) => row.kind)} />
             <div className="viz-bars" role="list">
                 {rows.map((row) => (
@@ -123,7 +134,7 @@ const NICE_MS = [500, 1000, 2000, 3000, 5000, 10_000, 15_000, 20_000, 30_000, 45
 const niceMax = (value: number) => NICE_MS.find((step) => step >= value * 1.08) ?? Math.ceil((value * 1.08) / 60_000) * 60_000
 
 /** Quality (up) against time to first response (left is faster). Up and to the left is better. */
-export function QualityScatter({ points, title, xLabel }: { points: ScatterPoint[]; title: string; xLabel: string }) {
+export function QualityScatter({ points, title, xLabel, info }: { points: ScatterPoint[]; title: string; xLabel: string; info?: ReactNode }) {
     const [ref, width] = useWidth<HTMLDivElement>()
     const [hovered, setHovered] = useState<string | null>(null)
     const height = 260
@@ -139,7 +150,7 @@ export function QualityScatter({ points, title, xLabel }: { points: ScatterPoint
 
     return (
         <figure className="viz">
-            <figcaption className="viz-title">{title}</figcaption>
+            <ChartTitle title={title} info={info} />
             <KindLegend kinds={points.map((point) => point.kind)} />
             <div ref={ref} className="viz-plot" onMouseLeave={() => setHovered(null)}>
                 {width > 0 && (
@@ -206,10 +217,10 @@ export interface OutcomeRow {
 }
 
 /** 100% stacked bars of session outcomes per model. */
-export function OutcomeBars({ rows, title }: { rows: OutcomeRow[]; title: string }) {
+export function OutcomeBars({ rows, title, info }: { rows: OutcomeRow[]; title: string; info?: ReactNode }) {
     return (
         <figure className="viz">
-            <figcaption className="viz-title">{title}</figcaption>
+            <ChartTitle title={title} info={info} />
             <div className="viz-legend" aria-hidden="true">
                 {OUTCOME_ORDER.map((outcome) => (
                     <span key={outcome} className="viz-legend-item">

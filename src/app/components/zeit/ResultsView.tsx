@@ -6,6 +6,15 @@ import { downloadCsv, evalHistory, sessionHistory, useStoredList } from "@/app/l
 import { summarizeByModel, type EvalRecord, type ModelSummary } from "@/app/lib/evaluation"
 import { OUTCOME_LABELS, type OutcomeSurface, type SessionOutcome } from "@/app/lib/outcomes"
 import { OutcomeBars, QualityBars, QualityScatter, type OutcomeRow } from "./EvalCharts"
+import { InfoTip } from "./InfoTip"
+
+// How each session outcome is decided (see sessionOutcome in lib/outcomes).
+const OUTCOME_RULES: Record<SessionOutcome, string> = {
+    resolved: "Rated great or fine; or, with no rating, an answer was marked helpful and the latest answer was not marked unhelpful or left unanswered.",
+    escalated: "The user chose to talk to a person or send an email. Escalation outranks any rating or feedback.",
+    unresolved: "Rated bad; or, with no rating, the latest answer was marked not helpful, or looked unanswered (failed, empty, no docs retrieved, or said the docs do not cover it) and was not marked helpful.",
+    open: "No rating, escalation, or helpful mark yet. Live voice sessions count only ratings and escalations, so an unrated live voice session stays here.",
+}
 
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`)
 const OUTCOMES: SessionOutcome[] = ["resolved", "escalated", "unresolved", "open"]
@@ -123,9 +132,15 @@ export function ResultsView() {
             <div className="app-container compare-inner">
                 <section className="card-solid p-3" aria-label="Results filters">
                     <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-                        <label className="grid gap-1 text-xs font-medium">
-                            Time range
-                            <select className="select min-w-36" value={range} onChange={(event) => changeRange(event.target.value)}>
+                        <div className="grid gap-1 text-xs font-medium">
+                            <span className="flex items-center">
+                                <label htmlFor="results-range">Time range</label>
+                                <InfoTip label="Time range">
+                                    <p>Filters everything on this page. Answers are matched by when they finished; sessions by their last update.</p>
+                                    <p>Relative ranges refresh every 15 seconds. Custom times use your browser’s local time zone and include the whole ending minute. Export CSV saves only the selected range; Clear all removes everything.</p>
+                                </InfoTip>
+                            </span>
+                            <select id="results-range" className="select min-w-36" value={range} onChange={(event) => changeRange(event.target.value)}>
                                 <option value="all">All time</option>
                                 <option value="1">Last hour</option>
                                 <option value="6">Last 6 hours</option>
@@ -134,7 +149,7 @@ export function ResultsView() {
                                 <option value="720">Last 30 days</option>
                                 <option value="custom">Custom range</option>
                             </select>
-                        </label>
+                        </div>
                         {custom && (
                             <>
                                 <label className="grid min-w-0 max-w-full gap-1 text-xs font-medium">
@@ -157,7 +172,13 @@ export function ResultsView() {
                 </section>
 
                 <section className="card-solid p-3" aria-labelledby="results-how-title">
-                    <h1 id="results-how-title" className="section-title">How to pick a model</h1>
+                    <h1 id="results-how-title" className="section-title">
+                        How to pick a model
+                        <InfoTip label="How to pick a model">
+                            A suggested workflow, not a computed number. It reads the two sections below: judge grades of saved answers (Answer quality) and user
+                            ratings, helpful marks, and escalations (Session outcomes).
+                        </InfoTip>
+                    </h1>
                     <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--text-secondary)]">
                         <li>In <strong>Compare</strong>, keep grading on and run the same 10–15 questions several times. Include questions the docs do not answer.</li>
                         <li>Shortlist models whose <strong>median quality</strong> and <strong>resolved rate</strong> meet your bar. A grade checks each answer against the live vercel.com/docs page.</li>
@@ -172,7 +193,19 @@ export function ResultsView() {
 
                 <section className="card-solid p-3" aria-labelledby="results-quality-title">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <h2 id="results-quality-title" className="section-title">Answer quality across runs</h2>
+                        <h2 id="results-quality-title" className="section-title">
+                            Answer quality across runs
+                            <InfoTip label="Answer quality across runs">
+                                <p>
+                                    Every finished answer from Compare, Chat, and live voice is saved in this browser’s local storage (<code>zeit.results.answers</code>, newest
+                                    1,000 kept). When grading is on, a judge model first grades it against the live vercel.com/docs pages.
+                                </p>
+                                <p>
+                                    To add samples, keep grading on (Compare → Grading; Chat and live voice use the same setting) and ask questions. The server also records each
+                                    grade as a <code>zeit.evaluation</code> span.
+                                </p>
+                            </InfoTip>
+                        </h2>
                         <div className="flex gap-2">
                             <button
                                 type="button"
@@ -192,23 +225,63 @@ export function ResultsView() {
                     ) : (
                         <>
                             <dl className="stat-tiles">
-                                <div className="stat-tile"><dt>Answers</dt><dd>{records.length}<span className="stat-sub">{graded.length} graded</span></dd></div>
-                                <div className="stat-tile"><dt>Distinct questions</dt><dd>{questions}</dd></div>
-                                <div className="stat-tile"><dt>Models</dt><dd>{models.length}</dd></div>
                                 <div className="stat-tile">
-                                    <dt>Graded correct</dt>
+                                    <dt>
+                                        Answers
+                                        <InfoTip label="Answers">
+                                            Answers saved in the selected range. The smaller number has a judge verdict; an answer stays ungraded when grading was off, the answer
+                                            was empty, or the judge call failed.
+                                        </InfoTip>
+                                    </dt>
+                                    <dd>{records.length}<span className="stat-sub">{graded.length} graded</span></dd>
+                                </div>
+                                <div className="stat-tile">
+                                    <dt>
+                                        Distinct questions
+                                        <InfoTip label="Distinct questions">
+                                            Unique question texts in range, compared after trimming spaces and ignoring case. Rerunning the same question set adds answers, not
+                                            questions.
+                                        </InfoTip>
+                                    </dt>
+                                    <dd>{questions}</dd>
+                                </div>
+                                <div className="stat-tile">
+                                    <dt>
+                                        Models
+                                        <InfoTip label="Models">
+                                            Rows in the table below. A model counts once per surface (Compare, Chat, live voice) and type, so one model used in both Compare and
+                                            Chat counts twice.
+                                        </InfoTip>
+                                    </dt>
+                                    <dd>{models.length}</dd>
+                                </div>
+                                <div className="stat-tile">
+                                    <dt>
+                                        Graded correct
+                                        <InfoTip label="Graded correct">
+                                            Share of graded answers in range, across all models, with the judge verdict Correct (answers the question with no material errors).
+                                            Partly correct, Incorrect, and Declined count against it; ungraded answers are left out.
+                                        </InfoTip>
+                                    </dt>
                                     <dd>{percent(graded.length ? graded.filter((record) => record.verdict === "correct").length / graded.length : null)}</dd>
                                 </div>
                             </dl>
                             <div className="viz-grid-2 mt-3">
                                 <QualityBars
                                     title="Median quality per model (0–100)"
+                                    info={
+                                        <>
+                                            <p>Each bar is the median judge score of that row’s graded answers in range; “ungraded” means none has a score yet.</p>
+                                            <p>The judge rates correctness, groundedness, completeness, and citations from 1 to 5; the score weights them 40/30/20/10 on a 0–100 scale.</p>
+                                        </>
+                                    }
                                     rows={models.map((model) => ({ key: model.key, label: model.label, kind: model.kind, score: model.medianScore === null ? null : Math.round(model.medianScore), pending: "ungraded" }))}
                                 />
                                 {models.some((model) => model.medianScore !== null && model.medianFirstResponseMs !== null) && (
                                     <QualityScatter
                                         title="Median quality vs. median time to first response"
                                         xLabel="Time to first token or audio"
+                                        info="One dot per row that has both a graded score and a timed response: median quality (up) against median time to first response (left is faster). Up and to the left is better. Hover a dot for its graded count and resolved rate."
                                         points={models
                                             .filter((model) => model.medianScore !== null && model.medianFirstResponseMs !== null)
                                             .map((model) => ({
@@ -226,16 +299,75 @@ export function ResultsView() {
                                 <table className="summary-table">
                                     <thead>
                                         <tr>
-                                            <th>Model</th>
-                                            <th>Type</th>
-                                            <th>Answers</th>
-                                            <th>Graded</th>
-                                            <th>Median quality</th>
-                                            <th>Resolved</th>
-                                            <th>Median first response</th>
-                                            <th>Median total</th>
-                                            <th>Avg cost / answer</th>
-                                            <th>Cost / resolved answer</th>
+                                            <th>
+                                                Model
+                                                <InfoTip label="Model">
+                                                    The suffix shows where the answers came from: none for Compare, (Chat), or (live voice). Rows sort by median quality, then faster
+                                                    first response.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Type
+                                                <InfoTip label="Type">
+                                                    Text: a reasoning model’s written answer (Compare or Chat). Voice: a voice model’s spoken answer (Compare or live voice), graded from
+                                                    its transcript.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Answers
+                                                <InfoTip label="Answers column">Every answer this row’s model gave in the selected range, graded or not.</InfoTip>
+                                            </th>
+                                            <th>
+                                                Graded
+                                                <InfoTip label="Graded">
+                                                    Answers with a judge verdict. Answers are graded once, when saved, so turn grading on in Compare before asking questions.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Median quality
+                                                <InfoTip label="Median quality">
+                                                    The middle 0–100 judge score of this row’s graded answers, so one odd run does not swing it. Score weights: correctness 40,
+                                                    groundedness 30, completeness 20, citations 10.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Resolved
+                                                <InfoTip label="Resolved">
+                                                    Correct verdicts ÷ graded answers. Partly correct, Incorrect, and Declined are not resolved, including a correct decline when the
+                                                    docs do not cover the question.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Median first response
+                                                <InfoTip label="Median first response">
+                                                    <p>Median wait before the answer starts.</p>
+                                                    <p>
+                                                        Text: time to first token, timed on the server from the model call (retrieval excluded). Compare voice: from sending the question
+                                                        to the first audio received. Live voice: from the end of your speech (or sending typed text) to the first audio played.
+                                                    </p>
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Median total
+                                                <InfoTip label="Median total">
+                                                    Median time until the answer finished. Text: the whole model call on the server. Compare voice: until the response completed. Live
+                                                    voice: until playback ended.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Avg cost / answer
+                                                <InfoTip label="Avg cost per answer">
+                                                    Mean cost of the answers that reported one, from the AI Gateway’s per-request cost. Judge cost is not included. Voice models report
+                                                    no cost, so they show —.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Cost / resolved answer
+                                                <InfoTip label="Cost per resolved answer">
+                                                    Total cost ÷ answers graded Correct. Shown only when every answer in the row reported a cost and was graded, and at least one was
+                                                    correct; otherwise —.
+                                                </InfoTip>
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -267,7 +399,19 @@ export function ResultsView() {
 
                 <section className="card-solid p-3" aria-labelledby="results-outcomes-title">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <h2 id="results-outcomes-title" className="section-title">Session outcomes</h2>
+                        <h2 id="results-outcomes-title" className="section-title">
+                            Session outcomes
+                            <InfoTip label="Session outcomes">
+                                <p>
+                                    Whether conversations got the user an answer. A Chat or live voice conversation is one session; rating a voice model’s answer in Compare
+                                    saves a one-question session. Kept in this browser’s local storage (<code>zeit.results.sessions</code>, newest 500 kept).
+                                </p>
+                                <p>
+                                    To add samples, rate sessions, mark Chat answers helpful or not, or use the talk-to-a-person and email options. The server also logs each
+                                    signal as a <code>zeit.outcome</code> span.
+                                </p>
+                            </InfoTip>
+                        </h2>
                         <div className="flex gap-2">
                             <button
                                 type="button"
@@ -287,31 +431,81 @@ export function ResultsView() {
                     ) : (
                         <>
                             <dl className="stat-tiles">
-                                <div className="stat-tile"><dt>Sessions</dt><dd>{sessions.length}</dd></div>
+                                <div className="stat-tile">
+                                    <dt>
+                                        Sessions
+                                        <InfoTip label="Sessions">
+                                            Sessions in the selected range, matched by last update. Each has exactly one outcome, so the four shares add up to 100%.
+                                        </InfoTip>
+                                    </dt>
+                                    <dd>{sessions.length}</dd>
+                                </div>
                                 {OUTCOMES.map((outcome) => (
                                     <div key={outcome} className="stat-tile">
-                                        <dt>{OUTCOME_LABELS[outcome]}</dt>
+                                        <dt>
+                                            {OUTCOME_LABELS[outcome]}
+                                            <InfoTip label={OUTCOME_LABELS[outcome]}>
+                                                <p>{OUTCOME_RULES[outcome]}</p>
+                                                <p>Share = these sessions ÷ all sessions in range.</p>
+                                            </InfoTip>
+                                        </dt>
                                         <dd>{percent(outcomeCounts[outcome] / sessions.length)}<span className="stat-sub">{outcomeCounts[outcome]} sessions</span></dd>
                                     </div>
                                 ))}
                                 <div className="stat-tile">
-                                    <dt>Ratings</dt>
+                                    <dt>
+                                        Ratings
+                                        <InfoTip label="Ratings">
+                                            Sessions by the user’s session rating (Great, Fine, Bad) from Chat, live voice, and Compare voice ratings. Unrated sessions are not
+                                            counted.
+                                        </InfoTip>
+                                    </dt>
                                     <dd className="!text-base">Great {ratings.great} · Fine {ratings.fine} · Bad {ratings.bad}</dd>
                                 </div>
                             </dl>
                             <div className="mt-3">
-                                <OutcomeBars title="Outcome by model" rows={outcomeList} />
+                                <OutcomeBars
+                                    title="Outcome by model"
+                                    info="Each bar splits one model’s sessions in range into the four outcomes (100% in total); the number at the end is its session count. A session belongs to the model that gave its last answer. Rows sort by resolved share."
+                                    rows={outcomeList}
+                                />
                             </div>
                             <div className="mt-3 overflow-x-auto">
                                 <table className="summary-table">
                                     <thead>
                                         <tr>
-                                            <th>Model</th>
-                                            <th>Sessions</th>
-                                            {OUTCOMES.map((outcome) => <th key={outcome}>{OUTCOME_LABELS[outcome]}</th>)}
-                                            <th>Rated</th>
-                                            <th>Great</th>
-                                            <th>Bad</th>
+                                            <th>
+                                                Model
+                                                <InfoTip label="Model">
+                                                    The model that gave the session’s last answer. (voice) marks live voice sessions and (Compare voice) ratings in Compare; Chat has no
+                                                    suffix. Click a row to list its saved questions in this range.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Sessions
+                                                <InfoTip label="Sessions column">Sessions in range attributed to this model.</InfoTip>
+                                            </th>
+                                            {OUTCOMES.map((outcome) => (
+                                                <th key={outcome}>
+                                                    {OUTCOME_LABELS[outcome]}
+                                                    <InfoTip label={`${OUTCOME_LABELS[outcome]} column`}>
+                                                        <p>Number of this model’s sessions with this outcome.</p>
+                                                        <p>{OUTCOME_RULES[outcome]}</p>
+                                                    </InfoTip>
+                                                </th>
+                                            ))}
+                                            <th>
+                                                Rated
+                                                <InfoTip label="Rated">Sessions with any session rating: Great, Fine, or Bad.</InfoTip>
+                                            </th>
+                                            <th>
+                                                Great
+                                                <InfoTip label="Great">Sessions rated Great. Fine ratings count toward Rated (and Resolved, unless escalated) but have no column of their own.</InfoTip>
+                                            </th>
+                                            <th>
+                                                Bad
+                                                <InfoTip label="Bad">Sessions rated Bad. Each counts as Unresolved unless the user also escalated.</InfoTip>
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
