@@ -1,4 +1,6 @@
 import { Client, errors, type estypes } from "@elastic/elasticsearch"
+import { context } from "@opentelemetry/api"
+import { suppressTracing } from "@opentelemetry/core"
 import { waitUntil } from "@vercel/functions"
 import { DASHBOARD_METRICS, type DashboardMetric, type DashboardRange, type DashboardReport, type MetricSeries, type MetricValue } from "@/app/lib/dashboard"
 import type { SessionOutcome } from "@/app/lib/outcomes"
@@ -65,9 +67,13 @@ function ensureIndex(es: Client) {
     return indexReady
 }
 
-function background(work: Promise<unknown>) {
-    waitUntil(work.catch((error: unknown) => {
-        console.warn("[dashboard] collection failed", error instanceof Error ? error.name : "unknown")
+// Writes outlive the request. @vercel/otel ends a request's open spans when it finishes, so
+// traced Elasticsearch calls here would be ended twice; these analytics writes are not traced.
+function background(work: () => Promise<unknown>) {
+    const untraced = context.with(suppressTracing(context.active()), work)
+    waitUntil(untraced.catch((error: unknown) => {
+        const type = error instanceof errors.ResponseError ? error.body?.error?.type : undefined
+        console.warn("[dashboard] collection failed", error instanceof Error ? error.name : "unknown", type ?? "")
     }))
 }
 
@@ -78,13 +84,16 @@ export function collectDashboardMetric(name: string, value: number, tags?: Recor
     if (!pending) {
         const batch: DashboardDocument[] = []
         pending = batch
-        background(Promise.resolve().then(async () => {
+        background(() => Promise.resolve().then(async () => {
             pending = null
             await ensureIndex(es)
             const result = await es.bulk({
                 operations: batch.flatMap((document) => [{ index: { _index: INDEX } }, document]),
             })
-            if (result.errors) console.warn("[dashboard] some metric samples were rejected")
+            if (result.errors) {
+                const rejected = result.items.find((item) => item.index?.error)?.index?.error?.type
+                console.warn("[dashboard] some metric samples were rejected", rejected ?? "")
+            }
         }))
     }
     pending.push({
@@ -97,7 +106,8 @@ export function collectSessionOutcome(id: string, surface: "chat" | "realtime", 
     const es = dashboardClient()
     if (!es) return
     const env = environment()
-    background(ensureIndex(es).then(() => es.update({
+    // The script compares instead of using Math.min, which returns a double the date field rejects.
+    background(() => ensureIndex(es).then(() => es.update({
         index: INDEX,
         id: `session:${env}:${surface}:${id}`,
         retry_on_conflict: 4,
@@ -108,7 +118,7 @@ export function collectSessionOutcome(id: string, surface: "chat" | "realtime", 
                 if (ctx.op == 'create') {
                     ctx._source.putAll(params.session);
                 } else {
-                    ctx._source.at = Math.min(ctx._source.at, params.session.at);
+                    if (params.session.at < ctx._source.at) ctx._source.at = params.session.at;
                     if (params.session.observedAt >= ctx._source.observedAt) {
                         ctx._source.observedAt = params.session.observedAt;
                         ctx._source.outcome = params.session.outcome;
