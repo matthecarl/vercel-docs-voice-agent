@@ -21,7 +21,6 @@ export const taskSchema = z.strictObject({
 }).refine((task) => task.models.includes(task.model) && (task.costStatus === "unavailable") === (task.costUsd === null))
 
 export const taskReportSchema = z.strictObject({
-    password: z.string().max(512),
     mode: z.enum(["all", ...TASK_MODES]),
     page: z.int().min(0).max(TASK_MAX_PAGE),
 })

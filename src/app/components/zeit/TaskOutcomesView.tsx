@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { formatCost, formatMs } from "@/app/lib/client/zeit"
 import { TASK_MODES, TASK_REPORT_DAYS, taskResultLabel, type TaskMode, type TaskReport, type TaskResult } from "@/app/lib/task-results"
 
@@ -33,37 +33,41 @@ function ResultRow({ task }: { task: TaskResult }) {
 }
 
 export function TaskOutcomesView() {
-    const password = useRef("")
     const [report, setReport] = useState<TaskReport | null>(null)
     const [mode, setMode] = useState<TaskMode | "all">("all")
     const [page, setPage] = useState(0)
-    const [busy, setBusy] = useState(false)
+    const [busy, setBusy] = useState(true)
     const [error, setError] = useState("")
 
-    async function load(nextMode: typeof mode, nextPage: number, access = password.current) {
-        setError("")
-        setBusy(true)
+    const load = useCallback(async (nextMode: TaskMode | "all", nextPage: number, signal?: AbortSignal) => {
         try {
             const response = await fetch("/api/admin/task-results", {
                 method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ password: access, mode: nextMode, page: nextPage }), cache: "no-store",
+                body: JSON.stringify({ mode: nextMode, page: nextPage }), cache: "no-store", signal,
             })
-            if (response.status === 401) {
-                password.current = ""
-                setReport(null)
-                throw new Error("The access password is incorrect.")
-            }
             if (!response.ok) throw new Error("Task outcomes are temporarily unavailable. Try again.")
             const next = await response.json() as TaskReport
-            password.current = access
+            if (signal?.aborted) return
             setReport(next)
             setMode(nextMode)
             setPage(nextPage)
         } catch (failure) {
-            setError(failure instanceof Error ? failure.message : "Couldn’t load task outcomes.")
+            if (!signal?.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t load task outcomes.")
         } finally {
-            setBusy(false)
+            if (!signal?.aborted) setBusy(false)
         }
+    }, [])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        void load("all", 0, controller.signal)
+        return () => controller.abort()
+    }, [load])
+
+    function requestReport(nextMode: typeof mode, nextPage: number) {
+        setError("")
+        setBusy(true)
+        void load(nextMode, nextPage)
     }
 
     return (
@@ -74,23 +78,11 @@ export function TaskOutcomesView() {
                         <h1>Task outcomes</h1>
                         <p>How often users solve their task in chat and voice · Last {TASK_REPORT_DAYS} days</p>
                     </div>
-                    {report && <button className="btn btn-soft" disabled={busy} onClick={() => void load(mode, page)}>{busy ? "Loading…" : "Refresh"}</button>}
+                    {(report || error) && <button className="btn btn-soft" disabled={busy} onClick={() => requestReport(mode, page)}>{busy ? "Loading…" : "Refresh"}</button>}
                 </header>
                 {error && <p className="notice notice-error" role="alert">{error}</p>}
-                {!report ? (
-                    <form className="card-solid task-report-login" onSubmit={(event) => {
-                        event.preventDefault()
-                        const access = String(new FormData(event.currentTarget).get("password") ?? "")
-                        event.currentTarget.reset()
-                        void load("all", 0, access)
-                    }}>
-                        <label className="control-label" htmlFor="task-access">Admin access password</label>
-                        <div className="flex flex-wrap gap-2">
-                            <input id="task-access" name="password" className="control grow" type="password" autoComplete="current-password" maxLength={512} required />
-                            <button className="btn btn-primary" disabled={busy}>{busy ? "Loading…" : "View report"}</button>
-                        </div>
-                    </form>
-                ) : (
+                {!report && busy && <p className="task-report-note" role="status">Loading task outcomes…</p>}
+                {report && (
                     <>
                         <section className="task-scorecard" aria-label="Task outcomes by mode" aria-busy={busy}>
                             {report.scores.map((score) => (
@@ -109,7 +101,7 @@ export function TaskOutcomesView() {
                                 <h2 id="task-details">Individual tasks</h2>
                                 <label className="flex items-center gap-2 text-sm">
                                     Mode
-                                    <select className="control" value={mode} disabled={busy} onChange={(event) => void load(event.target.value as typeof mode, 0)}>
+                                    <select className="control" value={mode} disabled={busy} onChange={(event) => requestReport(event.target.value as typeof mode, 0)}>
                                         {(["all", ...TASK_MODES] as const).map((item) => <option key={item} value={item}>{modeLabels[item]}</option>)}
                                     </select>
                                 </label>
@@ -123,9 +115,9 @@ export function TaskOutcomesView() {
                                 </div>
                             ) : <p className="task-table-empty">No tasks recorded for this view yet.</p>}
                             {(page > 0 || report.hasMore) && <div className="task-table-pagination">
-                                <button className="btn btn-soft" disabled={busy || page === 0} onClick={() => void load(mode, page - 1)}>Previous</button>
+                                <button className="btn btn-soft" disabled={busy || page === 0} onClick={() => requestReport(mode, page - 1)}>Previous</button>
                                 <span>Page {page + 1}</span>
-                                <button className="btn btn-soft" disabled={busy || !report.hasMore} onClick={() => void load(mode, page + 1)}>Next</button>
+                                <button className="btn btn-soft" disabled={busy || !report.hasMore} onClick={() => requestReport(mode, page + 1)}>Next</button>
                             </div>}
                         </section>
                         <p className="task-report-note">Time runs from the first submission to the latest answer, including time between turns. Cost totals use billed generation cost when reported. Speech processing and realtime billing can be unavailable.</p>
