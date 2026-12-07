@@ -3,8 +3,8 @@
 import React from "react"
 import { formatCost, formatMs } from "@/app/lib/client/zeit"
 import { downloadCsv, evalHistory, sessionHistory, useStoredList } from "@/app/lib/client/history"
-import { summarizeByModel, type ModelSummary } from "@/app/lib/evaluation"
-import { OUTCOME_LABELS, type SessionOutcome } from "@/app/lib/outcomes"
+import { summarizeByModel, type EvalRecord, type ModelSummary } from "@/app/lib/evaluation"
+import { OUTCOME_LABELS, type OutcomeSurface, type SessionOutcome } from "@/app/lib/outcomes"
 import { OutcomeBars, QualityBars, QualityScatter, type OutcomeRow } from "./EvalCharts"
 
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`)
@@ -12,20 +12,82 @@ const OUTCOMES: SessionOutcome[] = ["resolved", "escalated", "unresolved", "open
 const SURFACE_SUFFIX: Record<string, string> = { realtime: " (voice)", compare: " (Compare voice)" }
 // Answers from Chat and live Realtime voice are kept apart from Compare runs of the same model.
 const ANSWER_SURFACE_SUFFIX: Record<string, string> = { compare: "", chat: " (Chat)", realtime: " (live voice)" }
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+
+type OutcomeModel = OutcomeRow & {
+    model: string | null
+    surface: OutcomeSurface
+    rated: number
+    great: number
+    bad: number
+}
+
+const questionTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+
+function localDateTime(timestamp: number) {
+    const offset = new Date(timestamp).getTimezoneOffset() * MINUTE_MS
+    return new Date(timestamp - offset).toISOString().slice(0, 16)
+}
+
+function parseLocalDateTime(value: string) {
+    const timestamp = Date.parse(value)
+    // Reject local times that the clock skips during a daylight-saving transition.
+    return Number.isFinite(timestamp) && localDateTime(timestamp) === value ? timestamp : NaN
+}
 
 function byQuality(a: ModelSummary, b: ModelSummary) {
     return (b.medianScore ?? -1) - (a.medianScore ?? -1) || (a.medianFirstResponseMs ?? Infinity) - (b.medianFirstResponseMs ?? Infinity)
 }
 
 function confirmClear(what: string, clear: () => void) {
-    if (window.confirm(`Clear ${what} saved in this browser? This cannot be undone. Export a CSV first to keep a copy.`)) clear()
+    if (window.confirm(`Clear ${what} saved in this browser? This cannot be undone. To keep a full copy, export CSV with All time selected first.`)) clear()
 }
 
 // Cross-run results kept in this browser: answer quality per model from
 // Compare, and session outcomes from Chat and Realtime voice.
 export function ResultsView() {
-    const records = useStoredList(evalHistory)
-    const sessions = useStoredList(sessionHistory)
+    const allRecords = useStoredList(evalHistory)
+    const allSessions = useStoredList(sessionHistory)
+    const [range, setRange] = React.useState("all")
+    const [now, setNow] = React.useState(0)
+    const [from, setFrom] = React.useState("")
+    const [through, setThrough] = React.useState("")
+    const allTime = range === "all"
+    const custom = range === "custom"
+    const hours = Number(range)
+
+    React.useEffect(() => {
+        if (!hours) return
+        const refresh = () => setNow(Date.now())
+        const timer = window.setInterval(refresh, 15_000)
+        window.addEventListener("focus", refresh)
+        return () => {
+            window.clearInterval(timer)
+            window.removeEventListener("focus", refresh)
+        }
+    }, [hours])
+
+    function changeRange(value: string) {
+        const timestamp = Date.now()
+        if (value === "custom" && !from && !through) {
+            setFrom(localDateTime(timestamp - (hours || 24) * HOUR_MS))
+            setThrough(localDateTime(timestamp))
+        }
+        setNow(timestamp)
+        setRange(value)
+    }
+
+    const start = custom ? parseLocalDateTime(from) : now - hours * HOUR_MS
+    const end = custom ? parseLocalDateTime(through) : Infinity
+    const validRange = !custom || start <= end
+    function includesTime(value: string) {
+        const timestamp = Date.parse(value)
+        // The custom picker has minute precision. Include the entire ending minute.
+        return validRange && timestamp >= start && timestamp < end + MINUTE_MS
+    }
+    const records = allTime ? allRecords : allRecords.filter((record) => includesTime(record.at))
+    const sessions = allTime ? allSessions : allSessions.filter((session) => includesTime(session.updatedAt || session.startedAt))
     const models = summarizeByModel(records)
         .map((model) => ({ ...model, label: `${model.label}${ANSWER_SURFACE_SUFFIX[model.surface] ?? ""}` }))
         .sort(byQuality)
@@ -35,17 +97,18 @@ export function ResultsView() {
     const outcomeCounts = Object.fromEntries(OUTCOMES.map((outcome) => [outcome, sessions.filter((session) => session.outcome === outcome).length])) as Record<SessionOutcome, number>
     const ratings = { great: 0, fine: 0, bad: 0 }
     for (const session of sessions) if (session.rating) ratings[session.rating] += 1
-    const outcomeRows = new Map<string, OutcomeRow & { rated: number; great: number; bad: number; escalatedSessions: number }>()
+    const outcomeRows = new Map<string, OutcomeModel>()
     for (const session of sessions) {
         const key = `${session.surface}:${session.model ?? "unknown"}`
         const row = outcomeRows.get(key) ?? {
             key,
             label: `${session.modelLabel ?? session.model ?? "Unknown"}${SURFACE_SUFFIX[session.surface] ?? ""}`,
+            model: session.model,
+            surface: session.surface,
             counts: { resolved: 0, escalated: 0, unresolved: 0, open: 0 },
             rated: 0,
             great: 0,
             bad: 0,
-            escalatedSessions: 0,
         }
         row.counts[session.outcome] += 1
         if (session.rating) row.rated += 1
@@ -58,6 +121,41 @@ export function ResultsView() {
     return (
         <div className="compare-scroll">
             <div className="app-container compare-inner">
+                <section className="card-solid p-3" aria-label="Results filters">
+                    <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                        <label className="grid gap-1 text-xs font-medium">
+                            Time range
+                            <select className="select min-w-36" value={range} onChange={(event) => changeRange(event.target.value)}>
+                                <option value="all">All time</option>
+                                <option value="1">Last hour</option>
+                                <option value="6">Last 6 hours</option>
+                                <option value="24">Last 24 hours</option>
+                                <option value="168">Last 7 days</option>
+                                <option value="720">Last 30 days</option>
+                                <option value="custom">Custom range</option>
+                            </select>
+                        </label>
+                        {custom && (
+                            <>
+                                <label className="grid min-w-0 max-w-full gap-1 text-xs font-medium">
+                                    From
+                                    <input type="datetime-local" className="control min-w-0" value={from} onChange={(event) => setFrom(event.target.value)} aria-describedby="results-range-hint" aria-invalid={!validRange} />
+                                </label>
+                                <label className="grid min-w-0 max-w-full gap-1 text-xs font-medium">
+                                    Through
+                                    <input type="datetime-local" className="control min-w-0" value={through} onChange={(event) => setThrough(event.target.value)} aria-describedby="results-range-hint" aria-invalid={!validRange} />
+                                </label>
+                            </>
+                        )}
+                    </div>
+                    {custom && (
+                        <p id="results-range-hint" className={validRange ? "field-hint" : "mt-1 text-xs text-[var(--red)]"}>
+                            {validRange ? "Times use your browser’s local time zone." : "Choose valid local dates and times, with Through at or after From."}
+                        </p>
+                    )}
+                    <p className="sr-only" role="status">{validRange ? `${records.length} answers and ${sessions.length} sessions in this range.` : "Choose a valid time range to see results."}</p>
+                </section>
+
                 <section className="card-solid p-3" aria-labelledby="results-how-title">
                     <h1 id="results-how-title" className="section-title">How to pick a model</h1>
                     <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--text-secondary)]">
@@ -84,13 +182,13 @@ export function ResultsView() {
                             >
                                 Export CSV
                             </button>
-                            <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" disabled={!records.length} onClick={() => confirmClear("all answer results", evalHistory.clear)}>
-                                Clear
+                            <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" disabled={!allRecords.length} onClick={() => confirmClear("all answer results", evalHistory.clear)}>
+                                Clear all
                             </button>
                         </div>
                     </div>
                     {!records.length ? (
-                        <p className="notice">No answers yet. Ask a question in Compare, Chat, or Realtime voice and each model&apos;s answer, metrics, and grade appear here.</p>
+                        <p className="notice">{!validRange ? "Choose a valid time range to show answers." : allRecords.length ? "No answers in this time range." : "No answers yet. Ask a question in Compare, Chat, or Realtime voice and each model’s answer, metrics, and grade appear here."}</p>
                     ) : (
                         <>
                             <dl className="stat-tiles">
@@ -179,13 +277,13 @@ export function ResultsView() {
                             >
                                 Export CSV
                             </button>
-                            <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" disabled={!sessions.length} onClick={() => confirmClear("all session outcomes", sessionHistory.clear)}>
-                                Clear
+                            <button type="button" className="btn btn-ghost !min-h-0 !py-1 text-xs" disabled={!allSessions.length} onClick={() => confirmClear("all session outcomes", sessionHistory.clear)}>
+                                Clear all
                             </button>
                         </div>
                     </div>
                     {!sessions.length ? (
-                        <p className="notice">No sessions yet. Ask questions in Chat or Realtime voice, then rate the session or mark answers helpful.</p>
+                        <p className="notice">{!validRange ? "Choose a valid time range to show sessions." : allSessions.length ? "No sessions in this time range." : "No sessions yet. Ask questions in Chat or Realtime voice, then rate the session or mark answers helpful."}</p>
                     ) : (
                         <>
                             <dl className="stat-tiles">
@@ -218,14 +316,7 @@ export function ResultsView() {
                                     </thead>
                                     <tbody>
                                         {outcomeList.map((row) => (
-                                            <tr key={row.key}>
-                                                <td>{row.label}</td>
-                                                <td className="num">{sum(row.counts)}</td>
-                                                {OUTCOMES.map((outcome) => <td key={outcome} className="num">{row.counts[outcome]}</td>)}
-                                                <td className="num">{row.rated}</td>
-                                                <td className="num">{row.great}</td>
-                                                <td className="num">{row.bad}</td>
-                                            </tr>
+                                            <OutcomeModelRow key={row.key} row={row} records={records} />
                                         ))}
                                     </tbody>
                                 </table>
@@ -239,6 +330,64 @@ export function ResultsView() {
                 </section>
             </div>
         </div>
+    )
+}
+
+function OutcomeModelRow({ row, records }: { row: OutcomeModel; records: EvalRecord[] }) {
+    const [expanded, setExpanded] = React.useState(false)
+    const detailsId = React.useId()
+    const toggle = () => setExpanded((open) => !open)
+    const kind = row.surface === "chat" ? "text" : "voice"
+    const questions = expanded ? records
+        .filter((record) => record.model === row.model && (record.surface ?? "compare") === row.surface && record.kind === kind && record.question.trim())
+        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) : []
+
+    return (
+        <>
+            <tr className="cursor-pointer hover:bg-[var(--background)]" onDoubleClick={toggle}>
+                <td>
+                    <button
+                        type="button"
+                        className="btn btn-ghost -mx-1 gap-1.5 !px-1 !py-0.5 !text-[inherit]"
+                        aria-label={`Questions for ${row.label}`}
+                        aria-expanded={expanded}
+                        aria-controls={detailsId}
+                        onClick={(event) => { if (event.detail <= 1) toggle() }}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                        <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+                        {row.label}
+                    </button>
+                </td>
+                <td className="num">{sum(row.counts)}</td>
+                {OUTCOMES.map((outcome) => <td key={outcome} className="num">{row.counts[outcome]}</td>)}
+                <td className="num">{row.rated}</td>
+                <td className="num">{row.great}</td>
+                <td className="num">{row.bad}</td>
+            </tr>
+            <tr id={detailsId} hidden={!expanded} className="bg-[var(--background)]">
+                <td colSpan={OUTCOMES.length + 5} className="!whitespace-normal">
+                    <div className="sticky left-2 max-w-[min(44rem,calc(100vw-3rem))] py-1 pl-4">
+                        {questions.length ? (
+                            <>
+                                <p className="font-medium">Saved questions ({questions.length})</p>
+                                <ul className="mt-1 divide-y divide-[var(--border)]">
+                                    {questions.map((record) => {
+                                        const timestamp = Date.parse(record.at)
+                                        return (
+                                            <li key={record.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
+                                                <span className="min-w-0 basis-72 grow whitespace-pre-wrap break-words">{record.question}</span>
+                                                {Number.isFinite(timestamp) && <time dateTime={record.at} className="text-xs text-[var(--text-secondary)]">{questionTime.format(timestamp)}</time>}
+                                            </li>
+                                        )
+                                    })}
+                                </ul>
+                            </>
+                        ) : <p className="text-[var(--text-secondary)]">No saved questions for this model in the selected time range.</p>}
+                    </div>
+                </td>
+            </tr>
+        </>
     )
 }
 
