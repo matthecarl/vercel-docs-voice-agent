@@ -49,16 +49,6 @@ export interface TranscriptItem {
     isHidden: boolean
 }
 
-export interface Log {
-    id: number
-    timestamp: string
-    direction: string
-    eventName: string
-    data: any
-    expanded: boolean
-    type: string
-}
-
 /**
  * Parameters for function calls from the AI to the application
  */
@@ -139,7 +129,6 @@ export interface UseRealtimeConnectionProps {
  * Props for the useHandleServerEvent hook
  */
 export interface UseHandleServerEventParams {
-    setSessionStatus: (status: SessionStatus) => void
     selectedAgentName: string
     selectedAgentConfigSet: AgentConfig[] | null
     sendClientEvent: (eventObj: any, eventNameSuffix?: string) => void
@@ -176,7 +165,6 @@ export interface TokenUsage {
 export type AudioDancerComponentProps = {
     localStream: MediaStream | null
     remoteStream: MediaStream | null
-    isMobile?: boolean
 }
 
 export interface ClientTelemetryEnvelope {

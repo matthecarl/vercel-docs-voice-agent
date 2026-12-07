@@ -75,10 +75,10 @@ export function Main({
                     )}
                     {route && <span className="model-id">{route.model} · {route.transport === "gateway" ? "AI Gateway" : "direct WebRTC"}</span>}
                 </div>
-                <div className="handoff-actions" role="group" aria-label="Voice activity">
+                <div role="group" aria-label="Voice activity">
                     <div className="session-visual" aria-hidden="true">
                         <div className="session-glyph">
-                            <AudioDancerComponent localStream={localStream} remoteStream={remoteStream} isMobile={true} />
+                            <AudioDancerComponent localStream={localStream} remoteStream={remoteStream} />
                         </div>
                     </div>
                 </div>
@@ -102,7 +102,7 @@ export function Main({
                     canSend={canSend}
                     sessionStatus={sessionStatus}
                 />
-                {isEventsPaneExpanded && <Events isExpanded={true} />}
+                {isEventsPaneExpanded && <Events />}
             </div>
         </main>
     )

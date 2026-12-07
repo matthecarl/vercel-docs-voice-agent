@@ -21,10 +21,9 @@ import {
     Attributes,
     Span,
     SpanAttributeValue,
-    Context,
+    type Context,
     metrics,
 } from "@opentelemetry/api"
-import { performance } from "perf_hooks"
 import {
     ATTR_GEN_AI_OPERATION_NAME,
     ATTR_GEN_AI_SYSTEM,
@@ -222,128 +221,29 @@ function setArrayAttribute(span: Span, attributeName: string, value: unknown): v
     }
 }
 
-function enrichEventDataFromResponse(eventData: Record<string, any>): void {
-    const response = eventData.response
-    if (!response) {
-        return
-    }
-
-    if (response.usage) {
-        const usage = response.usage
-        eventData.totalTokens = usage.total_tokens
-        eventData.inputTokens = usage.input_tokens
-        eventData.outputTokens = usage.output_tokens
-        eventData.input_token_details = usage.input_token_details
-        eventData.output_token_details = usage.output_token_details
-    }
-
-    eventData.responseId = response.id
-    eventData.responseStatus = response.status
-    eventData.conversationId = response.conversation_id
-    eventData.model ??= response.model
-    eventData.voice = response.voice
-    eventData.outputAudioFormat = response.output_audio_format
-    eventData.temperature = response.temperature
-    eventData.maxOutputTokens = response.max_output_tokens
-    eventData.modalities = response.modalities
-
-    const output = Array.isArray(response.output) ? response.output[0] : null
-    if (!output) {
-        return
-    }
-
-    eventData.outputItemId = output.id
-    eventData.outputItemType = output.type
-    eventData.outputItemStatus = output.status
-    eventData.outputItemRole = output.role
-
-    const content = Array.isArray(output.content) ? output.content : []
-    eventData.contentTypes = content.map((item: any) => item?.type).filter(Boolean)
-    eventData.hasAudioContent = content.some((item: any) => item?.type === "audio")
-
-    const transcriptContent = content.find(
-        (item: any) => typeof item?.transcript === "string" && item.transcript.trim(),
-    )
-    if (transcriptContent) {
-        eventData.transcript = transcriptContent.transcript
-        eventData.hasTranscript = true
-        eventData.transcriptLength = transcriptContent.transcript.length
-        eventData.transcriptPreview = transcriptContent.transcript.slice(0, 150)
-    }
-}
-
 /**
  * Process token usage data
  */
 function processTokenUsage(span: Span, eventData: Record<string, any>): void {
     debug("Processing token usage")
 
-    // If we have usage data in the response, use that
-    if (eventData.response?.usage) {
-        const usage = eventData.response.usage
-        eventData.totalTokens = usage.total_tokens
-        eventData.inputTokens = usage.input_tokens
-        eventData.outputTokens = usage.output_tokens
-        eventData.input_token_details = usage.input_token_details
-        eventData.output_token_details = usage.output_token_details
-    } else if (eventData.usage) {
-        const usage = eventData.usage
-        eventData.totalTokens = usage.total_tokens
-        eventData.inputTokens = usage.input_tokens
-        eventData.outputTokens = usage.output_tokens
-        eventData.input_token_details = usage.input_token_details
-        eventData.output_token_details = usage.output_token_details
-    }
-
     // Basic token counts
     setAttributeIfExists(span, ATTR_GEN_AI_TOTAL_TOKENS, eventData.totalTokens)
     setAttributeIfExists(span, ATTR_GEN_AI_USAGE_INPUT_TOKENS, eventData.inputTokens)
     setAttributeIfExists(span, ATTR_GEN_AI_USAGE_OUTPUT_TOKENS, eventData.outputTokens)
 
-    // Process input token details if available
-    if (eventData.inputTokenDetails || eventData.input_token_details) {
-        const inputDetails = eventData.inputTokenDetails || eventData.input_token_details
-
-        if (inputDetails) {
-            setAttributeIfExists(span, ATTR_GEN_AI_INPUT_TEXT_TOKENS, inputDetails.text_tokens)
-            setAttributeIfExists(span, ATTR_GEN_AI_INPUT_AUDIO_TOKENS, inputDetails.audio_tokens)
-
-            // Process cached tokens if available
-            if (inputDetails.cached_tokens) {
-                setAttributeIfExists(span, ATTR_GEN_AI_CACHED_TOKENS, inputDetails.cached_tokens)
-
-                if (inputDetails.cached_tokens_details) {
-                    setAttributeIfExists(
-                        span,
-                        ATTR_GEN_AI_CACHED_TEXT_TOKENS,
-                        inputDetails.cached_tokens_details.text_tokens,
-                    )
-                    setAttributeIfExists(
-                        span,
-                        ATTR_GEN_AI_CACHED_AUDIO_TOKENS,
-                        inputDetails.cached_tokens_details.audio_tokens,
-                    )
-                }
-            }
-        }
-    } else {
-        // Fall back to flat properties if details object isn't available
-        setAttributeIfExists(span, ATTR_GEN_AI_INPUT_TEXT_TOKENS, eventData.inputTextTokens)
-        setAttributeIfExists(span, ATTR_GEN_AI_INPUT_AUDIO_TOKENS, eventData.inputAudioTokens)
+    // The client sends the provider's snake_case usage details (recordTokenUsage).
+    const inputDetails = eventData.input_token_details
+    setAttributeIfExists(span, ATTR_GEN_AI_INPUT_TEXT_TOKENS, inputDetails?.text_tokens)
+    setAttributeIfExists(span, ATTR_GEN_AI_INPUT_AUDIO_TOKENS, inputDetails?.audio_tokens)
+    if (inputDetails?.cached_tokens) {
+        setAttributeIfExists(span, ATTR_GEN_AI_CACHED_TOKENS, inputDetails.cached_tokens)
+        setAttributeIfExists(span, ATTR_GEN_AI_CACHED_TEXT_TOKENS, inputDetails.cached_tokens_details?.text_tokens)
+        setAttributeIfExists(span, ATTR_GEN_AI_CACHED_AUDIO_TOKENS, inputDetails.cached_tokens_details?.audio_tokens)
     }
-
-    // Process output token details if available
-    if (eventData.outputTokenDetails || eventData.output_token_details) {
-        const outputDetails = eventData.outputTokenDetails || eventData.output_token_details
-        if (outputDetails) {
-            setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_TEXT_TOKENS, outputDetails.text_tokens)
-            setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_AUDIO_TOKENS, outputDetails.audio_tokens)
-        }
-    } else {
-        // Fall back to flat properties if details object isn't available
-        setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_TEXT_TOKENS, eventData.outputTextTokens)
-        setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_AUDIO_TOKENS, eventData.outputAudioTokens)
-    }
+    const outputDetails = eventData.output_token_details
+    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_TEXT_TOKENS, outputDetails?.text_tokens)
+    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_AUDIO_TOKENS, outputDetails?.audio_tokens)
 
     // Record token usage metrics
     const commonAttrs: Attributes = {
@@ -377,8 +277,7 @@ function processTokenUsage(span: Span, eventData: Record<string, any>): void {
     }
 
     // Record cached tokens if available
-    const inputDetails = eventData.inputTokenDetails || eventData.input_token_details
-    if (inputDetails && inputDetails.cached_tokens) {
+    if (inputDetails?.cached_tokens) {
         genAiTokenUsage.record(inputDetails.cached_tokens, {
             ...commonAttrs,
             [ATTR_GEN_AI_TOKEN_TYPE]: "cached",
@@ -521,122 +420,31 @@ function processEventByType(span: Span, eventType: string, eventData: Record<str
     }
 }
 
-/**
- * API endpoint to record OpenAI realtime telemetry from client-side events
- * This allows us to leverage server-side OpenTelemetry instrumentation
- * for events that occur in the browser
- */
-/**
- * Batch processor for handling multiple telemetry events efficiently
- */
-class BatchTelemetryProcessor {
-    private events: Array<{ eventType: string; eventData: Record<string, any> }> = []
-    private startTime: number
-    private parentContext: Context
-
-    constructor(parentContext: Context) {
-        this.startTime = performance.now()
-        this.parentContext = parentContext
+/** One span (and duration metric) per legacy browser event, sampled by TELEMETRY_SAMPLING_RATE. */
+function recordClientEvent(eventType: string, eventData: Record<string, any>, parentContext: Context): void {
+    if (Math.random() > SAMPLING_RATE) {
+        debug(`Sampling out event: ${eventType}`)
+        return
     }
-
-    /**
-     * Add an event to the batch
-     */
-    addEvent(eventType: string, eventData: Record<string, any>) {
-        this.events.push({ eventType, eventData })
-    }
-
-    /**
-     * Process all events in the batch
-     */
-    process(): void {
-        debug(`Processing batch of ${this.events.length} events`)
-
-        // Create a parent span for the batch
-        const batchSpan = tracer.startSpan(
-            `gen_ai.realtime.batch`,
-            {
-                kind: SpanKind.SERVER,
-                attributes: {
-                    [ATTR_GEN_AI_OPERATION_NAME]: "realtime_batch",
-                    "batch.size": this.events.length,
-                },
-            },
-            this.parentContext,
-        )
-
-        const batchCtx = trace.setSpan(context.active(), batchSpan)
-
-        // Process each event
-        context.with(batchCtx, () => {
-            this.events.forEach(({ eventType, eventData }) => {
-                this.processEvent(eventType, eventData, batchCtx)
-            })
-        })
-
-        // Record batch processing duration
-        const durationSec = (performance.now() - this.startTime) / 1000
-        genAiOperationDuration.record(durationSec, {
-            [ATTR_GEN_AI_OPERATION_NAME]: "realtime_batch",
-            "batch.size": this.events.length,
-        })
-
-        batchSpan.end()
-    }
-
-    /**
-     * Process a single event
-     */
-    private processEvent(eventType: string, eventData: Record<string, any>, parentCtx: Context): void {
-        // Apply sampling if configured
-        if (Math.random() > SAMPLING_RATE) {
-            debug(`Sampling out event: ${eventType}`)
-            return
-        }
-
-        const eventStartTime = performance.now()
-
-        // Common attributes for all spans
-        const commonAttrs: Attributes = {
-            ...voiceAttributes(eventData),
-            [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            "telemetry.source": "client",
-            "batch.processing": true,
-        }
-
-        // Create span based on event type
-        const span = tracer.startSpan(
-            `gen_ai.realtime.${eventType}`,
-            {
-                kind: SpanKind.SERVER,
-                attributes: commonAttrs,
-            },
-            parentCtx,
-        )
-
-        // Create context with span
-        const ctx: Context = trace.setSpan(context.active(), span)
-
-        // Process event data using context
-        context.with(ctx, () => {
-            debug(`Processing batch event: ${eventType}`)
-            processEventByType(span, eventType, eventData)
-
-            // Record processing duration
-            span.setAttribute("processing.duration_ms", performance.now() - eventStartTime)
-        })
-
-        // Record operation duration metric
-        const durationSec = (performance.now() - eventStartTime) / 1000
-        genAiOperationDuration.record(durationSec, {
-            ...voiceAttributes(eventData),
-            [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            event_type: eventType,
-        })
-
-        // End the span
-        span.end()
-    }
+    const started = performance.now()
+    const span = tracer.startSpan(
+        `gen_ai.realtime.${eventType}`,
+        {
+            kind: SpanKind.SERVER,
+            attributes: { ...voiceAttributes(eventData), [ATTR_GEN_AI_OPERATION_NAME]: "realtime", "telemetry.source": "client" },
+        },
+        parentContext,
+    )
+    context.with(trace.setSpan(context.active(), span), () => {
+        processEventByType(span, eventType, eventData)
+        span.setAttribute("processing.duration_ms", performance.now() - started)
+    })
+    genAiOperationDuration.record((performance.now() - started) / 1000, {
+        ...voiceAttributes(eventData),
+        [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
+        event_type: eventType,
+    })
+    span.end()
 }
 
 /**
@@ -657,31 +465,10 @@ function validateEventData(eventType: string, eventData: any): string | null {
         return "error" in parsed ? parsed.error : null
     }
 
-    // If we receive an event with type property, extract it as the eventType
-    if (eventData.type === "response.done" && eventType !== "response.done") {
-        debug(`Converting event type from ${eventType} to response.done`)
-        return validateEventData("response.done", eventData)
-    }
-
     switch (eventType) {
         case "token_usage":
-            enrichEventDataFromResponse(eventData)
-            // Check if we have basic token counts OR usage data in nested structure
-            if (
-                !eventData.totalTokens &&
-                !eventData.inputTokens &&
-                !eventData.outputTokens &&
-                !(eventData.usage || eventData.response?.usage)
-            ) {
-                return "Token usage events require at least one token count or usage object"
-            }
-            if (eventData.usage && !eventData.totalTokens) {
-                const usage = eventData.usage
-                eventData.totalTokens = usage.total_tokens
-                eventData.inputTokens = usage.input_tokens
-                eventData.outputTokens = usage.output_tokens
-                eventData.input_token_details = usage.input_token_details
-                eventData.output_token_details = usage.output_token_details
+            if (!eventData.totalTokens && !eventData.inputTokens && !eventData.outputTokens) {
+                return "Token usage events require at least one token count"
             }
             break
 
@@ -705,27 +492,18 @@ function validateEventData(eventType: string, eventData: any): string | null {
             break
 
         case "response.done":
-            enrichEventDataFromResponse(eventData)
-            // Some client event shapes use response_id instead of a full response object.
-            if (!eventData.responseId && eventData.response_id) {
-                eventData.responseId = eventData.response_id
-            }
-
-            if (!eventData.response && !eventData.responseId) {
-                return "response.done events require response payload data"
+            if (!eventData.responseId) {
+                return "response.done events require responseId"
             }
             break
     }
 
     if (eventType === "token_usage" || eventType === "response.done") {
-        const nested = eventData.response?.usage ?? eventData.usage
-        const input = eventData.inputTokenDetails ?? eventData.input_token_details ?? nested?.input_token_details
-        const output = eventData.outputTokenDetails ?? eventData.output_token_details ?? nested?.output_token_details
+        const input = eventData.input_token_details
+        const output = eventData.output_token_details
         const cached = input?.cached_tokens_details
         const counts = [
             eventData.inputTokens, eventData.outputTokens, eventData.totalTokens,
-            eventData.inputTextTokens, eventData.inputAudioTokens, eventData.outputTextTokens, eventData.outputAudioTokens,
-            nested?.input_tokens, nested?.output_tokens, nested?.total_tokens,
             input?.text_tokens, input?.audio_tokens, input?.cached_tokens, cached?.text_tokens, cached?.audio_tokens,
             output?.text_tokens, output?.audio_tokens,
         ]
@@ -819,130 +597,12 @@ export async function POST(req: NextRequest) {
             emitMetric(name, value, attributes)
         }
 
-        // Handle batch or single event
-        if (Array.isArray(data)) {
-            debug(`Received batch of ${data.length} events`)
-
-            // Validate batch structure
-            if (data.length === 0) {
-                throw new Error("Empty batch received")
-            }
-
-            const batchProcessor = new BatchTelemetryProcessor(parentContext)
-
-            // Add each valid event to the batch
-            const skipped: string[] = []
-            for (const item of data) {
-                const { eventType, eventData, schemaVersion, timestamp } = item
-
-                if (!eventType) {
-                    debug("Skipping item with missing eventType")
-                    skipped.push("unknown")
-                    continue
-                }
-
-                debug(`Received telemetry envelope`, { eventType, schemaVersion, timestamp })
-
-                const validationError = validateEventData(eventType, eventData)
-                if (validationError) {
-                    debug(`Skipping invalid event (${eventType}): ${validationError}`)
-                    skipped.push(eventType)
-                    continue
-                }
-                if (REALTIME_EVENTS.has(eventType)) {
-                    recordRealtimeEvent(eventType, eventData, metric)
-                    continue
-                }
-
-                batchProcessor.addEvent(eventType, eventData)
-            }
-
-            // Process the batch
-            batchProcessor.process()
-
-            // An event can pass the first check and fail after content is stripped. Say so instead of dropping it silently.
-            if (skipped.length) console.warn("[telemetry] skipped events that failed validation after sanitizing:", skipped.join(","))
-            return NextResponse.json({
-                success: true,
-                message: `Processed ${data.length - skipped.length} of ${data.length} telemetry events`,
-                processed: data.length - skipped.length,
-                skipped: skipped.length,
-            })
-        } else {
-            // Handle single event
-            const { eventType, eventData, schemaVersion, timestamp } = data
-
-            if (!eventType) {
-                throw new Error("Missing required eventType parameter")
-            }
-
-            debug(`Received telemetry envelope`, { eventType, schemaVersion, timestamp })
-
-            // Validate event data
-            const validationError = validateEventData(eventType, eventData)
-            if (validationError) {
-                throw new Error(`Invalid event data: ${validationError}`)
-            }
-            if (REALTIME_EVENTS.has(eventType)) {
-                recordRealtimeEvent(eventType, eventData, metric)
-                return NextResponse.json({ success: true, message: `Telemetry recorded for ${eventType}` })
-            }
-
-            // Apply sampling if configured
-            if (Math.random() > SAMPLING_RATE) {
-                debug(`Sampling out event: ${eventType}`)
-                return NextResponse.json({
-                    success: true,
-                    message: `Event sampled out (sampling rate: ${SAMPLING_RATE})`,
-                })
-            }
-
-            debug(`Processing single event: ${eventType}`)
-
-            // Common attributes for all spans
-            const commonAttrs: Attributes = {
-                ...voiceAttributes(eventData),
-                [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-                "telemetry.source": "client",
-            }
-
-            // Create span based on event type
-            const span = tracer.startSpan(
-                `gen_ai.realtime.${eventType}`,
-                {
-                    kind: SpanKind.SERVER,
-                    attributes: commonAttrs,
-                },
-                parentContext,
-            )
-
-            // Create context with span
-            const ctx: Context = trace.setSpan(context.active(), span)
-
-            // Process event data using context
-            context.with(ctx, () => {
-                processEventByType(span, eventType, eventData)
-
-                // Record processing duration
-                span.setAttribute("processing.duration_ms", performance.now() - startTime)
-            })
-
-            // Record operation duration metric
-            const durationSec = (performance.now() - startTime) / 1000
-            genAiOperationDuration.record(durationSec, {
-                ...voiceAttributes(eventData),
-                [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-                event_type: eventType,
-            })
-
-            // End the span
-            span.end()
-
-            return NextResponse.json({
-                success: true,
-                message: `Telemetry recorded for ${eventType}`,
-            })
+        // Browsers post one envelope; scripts/publish-eval-metrics.mjs posts an array of app_metrics.
+        for (const { eventType, eventData } of Array.isArray(data) ? data : [data]) {
+            if (REALTIME_EVENTS.has(eventType)) recordRealtimeEvent(eventType, eventData, metric)
+            else recordClientEvent(eventType, eventData, parentContext)
         }
+        return NextResponse.json({ success: true })
     } catch (error) {
         debug("Error processing telemetry:", error)
 

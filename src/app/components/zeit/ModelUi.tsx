@@ -214,17 +214,15 @@ export function AnswerMarkdown({ text, documents, streaming }: { text: string; d
 export function SourcesPanel({
     retrieval,
     answerText,
-    defaultOpen = false,
     label,
 }: {
     retrieval: RetrievalPayload
     answerText?: string
-    defaultOpen?: boolean
     label?: string
 }) {
     const cited = answerText ? citedRanks(answerText) : new Set<number>()
     return (
-        <details className="sources" open={defaultOpen}>
+        <details className="sources">
             <summary>
                 {label ?? "Sources"} · {retrieval.documents.length} documents
                 {answerText ? ` · ${cited.size} cited` : ""}
@@ -257,9 +255,9 @@ export function SourcesPanel({
     )
 }
 
-export function Metric({ label, value, best }: { label: string; value: string; best?: boolean }) {
+export function Metric({ label, value }: { label: string; value: string }) {
     return (
-        <div className={`metric${best ? " metric-best" : ""}`}>
+        <div className="metric">
             <dt>{label}</dt>
             <dd>{value}</dd>
         </div>
@@ -286,7 +284,6 @@ export function SpeakButton({
     model,
     voice,
     autoPlay,
-    disabled,
     surface,
     recordedAt,
 }: {
@@ -294,7 +291,6 @@ export function SpeakButton({
     model: string
     voice: string
     autoPlay?: boolean
-    disabled?: boolean
     surface: "chat" | "compare"
     recordedAt?: number
 }) {
@@ -367,11 +363,11 @@ export function SpeakButton({
     }
 
     useEffect(() => {
-        if (autoPlay && !disabled && !autoPlayedRef.current && text.trim()) {
+        if (autoPlay && !autoPlayedRef.current && text.trim()) {
             autoPlayedRef.current = true
             void play(true)
         }
-    }, [autoPlay, disabled, text])
+    }, [autoPlay, text])
 
     useEffect(() => () => {
         if (result) URL.revokeObjectURL(result.url)
@@ -385,7 +381,7 @@ export function SpeakButton({
                     Stop
                 </button>
             ) : (
-                <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={() => void play()} disabled={disabled || loading || !text.trim()}>
+                <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={() => void play()} disabled={loading || !text.trim()}>
                     {loading ? "Generating audio…" : current ? "Play again" : "Listen"}
                 </button>
             )}

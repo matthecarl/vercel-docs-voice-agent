@@ -3,10 +3,6 @@
 import React, { useRef, useEffect } from "react";
 import { useEvent } from "@/app/contexts/EventContext";
 
-export interface EventsProps {
-  isExpanded: boolean;
-}
-
 // Never render credentials from session or diagnostic payloads.
 export function redactEventData(_key: string, value: unknown): unknown {
   if (/^(authorization|api[_-]?key|token|access_token|client_secret|secret|password)$/i.test(_key)) {
@@ -18,28 +14,25 @@ export function redactEventData(_key: string, value: unknown): unknown {
   return value;
 }
 
-function Events({ isExpanded }: EventsProps) {
+function Events() {
   const lastEventIdRef = useRef<string | number | undefined>(undefined);
   const eventLogsContainerRef = useRef<HTMLDivElement | null>(null);
 
   const { loggedEvents, toggleExpand } = useEvent();
 
-  const getDirectionArrow = (direction: string) => {
-    if (direction === "client") return { symbol: "▲", color: "#0B64DD" };
-    if (direction === "server") return { symbol: "▼", color: "#02BCB7" };
-    return { symbol: "•", color: "#555" };
-  };
+  const getDirectionArrow = (direction: "client" | "server") =>
+    direction === "client" ? { symbol: "▲", color: "#0B64DD" } : { symbol: "▼", color: "#02BCB7" };
 
   useEffect(() => {
     const latestEventId = loggedEvents.at(-1)?.id;
 
-    if (isExpanded && latestEventId !== lastEventIdRef.current && eventLogsContainerRef.current) {
+    if (latestEventId !== lastEventIdRef.current && eventLogsContainerRef.current) {
       eventLogsContainerRef.current.scrollTop =
         eventLogsContainerRef.current.scrollHeight;
     }
 
     lastEventIdRef.current = latestEventId;
-  }, [loggedEvents, isExpanded]);
+  }, [loggedEvents]);
 
   return (
     <div className="events-panel card-solid">

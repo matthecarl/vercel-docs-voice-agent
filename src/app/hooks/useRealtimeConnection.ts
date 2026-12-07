@@ -111,7 +111,6 @@ export function useRealtimeConnection({
 
     // Set up the server event handler
     const handleServerEventRef = useHandleServerEvent({
-        setSessionStatus,
         selectedAgentName,
         selectedAgentConfigSet,
         sendClientEvent,
