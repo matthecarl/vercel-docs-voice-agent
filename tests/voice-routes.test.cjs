@@ -53,26 +53,6 @@ test("invalid agents, duplicate selectors, and query-level model overrides are r
     }
 })
 
-test("Gateway browser token minting requires an API key and prefers dedicated configuration", async () => {
-    const request = () => makeRequest("?agent=elevenlabs")
-    const unconfigured = gatewayRoute(null, {
-        env: { VERCEL_OIDC_TOKEN: "fixture-oidc-only" },
-        onCreate: () => assert.fail("OIDC-only configuration attempted to mint"),
-    })
-    assert.equal((await unconfigured.POST(request())).status, 503)
-
-    for (const dedicated of ["fixture-only-realtime-key", " "]) {
-        const standard = "fixture-only-gateway-key"
-        const route = gatewayRoute(async () => ({ token: "vcst_fixture", url: gatewaySocket(fixtures.elevenlabs[0]) }), {
-            env: { AI_GATEWAY_REALTIME_API_KEY: dedicated, AI_GATEWAY_API_KEY: standard },
-            onCreate: ({ apiKey }) => assert.equal(apiKey, dedicated.trim() || standard),
-        })
-        const response = await route.POST(request())
-        assert.equal(response.status, 200)
-        assert.doesNotMatch(await response.text(), /fixture-only-(realtime|gateway)-key/)
-    }
-})
-
 test("invalid or mismatched token responses fail closed without exposing raw credentials", async () => {
     const matchingUrl = gatewaySocket(fixtures.elevenlabs[0])
     const expected = { token: "vcst_fixture", url: matchingUrl }

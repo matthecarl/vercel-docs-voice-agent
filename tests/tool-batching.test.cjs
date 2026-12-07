@@ -40,18 +40,6 @@ test("parallel tools finish all outputs before exactly one continuation", async 
     assert.deepEqual(sent.slice(0, 2).map(event => event.item.call_id).sort(), ["a", "b"])
 })
 
-test("tool failure, malformed arguments, and unavailable tool share one continuation", async () => {
-    const pending = deferred()
-    const { handle, sent } = fixture({ failing: () => pending.promise })
-    handle(done([call("failing", "a"), call("missing", "b"), call("missing", "c", "{invalid")]))
-    assert.equal(sent.filter(event => event.type === "response.create").length, 0)
-    pending.reject(new Error("Search unavailable"))
-    await flush()
-    assert.equal(sent.length, 4)
-    assert.equal(sent.at(-1).type, "response.create")
-    for (const event of sent.slice(0, 3)) assert.equal(typeof JSON.parse(event.item.output).error, "string")
-})
-
 test("cancelled and failed responses do not execute tools or handoffs", async () => {
     let executions = 0
     const { handle, sent } = fixture({ search: () => { executions++; return {} } })

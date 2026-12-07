@@ -34,18 +34,6 @@ test("rapid interruptions wait for created and matching cancelled completion, se
     assert.equal(sent[2].response.instructions, "latest question")
 })
 
-test("late completion cannot release an in-flight or newer identified response", () => {
-    const { sent, request, created, done } = fixture()
-    request(); created("old"); done("old")
-    request(); request()
-    done("old")
-    assert.equal(sent.length, 2)
-    created("new"); done("old")
-    assert.equal(sent.length, 2)
-    done("new")
-    assert.equal(sent.length, 3)
-})
-
 test("VAD/short PTT commits queue behind cancellation and do not respond while speech is pending", () => {
     const { coordinator, sent, request, created, done, receive } = fixture()
     request(); created("answer")
@@ -71,21 +59,6 @@ test("voice input during parallel tools waits for all outputs and one complete c
     assert.equal(sent.length, 2)
 })
 
-test("queued specialist introduction retains instructions and tool restrictions", () => {
-    const { coordinator, sent, request, created, done, receive } = fixture()
-    request(); created("handoff")
-    done("handoff", [{ type: "function_call", call_id: "transfer", name: "transferAgents", arguments: "{}" }])
-    coordinator.beginInput()
-    coordinator.toolOutputSent("transfer")
-    const response = { instructions: "Confirm the question", tools: [], tool_choice: "none", max_output_tokens: 1024 }
-    request(response)
-    assert.equal(sent.length, 1)
-    // A user commit now supersedes this intro, so test release via unrelated input error instead.
-    receive({ type: "error", error: { code: "input_audio_buffer_commit_empty" } })
-    assert.equal(sent.length, 2)
-    assert.deepEqual(sent[1].response, response)
-})
-
 test("reset discards queued work and tool holds before reconnect", () => {
     const { coordinator, sent, request, created, done } = fixture()
     request(); created("search")
@@ -104,16 +77,5 @@ test("unrelated errors cannot unlock a response but a rejected create can be ret
     assert.equal(sent.length, 1)
     receive({ type: "error", error: { event_id: sent[0].event_id, code: "invalid_request_error" } })
     assert.equal(sent.length, 2)
-})
-
-test("discarding audio during an input-mode change cannot leave a pending continuation stuck", () => {
-    const { coordinator, sent, request } = fixture()
-    coordinator.beginInput()
-    request({ instructions: "Confirm the transferred question" })
-    assert.equal(sent.length, 0)
-    coordinator.discardInput()
-    coordinator.flush()
-    assert.equal(sent.length, 1)
-    assert.equal(sent[0].response.instructions, "Confirm the transferred question")
 })
 

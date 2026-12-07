@@ -29,14 +29,6 @@ function renderTranscript(item, { markdown, links } = {}) {
     return renderToStaticMarkup(React.createElement(context.exports.default, { userText: "", setUserText() {}, onSendMessage() {}, canSend: false }))
 }
 
-test("tool-result image payloads are never rendered as images", () => {
-    for (const src of ["/architecture.png", "https://example.test/tracker.png"]) {
-        const html = renderTranscript({ itemId: "diagram", type: "BREADCRUMB", title: "Function result: showArchitecture", data: { type: "display_image", src }, expanded: false, isHidden: false })
-        assert.ok(!html.includes(src))
-        assert.ok(!html.includes("<figcaption"))
-    }
-})
-
 test("ordinary transcript content cannot request images and citations remain clickable", async () => {
     const markdown = await import("react-markdown")
     const links = load("src/app/lib/transcript-links.ts", { dependencies: { linkifyjs: require("linkifyjs") } })

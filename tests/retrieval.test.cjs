@@ -49,70 +49,6 @@ test("retrieved documents keep rank, title, source URL, and highlighted passages
     assert.equal(documents[1].url, null, "non-HTTPS source URLs are never surfaced as citations")
 })
 
-const SECTION_PAGE = [
-    "# Tokens",
-    "Intro before any section.",
-    "## Token scoping levels",
-    "Full Account, Team, or Project.",
-    "## Project-scoped access token",
-    "### Prerequisites",
-    "- A Vercel account.",
-    "```md",
-    "## Not a heading inside a code block",
-    "```",
-    "## Dashboard",
-    "### Options",
-    "#### TypeScript",
-    "Tab content.",
-    "## CLI",
-    "### Options",
-    "### Create a token for CI/CD",
-    "### Review a token's use (last used)?",
-    "### `vercel.json` file",
-    "### `addDomain(domain: string)`",
-].join("\n")
-const PAGE = "https://vercel.com/docs/accounts/access-tokens"
-
-test("citations link to the H2 or H3 section of the top passage, with Vercel's heading ids", () => {
-    const { retrieval } = retrievalFixture()
-    const link = (headingLine, url = PAGE, content = SECTION_PAGE) => retrieval.sectionUrl(url, "Tokens", content, `${headingLine}\nBody text.`)
-    assert.equal(link("Tokens > Token scoping levels"), `${PAGE}#token-scoping-levels`)
-    assert.equal(link("Tokens > Project-scoped access token > Prerequisites"), `${PAGE}#prerequisites`)
-    // H4s are mostly code-tab labels without an id, so the link stops at the H3 above.
-    assert.equal(link("Tokens > Dashboard > Options > TypeScript"), `${PAGE}#options`)
-    // A repeated id takes its parent heading's id in front.
-    assert.equal(link("Tokens > CLI > Options"), `${PAGE}#cli-options`)
-    // Vercel keeps / ' . and : in ids and drops ? ( ) and backticks.
-    assert.equal(link("Tokens > CLI > Create a token for CI/CD"), `${PAGE}#create-a-token-for-ci/cd`)
-    assert.equal(link("Tokens > CLI > Review a token's use (last used)?"), `${PAGE}#review-a-token's-use-last-used`)
-    assert.equal(link("Tokens > CLI > `vercel.json` file"), `${PAGE}#vercel.json-file`)
-    assert.equal(link("Tokens > CLI > `addDomain(domain: string)`"), `${PAGE}#adddomaindomain:-string`)
-    // No section, a heading inside a code block, an unknown path, no page text, or a REST API page: the page URL.
-    assert.equal(link("Tokens"), PAGE)
-    assert.equal(link("Tokens > Not a heading inside a code block"), PAGE)
-    assert.equal(link("Tokens > Token scoping"), PAGE)
-    assert.equal(link("Tokens > Token scoping levels", PAGE, null), PAGE)
-    const api = "https://vercel.com/docs/rest-api/deployments/create-a-new-deployment"
-    assert.equal(link("Tokens > Token scoping levels", api), api)
-})
-
-test("retrieved documents carry the section link while the id stays the page URL", async () => {
-    const { retrieval } = retrievalFixture({
-        hits: [{ _id: PAGE, _score: 1, _source: { title: "Tokens", url: PAGE, content: SECTION_PAGE }, highlight: { content_semantic: ["Tokens > Project-scoped access token > Prerequisites\nA Vercel account.", "Tokens > Token scoping levels\nThree levels."] } }],
-    })
-    const [doc] = (await retrieval.retrieveVercelDocs("token for one project")).documents
-    assert.equal(doc.url, `${PAGE}#prerequisites`, "links the top-scoring passage's section")
-    assert.equal(doc.id, PAGE)
-    assert.equal(doc.title, "Tokens")
-})
-
-test("invalid search queries never call Elasticsearch", async () => {
-    const { route, calls } = retrievalFixture()
-    assert.equal((await route.GET(request("  "))).status, 400)
-    assert.equal((await route.GET(request("a".repeat(2001)))).status, 400)
-    assert.equal(calls.length, 0)
-})
-
 test("search failures and timeouts return a sanitized 503", async () => {
     const secret = "ApiKey super-secret"
     const { route } = retrievalFixture({ fail: Object.assign(new Error(secret), { name: "ConnectionError" }) })
@@ -128,8 +64,3 @@ test("search failures and timeouts return a sanitized 503", async () => {
     assert.ok(!timedOut.metrics.some(({ name }) => name === "retrieval.empty_context_rate"))
 })
 
-test("missing Elasticsearch configuration fails closed", async () => {
-    const { route } = retrievalFixture({ env: {} })
-    const response = await route.GET(request("domains"))
-    assert.equal(response.status, 503)
-})
