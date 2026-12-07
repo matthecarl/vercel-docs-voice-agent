@@ -1,6 +1,7 @@
 /* global require, Request, console */
 const test = require("node:test")
 const assert = require("node:assert/strict")
+const { AsyncLocalStorage } = require("node:async_hooks")
 const load = require("./helpers/load-typescript.cjs")
 
 const models = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": load("src/app/lib/voice-routes.ts") } })
@@ -40,18 +41,28 @@ class ResponseError extends Error {
     }
 }
 
+// Stands in for the OpenTelemetry context API so tests can see which calls ran untraced.
+const otelContext = new AsyncLocalStorage()
+const otel = {
+    api: { context: { active: () => otelContext.getStore() ?? {}, with: (active, work) => otelContext.run(active, work) } },
+    core: { suppressTracing: (active) => ({ ...active, suppressed: true }) },
+}
+const untraced = () => otelContext.getStore()?.suppressed === true
+
 function storageFixture(aggregations = {}, createIndex = async () => ({})) {
-    const calls = { bulk: [], search: [], update: [], waited: [], warnings: [] }
+    const calls = { bulk: [], search: [], update: [], waited: [], warnings: [], traced: [] }
     const client = {
-        indices: { create: createIndex },
-        bulk: async (request) => { calls.bulk.push(request); return { errors: false } },
+        indices: { create: async (request) => { if (!untraced()) calls.traced.push("indices.create"); return createIndex(request) } },
+        bulk: async (request) => { if (!untraced()) calls.traced.push("bulk"); calls.bulk.push(request); return { errors: false } },
         search: async (request) => { calls.search.push(request); return { aggregations } },
-        update: async (request) => calls.update.push(request),
+        update: async (request) => { if (!untraced()) calls.traced.push("update"); calls.update.push(request) },
     }
     const store = load("src/app/lib/server/dashboard-store.ts", {
         dependencies: {
             "@elastic/elasticsearch": { Client: class { constructor() { return client } }, errors: { ResponseError } },
             "@vercel/functions": { waitUntil: (work) => calls.waited.push(work) },
+            "@opentelemetry/api": otel.api,
+            "@opentelemetry/core": otel.core,
             "@/app/lib/dashboard": dashboard,
         },
         env: { ELASTICSEARCH_CAPSTONE_URL: "https://search.example", ELASTICSEARCH_CAPSTONE_API_KEY: "test-only", VERCEL_ENV: "preview" },
@@ -74,6 +85,19 @@ test("metrics are batched and session updates use one scoped ID", async () => {
     assert.equal(Object.hasOwn(calls.bulk[0].operations[1], "prompt"), false)
     assert.deepEqual(calls.update.map((request) => request.id), ["session:preview:chat:session-1", "session:preview:chat:session-1"])
     assert.equal(calls.update[1].script.params.session.observedAt, moment + 5)
+    // Writes run after the response, when @vercel/otel has already ended the request's spans.
+    assert.deepEqual(calls.traced, [])
+})
+
+test("session updates keep the start time a whole number for the date field", () => {
+    const { store, calls } = storageFixture()
+    store.collectSessionOutcome("session-1", "realtime", "resolved", moment)
+    return Promise.all(calls.waited).then(() => {
+        const source = calls.update[0].script.source
+        // Painless Math.min returns a double, which Elasticsearch rejects for the date field.
+        assert.doesNotMatch(source, /Math\.min/)
+        assert.match(source, /if \(params\.session\.at < ctx\._source\.at\) ctx\._source\.at = params\.session\.at;/)
+    })
 })
 
 test("a key without index creation rights still writes to a pre-created index", async () => {
