@@ -290,7 +290,6 @@ body {
 .task-report-header, .task-table-heading, .task-table-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .task-report-header h1 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; letter-spacing: -.035em; }
 .task-report-header p, .task-report-note { font-size: .82rem; line-height: 1.55; color: var(--text-secondary); }
-.task-report-login { max-width: 34rem; padding: 1rem; }
 .task-scorecard { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: .75rem; }
 .task-score { border-top: 2px solid var(--foreground); padding: 1rem; }
 .task-score h2, .task-table-heading h2 { font-size: .95rem; font-weight: 650; }

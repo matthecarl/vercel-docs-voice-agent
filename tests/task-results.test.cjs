@@ -41,21 +41,17 @@ test("the intake records started tasks without accepting conversation text or in
     assert.equal(saved.length, 1)
 })
 
-test("the Admin report requires its own password even with demo access bypassed", async () => {
-    const password = "a-test-password-only"
+test("the Admin report loads without a report password and still validates filters", async () => {
     const queries = []
     const route = load("src/app/api/admin/task-results/route.ts", {
         dependencies: {
-            "node:crypto": require("node:crypto"),
             "@/app/lib/request-json": requestJson,
             "@/app/lib/server/task-results": { ...store, readTaskReport: async (...args) => { queries.push(args); return { scores: [], results: [] } } },
         },
-        env: { DEMO_PASSWORD: password, DEMO_ACCESS_BYPASS: "true" },
     })
-    assert.equal((await route.POST(request({ password: "bad", page: 0, mode: "all" }))).status, 401)
-    assert.equal((await route.POST(request({ password, page: -1, mode: "all" }))).status, 400)
+    assert.equal((await route.POST(request({ page: -1, mode: "all" }))).status, 400)
     assert.equal(queries.length, 0)
-    const report = await route.POST(request({ password, page: 0, mode: "voice" }))
+    const report = await route.POST(request({ page: 0, mode: "voice" }))
     assert.equal(report.status, 200)
     assert.equal(report.headers.get("cache-control"), "private, no-store")
     assert.deepEqual(queries, [["voice", 0]])
