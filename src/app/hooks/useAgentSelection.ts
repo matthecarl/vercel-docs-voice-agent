@@ -16,7 +16,6 @@ export function useAgentSelection() {
             if (selectedAgentConfigSet) {
                 const agentExists = selectedAgentConfigSet.some((agent) => agent.name === newAgentName)
                 if (!agentExists) {
-                    window.elasticApm?.captureError(`Agent "${newAgentName}" not found in config set!`)
                     console.error(`[AGENT-SELECTION] ERROR: Agent "${newAgentName}" not found in config set!`)
                     console.log(
                         `[AGENT-SELECTION] Available agents: ${selectedAgentConfigSet.map((a) => a.name).join(", ")}`,

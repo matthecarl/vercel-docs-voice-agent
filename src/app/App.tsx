@@ -15,7 +15,6 @@ function Loading() {
 }
 
 function ErrorFallback({ error }: { error: Error }) {
-    if (typeof window !== "undefined") window.elasticApm?.captureError(error)
     console.log("error boundary: ", error)
     return (
         <div role="alert" className="app-container py-12">

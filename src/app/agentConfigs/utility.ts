@@ -13,7 +13,6 @@ export const searchVercelDocsUtil = instrumentToolFunction(
                 signal: AbortSignal.timeout(25000),
             })
             if (!response.ok) {
-                window.elasticApm?.captureError(`Vercel docs search failed with HTTP ${response.status}`)
                 return { error: "The Vercel docs search is unavailable right now." }
             }
             const retrieval = await response.json()
@@ -30,7 +29,6 @@ export const searchVercelDocsUtil = instrumentToolFunction(
             }
         } catch (error) {
             console.error("[searchVercelDocs] search failed:", error)
-            window.elasticApm?.captureError(`searchVercelDocs failed: ${error}`)
             return { error: "The Vercel docs search is unavailable right now.", results: [] }
         }
     },

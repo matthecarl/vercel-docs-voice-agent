@@ -148,7 +148,6 @@ function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOver
             }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logServerEvent() {} }) },
             "@/app/lib/client-telemetry": telemetry,
-            "../lib/apm-rum": { captureError() {} },
         },
         globals: { window: {}, console: { log() {}, warn() {}, error() {} } },
     })

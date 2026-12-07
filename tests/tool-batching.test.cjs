@@ -12,7 +12,6 @@ function fixture(toolLogic = {}) {
             "@/app/contexts/TranscriptContext": { useTranscript: () => ({ transcriptItems: [], addTranscriptBreadcrumb: (...args) => breadcrumbs.push(args), addTranscriptMessage() {}, updateTranscriptMessage() {}, updateTranscriptItemStatus() {} }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logServerEvent() {} }) },
             "@/app/lib/client-telemetry": telemetry,
-            "../lib/apm-rum": { captureError() {} },
         },
         globals: { window: {}, localStorage: { getItem: () => "test-user" }, console: { log() {}, warn() {}, error() {} } },
     })

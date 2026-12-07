@@ -1,15 +1,10 @@
 /**
  * Client-side telemetry utility
  *
- * Canonical path is server-side OpenTelemetry ingestion via /api/telemetry.
- * During migration, RUM mirroring can remain enabled for dashboard continuity.
+ * Browser events go to server-side OpenTelemetry ingestion via /api/telemetry.
  */
 
 import { ClientTelemetryEnvelope, TokenUsage } from "../types"
-import * as semconv from "./semconv"
-import { startTransaction, captureError } from "./apm-rum"
-
-type TelemetryTransport = "server" | "rum" | "both"
 
 function isBrowser(): boolean {
     return typeof window !== "undefined"
@@ -19,34 +14,8 @@ function normalizeError(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
 }
 
-function getTransportMode(): TelemetryTransport {
-    const raw = process.env.NEXT_PUBLIC_TELEMETRY_TRANSPORT?.toLowerCase()
-    if (raw === "server" || raw === "rum" || raw === "both") {
-        return raw
-    }
-    return "both"
-}
-
-function isRumMirrorEnabled(): boolean {
-    return process.env.NEXT_PUBLIC_TELEMETRY_MIRROR_TO_RUM !== "false"
-}
-
-function shouldSendToServer(): boolean {
-    const mode = getTransportMode()
-    return mode === "server" || mode === "both"
-}
-
-function shouldSendToRum(): boolean {
-    const mode = getTransportMode()
-    if (mode === "rum" || mode === "both") {
-        return true
-    }
-
-    return mode === "server" && isRumMirrorEnabled()
-}
-
 async function postTelemetry(eventType: string, eventData: Record<string, unknown>): Promise<void> {
-    if (!isBrowser() || !shouldSendToServer()) {
+    if (!isBrowser()) {
         return
     }
 
@@ -70,11 +39,7 @@ async function postTelemetry(eventType: string, eventData: Record<string, unknow
     if (!response.ok) {
         const body = await response.text().catch(() => "")
         // Don't throw: Next dev overlay will show this as a "Console Error" and it distracts during demos.
-        // We still log and mirror to RUM error capture so it's visible in observability tooling.
-        const err = new Error(`Telemetry endpoint returned ${response.status}: ${body || response.statusText}`)
-        console.warn(err.message)
-        captureError(normalizeError(err), { tags: { source: "client-telemetry" } })
-        return
+        console.warn(`Telemetry endpoint returned ${response.status}: ${body || response.statusText}`)
     }
 }
 
@@ -84,30 +49,13 @@ export function recordRealtimeTrace(
     eventData: Record<string, unknown>,
     { beacon = false } = {},
 ): void {
-    if (!isBrowser() || !shouldSendToServer()) return
+    if (!isBrowser()) return
     if (beacon && typeof navigator.sendBeacon === "function") {
         const envelope: ClientTelemetryEnvelope = { eventType, eventData, timestamp: new Date().toISOString(), schemaVersion: "v1" }
         // The page is unloading: a beacon survives where fetch may not.
         if (navigator.sendBeacon("/api/telemetry", new Blob([JSON.stringify(envelope)], { type: "application/json" }))) return
     }
     postTelemetry(eventType, eventData).catch((error) => console.warn("Browser telemetry was not recorded:", normalizeError(error)))
-}
-
-function mirrorRumTransaction(name: string, type: string, labels: Record<string, string | number | boolean>, error?: unknown): void {
-    if (!isBrowser() || !shouldSendToRum()) {
-        return
-    }
-
-    const transaction = startTransaction(name, type)
-    if (!transaction) {
-        return
-    }
-
-    transaction.addLabels(labels)
-    if (error) {
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
-    }
-    transaction.end()
 }
 
 export async function recordTokenUsage(usageData: TokenUsage, model?: string, provider?: string) {
@@ -123,18 +71,8 @@ export async function recordTokenUsage(usageData: TokenUsage, model?: string, pr
         }
 
         await postTelemetry("token_usage", eventData)
-
-        mirrorRumTransaction("gen_ai.token_usage", "metrics", {
-            [semconv.ATTR_GEN_AI_SYSTEM]: provider?.toLowerCase() ?? "openai",
-            [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            [semconv.ATTR_GEN_AI_TOTAL_TOKENS]: usageData.total_tokens,
-            [semconv.ATTR_GEN_AI_USAGE_INPUT_TOKENS]: usageData.input_tokens,
-            [semconv.ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]: usageData.output_tokens,
-            [semconv.ATTR_GEN_AI_RESPONSE_MODEL]: model || "unknown",
-        })
     } catch (error) {
         console.error("Error recording token usage:", error)
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
     }
 }
 
@@ -168,18 +106,8 @@ export async function recordResponseDoneDetails(responseData: any) {
         }
 
         await postTelemetry("response_details", eventData)
-
-        mirrorRumTransaction("gen_ai.response_details", "app", {
-            [semconv.ATTR_GEN_AI_SYSTEM]: responseData?.provider?.toLowerCase() ?? "openai",
-            [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            [semconv.ATTR_GEN_AI_RESPONSE_ID]: responseData?.id || "unknown",
-            [semconv.ATTR_GEN_AI_RESPONSE_STATUS]: responseData?.status || "unknown",
-            [semconv.ATTR_GEN_AI_CONVERSATION_ID]: responseData?.conversation_id || "unknown",
-            [semconv.ATTR_GEN_AI_TRANSCRIPT_LENGTH]: transcript.length,
-        })
     } catch (error) {
         console.error("Error recording response details:", error)
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
     }
 }
 
@@ -193,23 +121,8 @@ export async function recordToolCall(toolName: string, success: boolean, resultC
         }
 
         await postTelemetry("tool_call", eventData)
-
-        mirrorRumTransaction(
-            "gen_ai.tool_call",
-            "app",
-            {
-                [semconv.ATTR_GEN_AI_SYSTEM]: "openai",
-                [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-                [semconv.ATTR_GEN_AI_TOOL_CALLED]: true,
-                [semconv.ATTR_GEN_AI_TOOL_NAME]: toolName,
-                [semconv.ATTR_GEN_AI_TOOL_SUCCESS]: success,
-                ...(resultCount !== undefined ? { [semconv.ATTR_GEN_AI_TOOL_RESULT_COUNT]: resultCount } : {}),
-            },
-            error,
-        )
     } catch (err) {
         console.error("Error recording tool call:", err)
-        captureError(normalizeError(err), { tags: { source: "client-telemetry" } })
     }
 }
 
@@ -230,23 +143,8 @@ export async function recordRealtimeFetch(
         }
 
         await postTelemetry("realtime_fetch", eventData)
-
-        mirrorRumTransaction(
-            "gen_ai.realtime_fetch",
-            "external",
-            {
-                [semconv.ATTR_GEN_AI_SYSTEM]: "openai",
-                [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-                "http.url": url,
-                "http.method": method,
-                ...(statusCode ? { "http.status_code": statusCode } : {}),
-                ...(model ? { [semconv.ATTR_GEN_AI_RESPONSE_MODEL]: model } : {}),
-            },
-            error,
-        )
     } catch (err) {
         console.error("Error recording realtime fetch:", err)
-        captureError(normalizeError(err), { tags: { source: "client-telemetry" } })
     }
 }
 
@@ -265,17 +163,8 @@ export async function recordServerEvent(eventType: string, eventData: any) {
         }
 
         await postTelemetry(eventType, normalizedEventData)
-
-        mirrorRumTransaction("gen_ai.server_event", "app", {
-            [semconv.ATTR_GEN_AI_SYSTEM]: eventData?.provider?.toLowerCase() ?? "openai",
-            [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            [semconv.ATTR_GEN_AI_EVENT_TYPE]: eventType,
-            ...(normalizedEventData.responseId ? { [semconv.ATTR_GEN_AI_RESPONSE_ID]: String(normalizedEventData.responseId) } : {}),
-            ...(normalizedEventData.eventId ? { [semconv.ATTR_GEN_AI_EVENT_ID]: String(normalizedEventData.eventId) } : {}),
-        })
     } catch (error) {
         console.error("Error recording server event:", error)
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
     }
 }
 
@@ -304,17 +193,8 @@ export async function recordFullTranscript(responseData: any) {
         }
 
         await postTelemetry("full_transcript", eventData)
-
-        mirrorRumTransaction("gen_ai.full_transcript", "app", {
-            [semconv.ATTR_GEN_AI_SYSTEM]: responseData?.provider?.toLowerCase() ?? "openai",
-            [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            [semconv.ATTR_GEN_AI_RESPONSE_ID]: responseData?.id || "unknown",
-            [semconv.ATTR_GEN_AI_TRANSCRIPT_LENGTH]: transcript.length,
-            [semconv.ATTR_GEN_AI_TRANSCRIPT_ROLE]: "assistant",
-        })
     } catch (error) {
         console.error("Error recording full transcript:", error)
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
     }
 }
 
@@ -338,34 +218,15 @@ export async function recordUserTranscript(event: any) {
         }
 
         await postTelemetry("user_transcript", eventData)
-
-        mirrorRumTransaction("gen_ai.user_transcript", "app", {
-            [semconv.ATTR_GEN_AI_SYSTEM]: event?.provider?.toLowerCase() ?? "openai",
-            [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            [semconv.ATTR_GEN_AI_EVENT_ID]: event?.event_id || "unknown",
-            [semconv.ATTR_GEN_AI_ITEM_ID]: event?.item_id || "unknown",
-            [semconv.ATTR_GEN_AI_TRANSCRIPT_LENGTH]: transcript.length,
-        })
     } catch (error) {
         console.error("Error recording user transcript:", error)
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
     }
 }
 
 export async function recordCompleteDoneEvent(eventData: any) {
     try {
         await postTelemetry("response.done", eventData)
-
-        const response = eventData?.response
-        mirrorRumTransaction("gen_ai.response.done", "app", {
-            [semconv.ATTR_GEN_AI_SYSTEM]: "openai",
-            [semconv.ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-            [semconv.ATTR_GEN_AI_RESPONSE_ID]: response?.id || "unknown",
-            [semconv.ATTR_GEN_AI_RESPONSE_STATUS]: response?.status || "unknown",
-            [semconv.ATTR_GEN_AI_RESPONSE_MODEL]: response?.model || "unknown",
-        })
     } catch (error) {
         console.error("Error recording complete done event:", error)
-        captureError(normalizeError(error), { tags: { source: "client-telemetry" } })
     }
 }

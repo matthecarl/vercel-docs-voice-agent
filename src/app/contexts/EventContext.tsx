@@ -78,7 +78,6 @@ export const EventProvider: FC<PropsWithChildren> = ({ children }) => {
 export function useEvent() {
     const context = useContext(EventContext)
     if (!context) {
-        window.elasticApm?.captureError("useEvent must be used within an EventProvider")
         throw new Error("useEvent must be used within an EventProvider")
     }
     return context

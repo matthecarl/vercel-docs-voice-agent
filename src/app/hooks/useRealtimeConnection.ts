@@ -332,7 +332,6 @@ export function useRealtimeConnection({
                     responseCoordinatorRef.current?.toolOutputSent(eventObj.item.call_id)
                 }
             } catch (error) {
-                window.elasticApm?.captureError(`Failed to send message: ${error}`)
                 console.error("Failed to send message", error)
                 if (eventObj.type === "response.create") {
                     directPlaybackRef.current.generating = null
@@ -344,7 +343,6 @@ export function useRealtimeConnection({
             logClientEvent({ attemptedEvent: eventObj.type }, "error.data_channel_not_open")
             console.log("Failed to send message - data channel not open", eventObj.type)
             console.error("Failed to send message - no data channel available", eventObj)
-            window.elasticApm?.captureError(`Failed to send message - no data channel available: ${eventObj.type}`)
         }
     }
 
@@ -722,7 +720,6 @@ export function useRealtimeConnection({
             logClientEvent({}, "disconnected")
         } catch (error) {
             console.error("Error in disconnectFromRealtime:", error)
-            window.elasticApm?.captureError(`Error in disconnectFromRealtime: ${error}`)
         }
     }
 
@@ -796,7 +793,6 @@ export function useRealtimeConnection({
         const currentAgent = selectedAgentConfigSet?.find((a) => a.name === agentName)
         if (!currentAgent) {
             console.error(`[SESSION] Cannot find agent config for ${selectedAgentName}`)
-            window.elasticApm?.captureError(`Cannot find agent config for ${selectedAgentName}`)
             console.log(`[SESSION] Available agents: ${selectedAgentConfigSet?.map((a) => a.name).join(", ")}`)
             return
         }
