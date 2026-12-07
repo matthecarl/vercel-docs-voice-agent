@@ -74,6 +74,7 @@ export interface GoldenEvalResult {
         shouldDecline: boolean
         model: string
         retrievalHit: boolean | null
+        answerCostUsd?: number | null
         answer: string | null
         error: string | null
         grades: Record<string, GoldenGrade>

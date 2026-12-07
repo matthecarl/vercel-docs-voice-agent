@@ -1,0 +1,123 @@
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+
+.dashboard {
+    --dashboard-ink: #12223b;
+    --dashboard-blue: #205fc4;
+    --dashboard-pale: #e9f1fc;
+    max-width: 82rem;
+    padding-block: clamp(1.25rem, 3vw, 2.75rem);
+}
+
+.masthead {
+    align-items: flex-end;
+    background: linear-gradient(115deg, #101c31 50%, #193760);
+    border-radius: .75rem;
+    color: #fff;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem 2rem;
+    justify-content: space-between;
+    padding: clamp(1.25rem, 3.3vw, 2.5rem);
+}
+
+.masthead h1 { font-size: clamp(1.9rem, 4vw, 3rem); font-weight: 650; letter-spacing: -.055em; line-height: 1.05; }
+.masthead p { color: #d6e2f5; font-size: .9rem; margin-top: .45rem; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.controls label, .costFilters label, .pilotHeader label, .breakdownFilter { display: grid; gap: .3rem; font-size: .75rem; font-weight: 600; min-width: 0; }
+.controls select { min-width: 9rem; color: var(--dashboard-ink); }
+.controls button { min-height: 2.25rem; }
+.liveState { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; color: var(--text-secondary); font-size: .77rem; min-height: 1.15rem; margin: .65rem 0 1.4rem; }
+.liveState [role="alert"] { color: var(--red); }
+.liveState a { color: #204d8a; font-weight: 600; text-underline-offset: .15em; }
+.liveState a:hover { text-decoration: underline; }
+
+.section + .section { margin-top: 1.65rem; }
+.sectionHeader { align-items: baseline; display: flex; flex-wrap: wrap; gap: .2rem .75rem; margin-bottom: .75rem; }
+.sectionHeader h2 { color: var(--dashboard-ink); font-size: 1.28rem; font-weight: 650; letter-spacing: -.027em; scroll-margin-top: 1rem; }
+.sectionHeader p, .pilotHeader p { color: var(--text-secondary); font-size: .8rem; }
+.pilotGrid, .metricGrid { display: grid; gap: .75rem; }
+.pilotGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.metricGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.pilotCard, .metricCard {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .65rem;
+    color: var(--dashboard-ink);
+    min-width: 0;
+    padding: clamp(.85rem, 2vw, 1.2rem);
+}
+.pilotCard h3, .metricCard h3 { font-size: 1rem; font-weight: 650; letter-spacing: -.016em; }
+.costCard { grid-column: 1 / -1; }
+.target { display: grid; gap: .28rem; margin-top: .85rem; }
+.target + .target { border-top: 1px solid var(--border); margin-top: .65rem; padding-top: .65rem; }
+.targetHeader, .targetValue, .pilotHeader, .costBarHeader, .costFoot { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; justify-content: space-between; }
+.targetHeader { font-size: .76rem; font-weight: 500; }
+.targetValue { justify-content: flex-start; align-items: baseline; }
+.targetValue strong, .metricReadout strong { font-size: 1.75rem; font-weight: 660; line-height: 1.2; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.targetValue > span, .metricReadout span, .scopeNote { font-size: .74rem; color: var(--text-secondary); }
+.pilotCard > .scopeNote { margin-top: .65rem; }
+.status { border-radius: .25rem; color: #405375; background: #edf0f5; padding: .16rem .4rem; font-weight: 600; font-size: .69rem; }
+.status[data-state="met"] { background: #e7f5ed; color: #146039; }
+.status[data-state="missed"] { background: #fff0db; color: #80500a; }
+.targetRail, .costBarTrack { height: .45rem; background: #edf1f7; border-radius: 3px; position: relative; margin-block: .28rem; }
+.targetFill, .costBarTrack span { height: 100%; display: block; background: var(--dashboard-blue); border-radius: inherit; }
+.targetMark { position: absolute; top: -.19rem; bottom: -.19rem; width: 2px; background: var(--dashboard-ink); transform: translateX(-50%); }
+.sessionStats { display: flex; flex-wrap: wrap; gap: .55rem 1.25rem; margin-top: .6rem; font-size: .77rem; }
+.sessionStats dt { color: var(--text-secondary); }
+.sessionStats dd { font-variant-numeric: tabular-nums; font-weight: 620; }
+.sessionStats dd span { font-weight: 400; }
+
+.pilotHeader { align-items: flex-end; }
+.costFilters, .costBars { display: grid; gap: .75rem; margin-top: .75rem; }
+.costFilters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.costFilters select, .pilotHeader select { min-width: 0; width: 100%; }
+.fixedChoice { display: grid; gap: .3rem; align-content: start; font-size: .75rem; font-weight: 600; min-width: 0; }
+.fixedChoice code { font-weight: 500; overflow-wrap: anywhere; padding-block: .45rem; }
+.costBars { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.3rem; }
+.costBarHeader { font-size: .77rem; }
+.costBarHeader code { font-size: .7rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.costBars > div:first-child .costBarTrack span { background: #6581a8; }
+.costBars p, .costFoot, .costEmpty { color: var(--text-secondary); font-size: .77rem; }
+.costFoot, .costEmpty { margin-top: .65rem; }
+
+.metricHeader { display: flex; justify-content: space-between; gap: .25rem 1rem; flex-wrap: wrap; }
+.metricHeader p { font-size: .75rem; color: var(--text-secondary); margin-top: .19rem; }
+.metricReadout { display: grid; min-width: 5rem; justify-items: end; text-align: right; }
+.trend { margin-top: .75rem; }
+.trendLabel, .trendAxis { display: flex; justify-content: space-between; gap: .35rem; color: var(--text-secondary); font-size: .69rem; }
+.trendLabel { margin-bottom: .25rem; }
+.trendPlot {
+    display: flex;
+    gap: clamp(1px, .35vw, 5px);
+    align-items: stretch;
+    height: 5.75rem;
+    border-bottom: 1px solid #bfcadd;
+    background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), #eaf0f7 calc(25% - 1px), #eaf0f7 25%);
+}
+.trendColumn { flex: 1; display: flex; align-items: end; justify-content: center; min-width: 0; }
+.trendBar { display: block; width: min(100%, 2.5rem); border-radius: 2px 2px 0 0; background: var(--dashboard-blue); }
+.trendColumn:hover .trendBar { background: #153c7b; }
+.trendAxis { margin-top: .24rem; }
+.emptyChart { display: grid; place-items: center; min-height: 7rem; margin-top: .55rem; background: var(--dashboard-pale); border-radius: .35rem; color: #405375; font-size: .8rem; padding: .6rem; text-align: center; }
+.details { margin-top: .55rem; color: var(--text-secondary); border-top: 1px solid var(--border); padding-top: .5rem; }
+.details summary { cursor: pointer; font-size: .76rem; color: #204d8a; font-weight: 600; }
+.details summary:focus-visible { outline: 2px solid var(--dashboard-blue); outline-offset: 3px; }
+.breakdownFilter { margin: .65rem 0 .4rem; width: fit-content; }
+.tableScroll { margin-top: .4rem; overflow-x: auto; max-height: 18rem; }
+.tableCaption { text-align: left; padding-block: .4rem; font-size: .74rem; font-weight: 600; }
+
+@media (max-width: 70rem) {
+    .pilotGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pilotGrid > :nth-child(3) { grid-column: 1 / -1; }
+}
+
+@media (max-width: 43rem) {
+    .pilotGrid, .metricGrid, .costFilters, .costBars { grid-template-columns: minmax(0, 1fr); }
+    .pilotGrid > :nth-child(3), .costCard { grid-column: auto; }
+    .metricReadout { justify-items: start; text-align: left; }
+}
+
+@media (forced-colors: active) {
+    .targetFill, .costBarTrack span, .trendBar, .targetMark { background: CanvasText; forced-color-adjust: none; }
+    .targetMark { border-inline: 1px solid Canvas; }
+}

@@ -368,7 +368,7 @@ test("response.done metadata reaches telemetry endpoint without transcript captu
         dependencies: {
             zod: require("zod"),
             "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
-                dependencies: { "@vercel/functions": { metric() {} }, },
+                dependencies: { "@vercel/functions": { metric() {} }, "./dashboard-store": { collectDashboardMetric() {} } },
             }),
             "@/app/lib/server/client-metrics": load("src/app/lib/server/client-metrics.ts", {
                 dependencies: { zod: require("zod"), "../voice-routes": metricVoiceRoutes, "../models": metricModels },

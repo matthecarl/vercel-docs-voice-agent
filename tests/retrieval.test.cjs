@@ -13,7 +13,7 @@ function retrievalFixture({ hits = [], fail, env } = {}) {
         env: env ?? { ELASTICSEARCH_CAPSTONE_URL: "https://example.test", ELASTICSEARCH_CAPSTONE_API_KEY: "test-only" },
         dependencies: {
             "./metrics": load("src/app/lib/server/metrics.ts", {
-                dependencies: { "@vercel/functions": { metric: (name, value, tags) => metrics.push({ name, value, ...tags }) } },
+                dependencies: { "@vercel/functions": { metric: (name, value, tags) => metrics.push({ name, value, ...tags }) }, "./dashboard-store": { collectDashboardMetric() {} } },
             }),
             "@elastic/elasticsearch": {
                 Client: class {

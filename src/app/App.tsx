@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation"
 import { AdminNav, Header, isAdminView, isAppView, type AdminView, type AppView } from "./components/Header"
 import { ChatView } from "./components/zeit/ChatView"
 import { CompareView } from "./components/zeit/CompareView"
+import { DashboardView } from "./components/zeit/DashboardView"
 import { EvalsView } from "./components/zeit/EvalsView"
 import { RealtimeView } from "./components/zeit/RealtimeView"
 import { ResultsView } from "./components/zeit/ResultsView"
@@ -34,7 +35,7 @@ function Shell() {
     const searchParams = useSearchParams()
     const requested = searchParams?.get("view")
     const [view, setView] = useState<AppView>(isAppView(requested) ? requested : "realtime")
-    const [adminView, setAdminView] = useState<AdminView>(isAdminView(requested) ? requested : "results")
+    const [adminView, setAdminView] = useState<AdminView>(isAdminView(requested) ? requested : "dashboard")
 
     useEffect(() => {
         const viewport = window.visualViewport
@@ -75,6 +76,9 @@ function Shell() {
             </div>
             <div id="view-admin" role="tabpanel" aria-labelledby="tab-admin" className="view" hidden={!isAdminView(view)}>
                 <AdminNav view={adminView} onViewChange={changeView} />
+                <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" className="view" hidden={view !== "dashboard"}>
+                    {view === "dashboard" && <DashboardView />}
+                </div>
                 <div id="view-results" role="tabpanel" aria-labelledby="tab-results" className="view" hidden={view !== "results"}>
                     {view === "results" && <ResultsView />}
                 </div>
