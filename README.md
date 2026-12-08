@@ -88,7 +88,7 @@ Configure server-side variables in an untracked `.env.local`. Never put keys in 
 | `TELEMETRY_CAPTURE_FULL_CONTENT` | Optional. `true` records prompts, transcripts, and spoken text on spans; off by default |
 | `ENABLE_OTEL` | Optional. `false` turns off the server OpenTelemetry SDK. It starts on Vercel, or locally when `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | Optional. Also send spans, metrics, and logs to an OTLP collector such as Elastic |
-| `TELEMETRY_SAMPLING_RATE` | Optional. Share of legacy browser events turned into spans, default `1.0` |
+| `TELEMETRY_SAMPLING_RATE` | Optional. Share of per-event browser telemetry turned into spans, default `1.0` |
 | `METRICS_EVAL_TOKEN` | Optional. Shared secret that lets eval scripts publish scores to `/api/telemetry` |
 
 ```sh
