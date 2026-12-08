@@ -345,14 +345,17 @@ function latestExchange(items: TranscriptItem[]) {
     const after = items.slice(userIndex + 1)
     const replies = after.filter((item) => item.type === "MESSAGE" && item.role === "assistant" && !item.isHidden && item.title?.trim())
     if (!replies.length || replies.some((item) => item.status !== "DONE")) return null
-    const search = after.findLast((item) => item.type === "BREADCRUMB" && item.title === "Function result: searchVercelDocs")
+    const searches = after.filter((item) => item.type === "BREADCRUMB" && item.title === "Function result: searchVercelDocs")
+    const search = searches.at(-1)
     return {
         key: replies.at(-1)!.itemId,
         questionId: items[userIndex].itemId,
         question: items[userIndex].title!.trim(),
         answer: replies.map((item) => item.title!.trim()).join(" "),
         documents: search ? searchDocuments(search) : [],
-        searched: !!search,
+        // Docs found across every search for this question (null when none ran): a later empty search
+        // does not undo an earlier one that found the sources.
+        found: searches.length ? searches.reduce((total, item) => total + searchDocuments(item).length, 0) : null,
     }
 }
 
@@ -389,7 +392,7 @@ function RealtimeAnswerRecorder({
         pendingRef.current = null
         if (recordedRef.current.has(exchange.key)) return
         recordedRef.current.add(exchange.key)
-        if (looksUnansweredVoice(exchange.answer, exchange.searched ? exchange.documents.length : null)) onUnansweredRef.current(exchange.questionId)
+        if (looksUnansweredVoice(exchange.answer, exchange.found)) onUnansweredRef.current(exchange.questionId)
         const { metric } = pending
         recordAnswer(
             {
