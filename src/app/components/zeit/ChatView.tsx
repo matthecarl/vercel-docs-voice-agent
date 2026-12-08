@@ -130,10 +130,10 @@ const newId = () => Math.random().toString(36).slice(2, 10)
 /** A finished answer: done, or failed for a reason other than the user pressing Stop. */
 const isFinished = (turn: ChatTurn) => turn.status === "done" || (turn.status === "error" && turn.error?.code !== "stopped")
 
-/** Failed, or reported by the model as not in the docs; without a report, worded like a non-answer. An out-of-scope question is not a docs gap. */
+/** Failed, or a docs gap: the model's report_docs_gap reasons decide, and only without a report does the answer's wording. */
 const isUnanswered = (turn: ChatTurn) =>
     turn.status === "error" ||
-    (!turn.docsGaps.includes("out_of_scope") && (turn.docsGaps.includes("not_in_docs") || looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0)))
+    (turn.docsGaps.length ? turn.docsGaps.includes("not_in_docs") : looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0))
 
 /** Graded incorrect or partly correct although the docs cover the question: a model miss, not a retrieval gap. */
 const gradedWrong = (turn: ChatTurn) => turn.docsCoverQuestion === true && (turn.verdict === "incorrect" || turn.verdict === "partially_correct")

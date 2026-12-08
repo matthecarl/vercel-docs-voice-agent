@@ -78,3 +78,57 @@ export function voiceDocsGaps<T extends VoiceTranscriptItem>(items: T[], isQuest
     }
     return gaps
 }
+
+/** What Realtime has already acted on, so each report, reply and question counts once. */
+export interface VoiceGapLedger {
+    reports: Set<string>
+    replies: Set<string>
+    /** Questions whose docs-gap outcome is decided: counted unanswered, or reported out of scope. */
+    settled: Set<string>
+}
+
+export interface VoiceGapSignal {
+    questionId: string
+    reason: "unknown_answer" | "asked_for_person"
+}
+
+/**
+ * The docs-gap signals that are new since the last call. The model's own
+ * reports go first, and the reply's wording is checked only for a question with
+ * no report, so an out_of_scope report holds even when a late transcription
+ * makes it and the reply eligible at once. A report that arrives after its
+ * reply was already checked cannot take back that offer. With no ledger yet
+ * (the view just mounted), everything already on screen is recorded as handled.
+ */
+export function voiceGapSignals<T extends VoiceTranscriptItem>(
+    items: T[],
+    isQuestion: (item: T) => boolean,
+    ledger: VoiceGapLedger | null,
+): { ledger: VoiceGapLedger; signals: VoiceGapSignal[] } {
+    const reports = voiceDocsGaps(items, isQuestion)
+    const checks = voiceAnswerChecks(items, isQuestion)
+    if (!ledger) {
+        return { ledger: { reports: new Set(reports.map((report) => report.reportId)), replies: new Set(checks.map((check) => check.replyId)), settled: new Set() }, signals: [] }
+    }
+    const signals: VoiceGapSignal[] = []
+    const reported = new Set(reports.map((report) => report.questionId))
+    for (const report of reports) {
+        if (ledger.reports.has(report.reportId)) continue
+        ledger.reports.add(report.reportId)
+        if (report.reason === "asked_for_person") {
+            signals.push({ questionId: report.questionId, reason: "asked_for_person" })
+            continue
+        }
+        if (ledger.settled.has(report.questionId)) continue
+        ledger.settled.add(report.questionId)
+        if (report.reason === "not_in_docs") signals.push({ questionId: report.questionId, reason: "unknown_answer" })
+    }
+    for (const check of checks) {
+        if (ledger.replies.has(check.replyId)) continue
+        ledger.replies.add(check.replyId)
+        if (!check.unanswered || reported.has(check.questionId) || ledger.settled.has(check.questionId)) continue
+        ledger.settled.add(check.questionId)
+        signals.push({ questionId: check.questionId, reason: "unknown_answer" })
+    }
+    return { ledger, signals }
+}

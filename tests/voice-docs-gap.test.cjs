@@ -4,7 +4,7 @@ const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
 const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
-const { voiceAnswerChecks, voiceDocsGaps } = load("src/app/lib/voice-docs-gap.ts", { dependencies: { "./outcomes": outcomes } })
+const { voiceAnswerChecks, voiceDocsGaps, voiceGapSignals } = load("src/app/lib/voice-docs-gap.ts", { dependencies: { "./outcomes": outcomes } })
 
 // Modules run in a separate VM realm; compare their values as plain JSON.
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -100,4 +100,37 @@ test("a report waits for its question's transcript, and one before any question 
     assert.deepEqual(plain(voiceDocsGaps([gapReport("g0", "not_in_docs")], ready)), [])
     const transcribing = [user("q1", "[Transcribing...]", "IN_PROGRESS"), gapReport("g1", "not_in_docs")]
     assert.deepEqual(plain(voiceDocsGaps(transcribing, ready)), [])
+})
+
+// Run voiceGapSignals the way RealtimeView's effect does: one call per transcript update.
+function signalsOver(snapshots) {
+    let ledger = null
+    return snapshots.map((items) => {
+        const result = voiceGapSignals(items, ready, ledger)
+        ledger = result.ledger
+        return plain(result.signals)
+    })
+}
+
+test("a late transcription makes the report and the reply eligible together; out_of_scope still wins over the wording", () => {
+    const pending = [user("q1", "[Transcribing...]", "IN_PROGRESS"), gapReport("g1", "out_of_scope"), reply("a1", "The Vercel docs don't cover Netlify redirects.")]
+    const transcribed = [user("q1", "How do I set up a Netlify redirect?"), gapReport("g1", "out_of_scope"), reply("a1", "The Vercel docs don't cover Netlify redirects.")]
+    assert.deepEqual(signalsOver([[], pending, transcribed]), [[], [], []])
+})
+
+test("a not_in_docs report and a matching reply count the question once", () => {
+    const items = [user("q1", "What's Vercel's office address in Tokyo?"), search(10), gapReport("g1", "not_in_docs"), reply("a1", "The Vercel docs don't list an office address in Tokyo.")]
+    assert.deepEqual(signalsOver([[], items]), [[], [{ questionId: "q1", reason: "unknown_answer" }]])
+})
+
+test("without a report the reply's wording decides, and a person request is offered on its own", () => {
+    const fallback = [user("q1", "Who is the CEO of Vercel?"), search(10), reply("a1", "I couldn’t find CEO information in the Vercel docs.")]
+    assert.deepEqual(signalsOver([[], fallback]), [[], [{ questionId: "q1", reason: "unknown_answer" }]])
+    const person = [user("q1", "Can I talk to someone?"), gapReport("g1", "asked_for_person"), reply("a1", "Sure, select Talk to a person below.")]
+    assert.deepEqual(signalsOver([[], person]), [[], [{ questionId: "q1", reason: "asked_for_person" }]])
+})
+
+test("what was on screen when the view mounted is not offered again", () => {
+    const items = [user("q1", "What's Vercel's office address in Tokyo?"), gapReport("g1", "not_in_docs"), reply("a1", "The docs don't list it.")]
+    assert.deepEqual(signalsOver([items, items]), [[], []])
 })
