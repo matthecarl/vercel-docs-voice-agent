@@ -343,7 +343,11 @@ export function ChatView() {
     const switchTarget =
         switchReason && latestTurn
             ? suggestSwitch(latestTurn.model, REASONING_MODELS, {
-                  exclude: turns.flatMap((turn) => (turn.switchedFrom ? [turn.switchedFrom.model] : [])),
+                  // Models already switched away from, and any that this Gateway plan refused or could not serve.
+                  exclude: turns.flatMap((turn) => [
+                      ...(turn.switchedFrom ? [turn.switchedFrom.model] : []),
+                      ...(turn.error?.code === "plan_restricted" || turn.error?.code === "model_unavailable" ? [turn.model] : []),
+                  ]),
                   rates: resolvedRates(summarizeByModel(evalHistory.read()), "chat", "text"),
               })
             : null

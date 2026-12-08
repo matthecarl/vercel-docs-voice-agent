@@ -32,7 +32,20 @@ Every model answers from the same retrieved Vercel docs passages. Another model 
 
 ### Which model
 
-`suggestSwitch(current, candidates, { exclude, rates })` in `src/app/lib/model-switch.ts`: never the current model or one already switched away from in the session, never a model that needs Gateway credits, a different provider first, then the best resolved rate for that surface in Results (only with at least 3 graded answers), then list order. Chat on GPT-4.1 mini suggests Gemini 2.5 Flash; Gemini suggests GPT-4.1 mini.
+`suggestSwitch(current, candidates, { exclude, rates })` in `src/app/lib/model-switch.ts`: never the current model, one already switched away from in the session, or one the Gateway refused in it (`plan_restricted`, `model_unavailable`); then the best resolved rate for that surface in Results (only with at least 10 graded answers); then the golden-set ranking `SWITCH_PREFERENCE`; then list order.
+
+The first version preferred a different provider and skipped credit models, so GPT-4.1 mini suggested Gemini 2.5 Flash, the weakest model measured. The ranking now comes from the 25-question golden set (`scripts/answer-golden-eval.mjs`, GPT-5 mini judge):
+
+| Model | Score | Correct | Reference facts | Run |
+|---|---|---|---|---|
+| Claude Haiku 5.5 | 96.3 | 72% | 79% | 2026-12-08 |
+| GPT-5 mini | 95.9 | 72% | 79% | 2026-12-08 (graded by itself) |
+| Gemini 3.5 Flash | 93.1 | 72% | 79% | 2026-12-08 |
+| GPT-4.1 mini | 92.1 | 60% | 81% | 2026-12-04 |
+| GPT-5.4 mini | 91.5 | 48% | 71% | 2026-12-08 |
+| Gemini 2.5 Flash | 90.7 | 44% | 69% | 2026-12-04 |
+
+All four credit models answered all 25 questions on 2026-12-08, so the team's Gateway credits cover them. Chat on GPT-4.1 mini now suggests Claude Haiku 5.5, and Claude Haiku 5.5 suggests GPT-5 mini. Voice models have no golden-set scores yet, so voice follows list order.
 
 ### What the switch does
 
