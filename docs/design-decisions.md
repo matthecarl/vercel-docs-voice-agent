@@ -134,13 +134,15 @@ Only `retrieval.hit_at_10` and `retrieval.mrr_at_10` are published as live metri
 
 ### One-time migration
 
-On 2026-12-08, `vercel-docs` is a concrete index (19,794 Lucene documents, including the semantic chunks, created 2026-12-02), not an alias. An alias can't take a name an index already holds, so the schedule refuses to run until someone migrates. The migration command:
+Until 2026-12-08, `vercel-docs` was a concrete index (2,089 pages, 19,794 Lucene documents including the semantic chunks, created 2026-12-02), not an alias. An alias can't take a name an index already holds, so the schedule refuses to run while that is true. The migration command:
 
 ```bash
 node --env-file=.env.local scripts/vercel-docs-index.mjs index --replace-index
 ```
 
 It builds `vercel-docs-build-<timestamp>`, checks it, then in one `_aliases` call deletes the `vercel-docs` index and adds the alias. The deleted index can't be restored. Rollback means rebuilding, or pointing the alias at `vercel-docs-v2` (created 2026-12-04, still on the cluster).
+
+**Done 2026-12-08, 22:36 UTC.** The run took 1 minute 36 seconds. It indexed 2,141 pages and 18,487 chunks into `vercel-docs-build-20261208-223618` with no failures, then moved the alias to it. The retrieval eval (`linear_70`, 50 questions, not saved) went from 64% to 66% at top 1 and from 0.743 to 0.754 MRR; top 5 (84%) and top 10 (94%) were unchanged.
 
 ### Revisit when
 
