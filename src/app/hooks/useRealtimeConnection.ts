@@ -187,7 +187,7 @@ export function useRealtimeConnection({
     }
 
     function selectVoiceAgent(agent: string) {
-        if (agent === selectedAgentName || !selectedAgentConfigSet?.some((candidate) => candidate.name === agent)) return
+        if (agent === selectedAgentName || !selectedAgentConfigSet.some((candidate) => candidate.name === agent)) return
         handoffRef.current = null
         queueVoiceSwitch(() => setSelectedAgentName(agent))
     }
@@ -557,7 +557,7 @@ export function useRealtimeConnection({
 
         try {
             if (route?.transport === "gateway") {
-                const agent = selectedAgentConfigSet?.find((candidate) => candidate.name === agentName)
+                const agent = selectedAgentConfigSet.find((candidate) => candidate.name === agentName)
                 if (!agent) throw new Error("Select a specialist and try again.")
                 reportStage("requesting_microphone")
                 const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -793,10 +793,10 @@ export function useRealtimeConnection({
     const updateSession = (shouldTriggerResponse: boolean = false, agentName = selectedAgentName) => {
         console.log(`[SESSION] updateSession with agent: ${selectedAgentName}, trigger: ${shouldTriggerResponse}`)
 
-        const currentAgent = selectedAgentConfigSet?.find((a) => a.name === agentName)
+        const currentAgent = selectedAgentConfigSet.find((a) => a.name === agentName)
         if (!currentAgent) {
             console.error(`[SESSION] Cannot find agent config for ${selectedAgentName}`)
-            console.log(`[SESSION] Available agents: ${selectedAgentConfigSet?.map((a) => a.name).join(", ")}`)
+            console.log(`[SESSION] Available agents: ${selectedAgentConfigSet.map((a) => a.name).join(", ")}`)
             return
         }
 
@@ -1046,7 +1046,7 @@ export function useRealtimeConnection({
 
     // Configure once per agent/PTT change. A handoff continues from the tool output instead of injecting "hi".
     useEffect(() => {
-        if (sessionStatus !== "CONNECTED" || !selectedAgentConfigSet || !selectedAgentName) return
+        if (sessionStatus !== "CONNECTED" || !selectedAgentName) return
         if (requiresNewVoiceConnection(selectedAgentName)) {
             if (handoffRef.current?.agent !== selectedAgentName) handoffRef.current = null
             const fromAgent = routeAgentRef.current

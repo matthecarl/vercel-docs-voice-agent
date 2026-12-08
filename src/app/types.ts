@@ -34,8 +34,6 @@ export interface AgentConfig {
     downstreamAgents?: AgentConfig[] | { name: string; publicDescription: string }[]
 }
 
-export type AllAgentConfigsType = Record<string, AgentConfig[]>
-
 export interface TranscriptItem {
     itemId: string
     type: "MESSAGE" | "BREADCRUMB"
@@ -119,7 +117,7 @@ export interface LoggedEvent {
 export interface UseRealtimeConnectionProps {
     selectedAgentName: string
     setSelectedAgentName: (name: string) => void
-    selectedAgentConfigSet: AgentConfig[] | null
+    selectedAgentConfigSet: AgentConfig[]
     onTaskTurnStart?: (model: string, startedAt: number) => void
     onTaskTurnEnd?: (model: string, producedAnswer: boolean, completedAt?: number) => void
 }
@@ -129,7 +127,7 @@ export interface UseRealtimeConnectionProps {
  */
 export interface UseHandleServerEventParams {
     selectedAgentName: string
-    selectedAgentConfigSet: AgentConfig[] | null
+    selectedAgentConfigSet: AgentConfig[]
     sendClientEvent: (eventObj: any, eventNameSuffix?: string) => void
     setSelectedAgentName: (name: string) => void
     switchVoiceAgent?: (name: string, context: VoiceHandoffContext) => boolean

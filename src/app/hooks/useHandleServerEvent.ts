@@ -125,7 +125,7 @@ export function useHandleServerEvent({
     }
 
     const resolveTransferDestinationAgent = (args: any) => {
-        const currentAgent = selectedAgentConfigSet?.find((agent) => agent.name === selectedAgentName)
+        const currentAgent = selectedAgentConfigSet.find((agent) => agent.name === selectedAgentName)
         const availableAgents = (currentAgent?.downstreamAgents ?? [])
             .filter((agent) => agent.name !== selectedAgentName)
             .map((agent) => agent.name)
@@ -166,7 +166,7 @@ export function useHandleServerEvent({
 
         // Find the requested agent config
         const newAgentConfig =
-            destinationAgent && selectedAgentConfigSet ? selectedAgentConfigSet.find((a) => a.name === destinationAgent) || null : null
+            destinationAgent ? selectedAgentConfigSet.find((a) => a.name === destinationAgent) || null : null
 
         // Perform the transfer if agent exists
         const transferSuccessful = !!newAgentConfig
@@ -282,7 +282,7 @@ export function useHandleServerEvent({
 
             // Step 2: Execute the appropriate function
             try {
-                const currentAgent = selectedAgentConfigSet?.find((a) => a.name === selectedAgentName)
+                const currentAgent = selectedAgentConfigSet.find((a) => a.name === selectedAgentName)
 
                 if (currentAgent?.toolLogic?.[name]) {
                     // Execute agent-specific tool
