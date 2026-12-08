@@ -831,11 +831,13 @@ export async function POST(req: NextRequest) {
             const batchProcessor = new BatchTelemetryProcessor(parentContext)
 
             // Add each valid event to the batch
+            const skipped: string[] = []
             for (const item of data) {
                 const { eventType, eventData, schemaVersion, timestamp } = item
 
                 if (!eventType) {
                     debug("Skipping item with missing eventType")
+                    skipped.push("unknown")
                     continue
                 }
 
@@ -844,6 +846,7 @@ export async function POST(req: NextRequest) {
                 const validationError = validateEventData(eventType, eventData)
                 if (validationError) {
                     debug(`Skipping invalid event (${eventType}): ${validationError}`)
+                    skipped.push(eventType)
                     continue
                 }
                 if (REALTIME_EVENTS.has(eventType)) {
@@ -857,9 +860,13 @@ export async function POST(req: NextRequest) {
             // Process the batch
             batchProcessor.process()
 
+            // An event can pass the first check and fail after content is stripped. Say so instead of dropping it silently.
+            if (skipped.length) console.warn("[telemetry] skipped events that failed validation after sanitizing:", skipped.join(","))
             return NextResponse.json({
                 success: true,
-                message: `Processed batch of ${data.length} telemetry events`,
+                message: `Processed ${data.length - skipped.length} of ${data.length} telemetry events`,
+                processed: data.length - skipped.length,
+                skipped: skipped.length,
             })
         } else {
             // Handle single event

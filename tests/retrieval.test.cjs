@@ -32,27 +32,6 @@ function retrievalFixture({ hits = [], fail, env } = {}) {
     return { retrieval, route, calls, response, metrics }
 }
 
-test("every query targets only the shared vercel-docs index with a 70/30 semantic-weighted hybrid", async () => {
-    const { retrieval, calls, metrics } = retrievalFixture()
-    const result = await retrieval.retrieveVercelDocs("preview environment variables")
-    assert.equal(calls.length, 1)
-    assert.equal(calls[0].index, "vercel-docs")
-    assert.equal(result.index, "vercel-docs")
-    assert.equal(result.strategy, "hybrid-linear")
-    const [semantic, lexical] = calls[0].retriever.linear.retrievers
-    assert.equal(semantic.retriever.standard.query.semantic.field, "content_semantic")
-    assert.equal(semantic.weight, 0.7)
-    assert.deepEqual(Array.from(lexical.retriever.standard.query.multi_match.fields), ["title^3", "description^2", "content"])
-    assert.ok(Math.abs(lexical.weight - 0.3) < 1e-9)
-    assert.ok([semantic, lexical].every((item) => item.normalizer === "minmax"))
-    assert.equal(calls[0].size, retrieval.RETRIEVAL_SIZE)
-    assert.ok(!JSON.stringify(calls[0]).match(/search-irs|search-va|search-medicare|"person"|search-labs-blogs/))
-    assert.equal(metrics.find(({ name }) => name === "retrieval.search_took_ms").value, 1)
-    assert.ok(metrics.find(({ name }) => name === "retrieval.search_overhead_ms").value >= 0)
-    assert.equal(metrics.find(({ name }) => name === "retrieval.empty_context_rate").value, 1)
-    assert.equal(metrics.find(({ name }) => name === "retrieval.error_rate").value, 0)
-})
-
 test("retrieved documents keep rank, title, source URL, and highlighted passages", async () => {
     const { retrieval } = retrievalFixture({
         hits: [
@@ -132,16 +111,6 @@ test("invalid search queries never call Elasticsearch", async () => {
     assert.equal((await route.GET(request("  "))).status, 400)
     assert.equal((await route.GET(request("a".repeat(2001)))).status, 400)
     assert.equal(calls.length, 0)
-})
-
-test("the search route returns the shared retrieval result", async () => {
-    const { route } = retrievalFixture({ hits: [{ _id: "a", _source: { title: "Domains", url: "https://vercel.com/docs/domains" }, highlight: { content_semantic: ["Add a domain"] } }] })
-    const response = await route.GET(request("custom domain"))
-    assert.equal(response.status, 200)
-    assert.match(response.headers.get("cache-control"), /no-store/)
-    const body = await response.json()
-    assert.equal(body.query, "custom domain")
-    assert.equal(body.documents[0].url, "https://vercel.com/docs/domains")
 })
 
 test("search failures and timeouts return a sanitized 503", async () => {

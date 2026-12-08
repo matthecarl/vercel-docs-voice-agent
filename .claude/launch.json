@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "route-nav-check",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["DEMO_ACCESS_BYPASS=true", "npx", "next", "dev", "--port", "3004"],
+      "port": 3004
+    },
+    {
       "name": "zeit-docs-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

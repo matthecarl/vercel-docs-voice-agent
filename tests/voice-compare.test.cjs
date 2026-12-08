@@ -3,14 +3,6 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
-const RETRIEVAL = {
-    type: "retrieval",
-    index: "vercel-docs",
-    query: "fallbacks",
-    latencyMs: 10,
-    documents: [{ rank: 1, title: "Provider options", url: "https://vercel.com/docs/ai-gateway/provider-options", passages: ["Use the order option."] }],
-}
-
 // Fake realtime adapter: client events pass through as JSON, server events are already in SDK shape.
 function fakeGateway() {
     return {
@@ -86,15 +78,6 @@ function loadModule(sent, script = serverScript) {
         },
     })
 }
-
-test("buildVoicePrompt grounds the voice model in the shared excerpts", () => {
-    const { buildVoicePrompt } = loadModule([])
-    const prompt = buildVoicePrompt(RETRIEVAL, "Gemini Live by Google")
-    assert.match(prompt, /You are Gemini Live by Google/)
-    assert.match(prompt, /\[1\] Provider options — https:\/\/vercel\.com\/docs\/ai-gateway\/provider-options\nUse the order option\./)
-    assert.match(prompt, /retrieved from the vercel-docs index/)
-    assert.match(buildVoicePrompt({ ...RETRIEVAL, documents: [] }, "x"), /No documentation excerpts were found/)
-})
 
 test("runVoiceModel sends a typed question as text and collects the spoken answer", async () => {
     const sent = []

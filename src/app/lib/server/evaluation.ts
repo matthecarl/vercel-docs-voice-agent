@@ -11,6 +11,7 @@ import { describeModelError, getGateway, modelTelemetry, readGatewayMetadata, re
 const LIVE_TIMEOUT_MS = 8_000
 const LIVE_MAX_CHARS = 9_000
 const LIVE_CACHE_MS = 10 * 60_000
+const LIVE_CACHE_MAX = 200
 const JUDGE_TIMEOUT_MS = 60_000
 const DOCS_PAGE = /^https:\/\/vercel\.com\/docs(?:\/[A-Za-z0-9._~-]+)*\/?$/
 
@@ -45,11 +46,12 @@ export function parseLivePage(markdown: string): LivePage {
 // Every model in a Compare run is graded against the same pages, so share one fetch per page.
 const liveCache = new Map<string, { at: number; page: Promise<LivePage | null> }>()
 
-async function loadLivePage(markdownUrl: string, signal: AbortSignal): Promise<LivePage | null> {
+async function loadLivePage(markdownUrl: string): Promise<LivePage | null> {
     const response = await fetch(markdownUrl, {
         headers: { Accept: "text/markdown" },
         cache: "no-store",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(LIVE_TIMEOUT_MS)]),
+        // The fetch is shared between requests, so one caller cancelling must not end it for the others.
+        signal: AbortSignal.timeout(LIVE_TIMEOUT_MS),
     })
     // Redirects must stay on the docs site.
     if (!response.ok || !response.url.startsWith("https://vercel.com/docs")) return null
@@ -57,16 +59,23 @@ async function loadLivePage(markdownUrl: string, signal: AbortSignal): Promise<L
     return parseLivePage(await response.text())
 }
 
-export function fetchLivePage(url: string | null, signal: AbortSignal): Promise<LivePage | null> {
+export function fetchLivePage(url: string | null): Promise<LivePage | null> {
     const markdownUrl = liveMarkdownUrl(url)
     if (!markdownUrl) return Promise.resolve(null)
+    const now = Date.now()
     const cached = liveCache.get(markdownUrl)
-    if (cached && Date.now() - cached.at < LIVE_CACHE_MS) return cached.page
-    const page = loadLivePage(markdownUrl, signal).catch(() => null)
-    liveCache.set(markdownUrl, { at: Date.now(), page })
+    if (cached && now - cached.at < LIVE_CACHE_MS) return cached.page
+    // Callers choose the URLs, so drop expired pages and cap the cache (oldest first).
+    liveCache.delete(markdownUrl)
+    for (const [key, entry] of liveCache) {
+        if (now - entry.at < LIVE_CACHE_MS && liveCache.size < LIVE_CACHE_MAX) break
+        liveCache.delete(key)
+    }
+    const page = loadLivePage(markdownUrl).catch(() => null)
+    liveCache.set(markdownUrl, { at: now, page })
     // Do not keep a failure for the whole cache window.
     void page.then((result) => {
-        if (!result) liveCache.delete(markdownUrl)
+        if (!result && liveCache.get(markdownUrl)?.page === page) liveCache.delete(markdownUrl)
     })
     return page
 }
@@ -152,7 +161,7 @@ export async function gradeAnswer(options: {
     reference?: GradeReference
 }): Promise<AnswerGrade> {
     const { question, answer, kind, documents, judge, signal, reference } = options
-    const live = await Promise.all(documents.map((doc) => fetchLivePage(doc.url, signal)))
+    const live = await Promise.all(documents.map((doc) => fetchLivePage(doc.url)))
     const started = performance.now()
     const generate = () => generateText({
         model: getGateway()(judge.id),

@@ -17,12 +17,14 @@ function storedJudge(stored) {
 }
 
 test("Chat and Realtime grade with any judge chosen in Compare, including judge-only models", () => {
-    for (const model of models.JUDGE_MODELS) assert.equal(storedJudge({ "zeit.compare.judge": model.id }), model.id)
+    for (const model of models.JUDGE_MODELS) assert.equal(storedJudge({ "zeit.compare.grade": true, "zeit.compare.judge": model.id }), model.id)
     assert.ok(models.JUDGE_MODELS.some((model) => model.id === "anthropic/claude-opus-5.5"), "Claude Opus 5.5 is a judge-only model")
 })
 
-test("An unknown judge falls back to the default, and grading off returns null", () => {
-    assert.equal(storedJudge({ "zeit.compare.judge": "unknown/model" }), evaluation.DEFAULT_JUDGE_MODEL)
-    assert.equal(storedJudge({}), evaluation.DEFAULT_JUDGE_MODEL)
+test("An unknown judge falls back to the default, and grading is off unless turned on", () => {
+    assert.equal(storedJudge({ "zeit.compare.grade": true, "zeit.compare.judge": "unknown/model" }), evaluation.DEFAULT_JUDGE_MODEL)
+    assert.equal(storedJudge({ "zeit.compare.grade": true }), evaluation.DEFAULT_JUDGE_MODEL)
+    // Each grade is an extra paid model call, so nothing stored means no grading.
+    assert.equal(storedJudge({}), null)
     assert.equal(storedJudge({ "zeit.compare.grade": false, "zeit.compare.judge": "anthropic/claude-opus-5.5" }), null)
 })

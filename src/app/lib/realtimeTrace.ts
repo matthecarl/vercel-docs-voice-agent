@@ -51,6 +51,7 @@ export type RealtimeSessionTrace = {
     usage: { inputTokens: number; outputTokens: number }
     finishReasons: string[]
     errors: number
+    errorCodes: string[]
     endReason: string
 }
 
@@ -63,6 +64,9 @@ type OpenTool = { name: string; startedAt: number; endedAt?: number; ok?: boolea
 type PendingStep = Omit<RealtimeTurnTrace, "tools" | "endedAt"> & { tools: Map<string, OpenTool> }
 
 const MAX_TOOLS_PER_STEP = 32
+// Provider error codes are identifiers such as response_cancel_not_active; free text is never kept.
+const ERROR_CODE = /^[a-z0-9_.-]{1,64}$/
+const MAX_ERROR_CODES = 8
 const CHUNK_EVENTS = new Set([
     "response.output_audio_transcript.delta",
     "response.output_text.delta",
@@ -131,6 +135,7 @@ export class RealtimeTraceRecorder {
     private conversationId?: string
     private steps = 0
     private errors = 0
+    private errorCodes = new Set<string>()
     private inputTokens = 0
     private outputTokens = 0
     private readonly finishReasons = new Set<string>()
@@ -254,9 +259,12 @@ export class RealtimeTraceRecorder {
             case "response.done":
                 this.completeResponse(event.response, at)
                 return
-            case "error":
+            case "error": {
                 this.errors++
+                const code = event.error?.code
+                if (typeof code === "string" && ERROR_CODE.test(code) && this.errorCodes.size < MAX_ERROR_CODES) this.errorCodes.add(code)
                 return
+            }
         }
         if (CHUNK_EVENTS.has(event.type)) {
             const id = typeof event.response_id === "string" ? event.response_id : this.activeResponse
@@ -358,6 +366,7 @@ export class RealtimeTraceRecorder {
             usage: { inputTokens: this.inputTokens, outputTokens: this.outputTokens },
             finishReasons: [...this.finishReasons],
             errors: this.errors,
+            errorCodes: [...this.errorCodes],
             endReason,
         }, { beacon }))
     }

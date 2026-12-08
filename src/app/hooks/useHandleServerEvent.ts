@@ -12,7 +12,6 @@ import {
     recordFullTranscript,
     recordUserTranscript,
 } from "@/app/lib/client-telemetry"
-import { captureError } from "../lib/apm-rum"
 
 /**
  * Custom hook to handle server events from the WebRTC data channel
@@ -58,7 +57,6 @@ export function useHandleServerEvent({
         if (scope && !scope.isCurrent()) return
         const send = scope?.send ?? sendClientEvent
         console.error("Function call error:", error)
-        captureError(`Function call error: ${error}`)
         addTranscriptBreadcrumb(`Error during function call: ${name}`, { error })
 
         // Record tool call failure
@@ -126,7 +124,6 @@ export function useHandleServerEvent({
 
         } catch (error) {
             if (scope && !scope.isCurrent()) return
-            captureError(`Error in executeAgentTool ${error}`)
             handleFunctionError(error, callId, name, scope)
         }
     }
@@ -255,60 +252,19 @@ export function useHandleServerEvent({
     const handleFunctionCall = async (params: FunctionCallParams, scope?: ToolExecutionScope) => {
         if (scope && !scope.isCurrent()) return false
         const send = scope?.send ?? sendClientEvent
-        // Start a transaction for the function call
-        const transaction = window.elasticApm?.startTransaction(`gen_ai.tool.${params.name}`, "app.tool")
         const { name, call_id, arguments: argsString } = params
         let args: any
-
-        if (transaction) {
-            transaction.addLabels({
-                "gen_ai.system": "openai",
-                "gen_ai.operation.name": "realtime",
-                "gen_ai.tool.name": name,
-                "gen_ai.tool.called": true,
-                "gen_ai.tool.call_id": call_id || "",
-            })
-        }
 
         console.log("params", params)
 
         try {
-            // Step 1: Parse the function arguments with span
-            const parseSpan = transaction?.startSpan("gen_ai.tool.parse_args", "app")
+            // Step 1: Parse the function arguments
             try {
                 args = JSON.parse(argsString)
                 addTranscriptBreadcrumb(`Function call: ${name}`, args)
-
-                if (parseSpan) {
-                    parseSpan.addLabels({
-                        "gen_ai.tool.args_length": argsString.length,
-                        "gen_ai.tool.args_count": Object.keys(args).length,
-                    })
-                }
             } catch (parseError) {
                 // Handle JSON parsing errors
                 console.error("JSON Parse Error:", parseError, "Raw JSON:", argsString)
-                captureError(parseError instanceof Error ? parseError : String(parseError), {
-                    custom: {
-                        rawJson: argsString.substring(0, 1000), // Limit size for APM
-                        toolName: name,
-                        callId: call_id,
-                    },
-                })
-
-                if (parseSpan) {
-                    parseSpan.addLabels({
-                        error: parseError instanceof Error ? parseError.message : String(parseError),
-                        "error.type": "json_parse_error",
-                    })
-                }
-
-                if (transaction) {
-                    transaction.addLabels({
-                        "gen_ai.tool.success": false,
-                        "error.type": "json_parse_error",
-                    })
-                }
 
                 addTranscriptBreadcrumb(`Error parsing arguments for function: ${name}`, {
                     error: parseError,
@@ -325,52 +281,22 @@ export function useHandleServerEvent({
                         }),
                     },
                 })
-
-                parseSpan?.end()
-                transaction?.end()
                 return
-            } finally {
-                parseSpan?.end()
             }
 
             // Step 2: Execute the appropriate function
-            const execSpan = transaction?.startSpan("gen_ai.tool.execute", "app")
             try {
                 const currentAgent = selectedAgentConfigSet?.find((a) => a.name === selectedAgentName)
 
                 if (currentAgent?.toolLogic?.[name]) {
-                    // Add current agent context to span
-                    if (execSpan) {
-                        execSpan.addLabels({
-                            "agent.name": selectedAgentName || "",
-                            "gen_ai.tool.type": "agent_specific",
-                        })
-                    }
-
                     // Execute agent-specific tool
                     const fn = currentAgent.toolLogic[name]
                     await executeAgentTool(fn, args, name, call_id, scope)
                 } else if (name === "transferAgents") {
-                    // Add transfer context to span
-                    if (execSpan) {
-                        execSpan.addLabels({
-                            "gen_ai.tool.type": "transfer",
-                            "transfer.destination": args.destination_agent || "",
-                        })
-                    }
-
                     // Handle agent transfer requests
                     handleAgentTransfer(args, call_id)
                     return true
                 } else {
-                    // Add fallback context to span
-                    if (execSpan) {
-                        execSpan.addLabels({
-                            "gen_ai.tool.type": "fallback",
-                            "gen_ai.tool.unknown": true,
-                        })
-                    }
-
                     // Fallback for unknown functions
                     console.warn(`Unknown function called: ${name}`)
 
@@ -386,49 +312,12 @@ export function useHandleServerEvent({
                         },
                     })
                 }
-
-                // Mark as successful in transaction
-                if (transaction) {
-                    transaction.addLabels({
-                        "gen_ai.tool.success": true,
-                    })
-                }
             } catch (error) {
                 // Handle any other execution errors
-                if (execSpan) {
-                    execSpan.addLabels({
-                        error: error instanceof Error ? error.message : String(error),
-                        "error.type": "execution_error",
-                    })
-                }
-
-                if (transaction) {
-                    transaction.addLabels({
-                        "gen_ai.tool.success": false,
-                        "error.type": "execution_error",
-                    })
-                }
-
                 handleFunctionError(error, call_id, name, scope)
-                captureError(`Error in handleFunctionCall: ${error}`)
-            } finally {
-                execSpan?.end()
             }
         } catch (error) {
-            // Handle any unexpected errors
-            if (transaction) {
-                transaction.addLabels({
-                    "gen_ai.tool.success": false,
-                    error: error instanceof Error ? error.message : String(error),
-                    "error.type": "unexpected_error",
-                })
-            }
-
-            captureError(`Unexpected error in handleFunctionCall: ${error}`)
             console.error("Unexpected error handling function call:", error)
-        } finally {
-            // Always end the transaction
-            transaction?.end()
         }
     }
 
@@ -437,9 +326,6 @@ export function useHandleServerEvent({
      */
     const handleSessionEvent = (event: ServerEvent) => {
         if (event.session?.id) {
-            // Start a transaction for session initialization
-            const transaction = window.elasticApm?.startTransaction("gen_ai.session.initialize", "app")
-
             try {
                 // The data channel open event owns connection readiness.
                 addTranscriptBreadcrumb(`Session ID: ${event.session.id}\nStarted at: ${new Date().toLocaleString()}`)
@@ -451,87 +337,17 @@ export function useHandleServerEvent({
                     localStorage.setItem("emDashUID", emDashUID)
                 }
 
-                // Set user context in Elastic APM - this enables user-centric views in APM
-                window.elasticApm?.setUserContext({
-                    id: emDashUID,
-                    username: `user_${emDashUID.slice(0, 8)}`,
-                })
-
-                // Add custom context with session details
-                window.elasticApm?.setCustomContext({
-                    session: {
-                        id: event.session.id,
-                        agent: selectedAgentName || "unknown",
-                        started_at: new Date().toISOString(),
-                    },
-                })
-
-                // Add labels for filtering in APM UI
-                if (transaction) {
-                    transaction.addLabels({
-                        "gen_ai.system": "openai",
-                        "gen_ai.operation.name": "realtime",
-                        "gen_ai.session.id": event.session.id,
-                        "user.id": emDashUID,
-                        "agent.name": selectedAgentName || "unknown",
+                // Set identity in FullStory for session correlation
+                if (window.FS && window.FS("getSession", { format: "url" })) {
+                    window.FS("setIdentity", {
+                        uid: emDashUID,
+                        properties: {
+                            chat_Session_ID: event.session.id,
+                        },
                     })
-                }
-
-                // Integration with FullStory for session correlation
-                const checkFsAndSetApm = () => {
-                    if (window.FS) {
-                        const fsUrl = window.FS("getSession", { format: "url" })
-
-                        if (fsUrl) {
-                            // Store FullStory URL for cross-referencing in Elastic APM
-                            window.elasticApm?.addLabels({
-                                "fullstory.url": fsUrl,
-                            })
-
-                            // Set identity in FullStory for cross-referencing
-                            window.FS("setIdentity", {
-                                uid: emDashUID,
-                                properties: {
-                                    chat_Session_ID: event.session!.id,
-                                },
-                            })
-                        }
-                    }
-                }
-
-                checkFsAndSetApm()
-
-                // Create page load span for initial page performance
-                const pageLoadSpan = transaction?.startSpan("gen_ai.session.page_load", "app")
-                if (pageLoadSpan && window.performance) {
-                    const navigationTiming = window.performance.getEntriesByType(
-                        "navigation",
-                    )[0] as PerformanceNavigationTiming
-
-                    if (navigationTiming) {
-                        pageLoadSpan.addLabels({
-                            "page.dom_interactive": navigationTiming.domInteractive,
-                            "page.dom_complete": navigationTiming.domComplete,
-                            "page.load_event": navigationTiming.loadEventEnd,
-                            "page.response_start": navigationTiming.responseStart,
-                            "page.response_end": navigationTiming.responseEnd,
-                        })
-                    }
-
-                    pageLoadSpan.end()
                 }
             } catch (error) {
                 console.error("Error in session initialization:", error)
-                captureError(error instanceof Error ? error : String(error))
-
-                if (transaction) {
-                    transaction.addLabels({
-                        error: error instanceof Error ? error.message : String(error),
-                    })
-                }
-            } finally {
-                // End the transaction
-                transaction?.end()
             }
         }
     }
@@ -610,7 +426,6 @@ export function useHandleServerEvent({
             }
 
             // Record the full transcript for completed responses
-            // This creates a separate span with the complete transcript content
             if (event.response.status === "completed") {
                 recordFullTranscript(response)
             }
@@ -732,30 +547,9 @@ export function useHandleServerEvent({
             sessionGenerationRef.current++
             sessionIdRef.current = event.session?.id ?? null
         }
-        // Start a transaction for server event handling
-        const transaction = event.type.endsWith(".delta")
-            ? undefined
-            : window.elasticApm?.startTransaction(`gen_ai.event.${event.type}`, "app.event")
-
         try {
             // Log all server events
             logServerEvent(event)
-
-            if (transaction) {
-                // Add common labels to the transaction
-                transaction.addLabels({
-                    "gen_ai.event.type": event.type,
-                    "gen_ai.system": event.provider ?? "openai",
-                    "gen_ai.operation.name": "realtime",
-                })
-
-                // Add additional context based on event type
-                if (event.event_id) transaction.addLabels({ "gen_ai.event.id": event.event_id })
-                if (event.response_id) transaction.addLabels({ "gen_ai.response.id": event.response_id })
-                if (event.session?.id) transaction.addLabels({ "gen_ai.session.id": event.session.id })
-                if (event.item_id) transaction.addLabels({ "gen_ai.item.id": event.item_id })
-                else if (event.item?.id) transaction.addLabels({ "gen_ai.item.id": event.item.id })
-            }
 
             // For important events, send telemetry to the server
             if (
@@ -782,10 +576,7 @@ export function useHandleServerEvent({
                     hasTranscript: !!event.transcript,
                 }
 
-                // Create a span for telemetry recording
-                const telemetrySpan = transaction?.startSpan("gen_ai.record_telemetry", "app")
                 recordServerEvent(event.type.includes("error") ? "error" : event.type, telemetryData)
-                telemetrySpan?.end()
             }
 
             // Extract common fields used across multiple events
@@ -793,61 +584,32 @@ export function useHandleServerEvent({
             const role = event.item?.role as "user" | "assistant"
             const itemId = event.item?.id
 
-            // Route event to the appropriate handler with performance monitoring spans
+            // Route event to the appropriate handler
             switch (event.type) {
                 case "session.created": {
-                    const span = transaction?.startSpan("gen_ai.handle_session", "app")
                     handleSessionEvent(event)
-                    span?.end()
                     break
                 }
 
                 case "conversation.item.added": {
-                    const span = transaction?.startSpan("gen_ai.handle_message_creation", "app")
-                    if (span && itemId && role) {
-                        span.addLabels({
-                            "gen_ai.item.id": itemId,
-                            "gen_ai.item.role": role,
-                            "gen_ai.transcript.length": text.length,
-                        })
-                    }
                     handleMessageCreation(itemId, role, text)
-                    span?.end()
                     break
                 }
 
                 case "conversation.item.truncated": {
-                    const span = transaction?.startSpan("gen_ai.handle_truncation", "app")
                     // Log truncation events
                     addTranscriptBreadcrumb(`[Truncated at ${event.audio_end_ms}ms]`)
-                    span?.end()
                     break
                 }
 
                 case "conversation.item.input_audio_transcription.completed": {
-                    const span = transaction?.startSpan("gen_ai.handle_transcription", "app")
-                    if (span && event.transcript) {
-                        span.addLabels({
-                            "gen_ai.transcript.length": event.transcript.length,
-                            "gen_ai.item.id": event.item_id || "",
-                        })
-                    }
                     handleTranscriptionCompleted(event)
-                    span?.end()
                     break
                 }
 
                 case "response.output_audio_transcript.delta":
                 case "response.output_text.delta": {
-                    const span = transaction?.startSpan("gen_ai.handle_text_delta", "app")
-                    if (span && event.delta) {
-                        span.addLabels({
-                            "gen_ai.delta.length": event.delta.length,
-                            "gen_ai.item.id": event.item_id || "",
-                        })
-                    }
                     handleTextDelta(event)
-                    span?.end()
                     break
                 }
 
@@ -860,58 +622,28 @@ export function useHandleServerEvent({
                     if (event.response?.status === "failed") {
                         addTranscriptBreadcrumb(`Voice response failed: ${event.response.status_details?.error?.message || "Please try again."}`)
                     }
-                    const span = transaction?.startSpan("gen_ai.handle_response_done", "app")
-                    if (span && event.response) {
-                        span.addLabels({
-                            "gen_ai.response.id": (event.response as any).id || "",
-                            "gen_ai.response.status": event.response.status || "",
-                            "gen_ai.has_usage": !!event.response.usage,
-                            "gen_ai.output_count": event.response.output?.length || 0,
-                        })
-                    }
                     handleResponseDone(event)
-                    span?.end()
                     break
                 }
 
                 case "output_audio_buffer.started": {
-                    const span = transaction?.startSpan("gen_ai.handle_audio_buffer_started", "app")
                     handleAudioBufferStarted(event)
-                    span?.end()
                     break
                 }
 
                 case "output_audio_buffer.stopped":
                 case "output_audio_buffer.cleared": {
-                    const span = transaction?.startSpan("gen_ai.handle_audio_buffer_ended", "app")
                     handleAudioBufferEnded(event)
-                    span?.end()
                     break
                 }
 
                 case "response.output_item.done": {
-                    const span = transaction?.startSpan("gen_ai.handle_output_item_done", "app")
-                    if (span && event.item?.id) {
-                        span.addLabels({
-                            "gen_ai.item.id": event.item.id,
-                        })
-                    }
                     handleOutputItemDone(event)
-                    span?.end()
                     break
                 }
             }
         } catch (error) {
             console.error("Error handling server event:", error)
-            captureError(error instanceof Error ? error : String(error))
-            if (transaction) {
-                transaction.addLabels({
-                    error: error instanceof Error ? error.message : String(error),
-                })
-            }
-        } finally {
-            // End the transaction
-            transaction?.end()
         }
     }
 

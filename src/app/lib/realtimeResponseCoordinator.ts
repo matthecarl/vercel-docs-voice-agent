@@ -1,12 +1,18 @@
 type RealtimeEvent = { type: string; [key: string]: any }
 type ResponseRequest = { event: RealtimeEvent; label: string }
 
+// A reply that finished on the provider just before the caller interrupted rejects
+// the late cancel. That error is expected, not a fault, for a short while after a cancel.
+const STALE_CANCEL_CODE = "response_cancel_not_active"
+const STALE_CANCEL_WINDOW_MS = 5_000
+
 /** One owner for default-conversation inference, including VAD and tool continuations. */
 export class RealtimeResponseCoordinator {
     private active: { id: string | null; eventId?: string; supersededByVoice?: boolean } | null = null
     private pending: ResponseRequest | null = null
     private cancelRequested = false
     private cancelSent = false
+    private lastCancelAt: number | null = null
     private inputPending = false
     private toolCalls = new Set<string>()
 
@@ -14,6 +20,7 @@ export class RealtimeResponseCoordinator {
         private send: (event: RealtimeEvent, label: string) => void,
         private createEventId: () => string,
         private canRespond = () => true,
+        private now = () => Date.now(),
     ) {}
 
     request(event: RealtimeEvent, label = "") {
@@ -85,6 +92,12 @@ export class RealtimeResponseCoordinator {
         }
     }
 
+    /** True for the provider rejecting a cancel this coordinator just sent because the reply had already finished. */
+    isStaleCancelError(event: RealtimeEvent) {
+        return event.type === "error" && event.error?.code === STALE_CANCEL_CODE &&
+            this.lastCancelAt !== null && this.now() - this.lastCancelAt <= STALE_CANCEL_WINDOW_MS
+    }
+
     toolOutputSent(callId: string) {
         this.toolCalls.delete(callId)
         // The batch sends its one continuation after every output is written.
@@ -109,12 +122,14 @@ export class RealtimeResponseCoordinator {
         this.cancelRequested = false
         this.cancelSent = false
         this.inputPending = false
+        this.lastCancelAt = null
         this.toolCalls.clear()
     }
 
     private cancelWhenIdentified() {
         if (!this.cancelRequested || this.cancelSent || !this.active?.id) return
         this.cancelSent = true
+        this.lastCancelAt = this.now()
         this.send({ type: "response.cancel", response_id: this.active.id }, "cancel due to user interruption")
         // Only the matching response.done releases the next response.
     }

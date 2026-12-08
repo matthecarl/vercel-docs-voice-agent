@@ -1,14 +1,10 @@
-import React from "react";
-import { TranscriptProvider } from "@/app/contexts/TranscriptContext";
-import { EventProvider } from "@/app/contexts/EventContext";
-import App from "./App";
+import { redirect } from "next/navigation"
+import { isAdminView } from "./components/Header"
 
-export default function Page() {
-  return (
-    <TranscriptProvider>
-      <EventProvider>
-        <App />
-      </EventProvider>
-    </TranscriptProvider>
-  );
+// Realtime voice is the landing view. Older /?view= links still resolve.
+export default async function Home({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+    const { view } = await searchParams
+    if (view === "chat") redirect("/chat")
+    if (isAdminView(view)) redirect(`/admin?view=${view}`)
+    redirect("/realtime")
 }

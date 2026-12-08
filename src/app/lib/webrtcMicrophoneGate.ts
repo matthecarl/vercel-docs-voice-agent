@@ -122,10 +122,10 @@ export async function createWebRtcMicrophoneGate(
     }
     signal.addEventListener("abort", close, { once: true })
     try {
-        await audio.audioWorklet.addModule("/fedflow-microphone.worklet.js")
+        await audio.audioWorklet.addModule("/zeit-microphone.worklet.js")
         signal.throwIfAborted()
         source = audio.createMediaStreamSource(stream)
-        gate = new AudioWorkletNode(audio, "fedflow-microphone", {
+        gate = new AudioWorkletNode(audio, "zeit-microphone", {
             channelCount: 1,
             channelCountMode: "explicit",
             outputChannelCount: [1],

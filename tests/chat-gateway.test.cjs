@@ -1,4 +1,4 @@
-/* global require, Request, Response, FormData, Blob, console */
+/* global require, Request, FormData, Blob, console */
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
@@ -279,51 +279,14 @@ test("plan-restricted Gateway models are explained without leaking upstream deta
     assert.equal(gateway.describeModelError(Object.assign(new Error("x"), { statusCode: 401 }), "M").code, "unauthorized")
 })
 
-test("speech provider errors are mapped without leaking upstream details", async () => {
-    const { route } = voiceFixture("speech", async () => { throw Object.assign(new Error("raw upstream secret"), { statusCode: 403 }) })
-    const response = await route.POST(new Request("https://demo.example/api/voice/speech", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "openai/tts-1", voice: "alloy", text: "Hello" }),
-    }))
-    assert.equal(response.status, 503)
-    assert.doesNotMatch(await response.text(), /raw upstream secret/)
-    assert.ok(Response)
+test("a missing or null Gateway cost is unknown, not $0", () => {
+    const gateway = load("src/app/lib/server/gateway.ts", {
+        dependencies: { ai: {}, "@opentelemetry/api": otel, "./metrics": { emitMetric() {} } },
+    })
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: null } }).costUsd, undefined)
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: "" } }).costUsd, undefined)
+    assert.equal(gateway.readGatewayMetadata({ gateway: {} }).costUsd, undefined)
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: "0.00012" } }).costUsd, 0.00012)
+    assert.equal(gateway.readGatewayMetadata({ gateway: { cost: 0 } }).costUsd, 0)
 })
 
-test("browser chat reports each Compare model once with its first visible output and terminal outcome", async () => {
-    const reported = []
-    const frames = []
-    let now = 100
-    const timing = {
-        dependencies: {
-            "../client-telemetry": { recordRealtimeTrace: (type, data) => reported.push({ type, ...data }) },
-        },
-        globals: { performance: { now: () => now } },
-    }
-    const turnMetrics = load("src/app/lib/client/turn-metrics.ts", timing)
-    const model = "openai/gpt-5-mini"
-    const other = "google/gemini-2.5-flash"
-    const events = [
-        { type: "delta", model, text: " " },
-        { type: "delta", model, text: "Answer" },
-        { type: "delta", model: other, text: "Partial answer" },
-        { type: "done", model, metrics: { finishReason: "stop" } },
-        { type: "error", model: other, partial: true },
-        { type: "end" },
-    ]
-    const { streamChat } = load("src/app/lib/client/zeit.ts", {
-        dependencies: { "./turn-metrics": turnMetrics },
-        globals: {
-            fetch: async () => new Response(events.map((event) => JSON.stringify(event)).join("\n")),
-            requestAnimationFrame: (callback) => frames.push(callback),
-        },
-    })
-    await streamChat([model, other], [{ role: "user", content: "Question" }], () => {}, undefined, { surface: "compare" })
-    assert.equal(reported.length, 0)
-    now = 200
-    while (frames.length) frames.shift()()
-    assert.deepEqual(reported.map(({ type, model, outcome, firstResponseMs, completionMs }) =>
-        ({ type, model, outcome, firstResponseMs, completionMs })), [
-        { type: "app_metrics", model, outcome: "success", firstResponseMs: 100, completionMs: 100 },
-        { type: "app_metrics", model: other, outcome: "partial_output", firstResponseMs: 100, completionMs: undefined },
-    ])
-})

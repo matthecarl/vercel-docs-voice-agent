@@ -46,6 +46,14 @@ export async function POST(request: Request) {
                     closed = true
                 }
             }
+            const close = () => {
+                closed = true
+                try {
+                    controller.close()
+                } catch {
+                    // The client already disconnected, which closed the stream.
+                }
+            }
 
             let retrieval
             try {
@@ -57,8 +65,7 @@ export async function POST(request: Request) {
                     message: error instanceof RetrievalError ? error.message : "Search is temporarily unavailable. Please try again.",
                 })
                 send({ type: "end" })
-                closed = true
-                controller.close()
+                close()
                 return
             }
             send({ type: "retrieval", ...retrieval })
@@ -68,8 +75,7 @@ export async function POST(request: Request) {
                 (models as ReasoningModel[]).map((model) => runModel(model, system, turns, request.signal, send, retrieval.latencyMs)),
             )
             send({ type: "end" })
-            closed = true
-            controller.close()
+            close()
         },
     })
 

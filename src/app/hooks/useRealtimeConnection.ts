@@ -334,7 +334,6 @@ export function useRealtimeConnection({
                     responseCoordinatorRef.current?.toolOutputSent(eventObj.item.call_id)
                 }
             } catch (error) {
-                window.elasticApm?.captureError(`Failed to send message: ${error}`)
                 console.error("Failed to send message", error)
                 if (eventObj.type === "response.create") {
                     directPlaybackRef.current.generating = null
@@ -346,7 +345,6 @@ export function useRealtimeConnection({
             logClientEvent({ attemptedEvent: eventObj.type }, "error.data_channel_not_open")
             console.log("Failed to send message - data channel not open", eventObj.type)
             console.error("Failed to send message - no data channel available", eventObj)
-            window.elasticApm?.captureError(`Failed to send message - no data channel available: ${eventObj.type}`)
         }
     }
 
@@ -462,7 +460,9 @@ export function useRealtimeConnection({
             if (message.type === "input_audio_buffer.speech_stopped" && configuredPTTRef.current !== true) {
                 voiceTrace.beginVoiceTurn("realtime")
             }
-            voiceTrace.observeServer(message)
+            // A late cancel after the caller interrupted is expected: keep it out of the transcript and the error count.
+            const staleCancel = responseCoordinatorRef.current?.isStaleCancelError(message) === true
+            if (!staleCancel) voiceTrace.observeServer(message)
             try {
                 if (message.type === "input_audio_buffer.speech_started") {
                     cancelPendingVoiceSwitch(CALLER_INTERRUPTED)
@@ -502,9 +502,11 @@ export function useRealtimeConnection({
                         finishVoiceSwitchIfDrained()
                     }
                 }
-                handleServerEventRef.current({
-                    ...message, provider: route?.provider ?? "OpenAI", model: modelRef.current, responseSupersededByVoice,
-                })
+                if (!staleCancel) {
+                    handleServerEventRef.current({
+                        ...message, provider: route?.provider ?? "OpenAI", model: modelRef.current, responseSupersededByVoice,
+                    })
+                }
                 if (route?.transport !== "gateway" && message.type === "error" &&
                     message.error?.code === "conversation_already_has_active_response") {
                     // A rejected create has no response ID to await.
@@ -728,7 +730,6 @@ export function useRealtimeConnection({
             logClientEvent({}, "disconnected")
         } catch (error) {
             console.error("Error in disconnectFromRealtime:", error)
-            window.elasticApm?.captureError(`Error in disconnectFromRealtime: ${error}`)
         }
     }
 
@@ -802,7 +803,6 @@ export function useRealtimeConnection({
         const currentAgent = selectedAgentConfigSet?.find((a) => a.name === agentName)
         if (!currentAgent) {
             console.error(`[SESSION] Cannot find agent config for ${selectedAgentName}`)
-            window.elasticApm?.captureError(`Cannot find agent config for ${selectedAgentName}`)
             console.log(`[SESSION] Available agents: ${selectedAgentConfigSet?.map((a) => a.name).join(", ")}`)
             return
         }

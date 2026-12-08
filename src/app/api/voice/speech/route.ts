@@ -30,8 +30,10 @@ export async function POST(request: Request) {
     const raw = typeof body.text === "string" ? body.text : ""
     const speakable = toSpeakableText(raw)
     if (!speakable) return Response.json({ error: "There is no text to speak." }, { status: 400, headers })
+    // Cut at the last space inside the limit; text with no space there (for example CJK) is cut at the limit.
+    const lastSpace = speakable.lastIndexOf(" ", MAX_SPEECH_CHARS)
     const text = speakable.length > MAX_SPEECH_CHARS
-        ? `${speakable.slice(0, speakable.lastIndexOf(" ", MAX_SPEECH_CHARS))}…`
+        ? `${speakable.slice(0, lastSpace > 0 ? lastSpace : MAX_SPEECH_CHARS)}…`
         : speakable
 
     const started = performance.now()

@@ -305,6 +305,11 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
                 selectedAgentConfigSet={selectedAgentConfigSet}
                 onAgentChange={selectVoiceAgent}
                 agentSelectionDisabled={sessionStatus === "CONNECTING"}
+                onToggleConnection={() => {
+                    // A new call starts a new task.
+                    if (sessionStatus === "DISCONNECTED") taskResult.reset()
+                    onToggleConnection()
+                }}
             />
 
             {taskResult.prompt && <div className="app-container"><TaskFeedback tracker={taskResult} /></div>}
@@ -313,10 +318,6 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
 
             <BottomToolbar
                 sessionStatus={sessionStatus}
-                onToggleConnection={() => {
-                    if (sessionStatus === "DISCONNECTED") taskResult.reset()
-                    onToggleConnection()
-                }}
                 supportsPushToTalk={supportsPushToTalk}
                 isPTTActive={isPTTActive}
                 setIsPTTActive={setIsPTTActive}

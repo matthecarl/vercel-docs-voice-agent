@@ -18,6 +18,7 @@ interface MainProps {
     selectedAgentConfigSet: AgentConfig[] | null
     onAgentChange: (agentName: string) => void
     agentSelectionDisabled: boolean
+    onToggleConnection: () => void
 }
 
 export function Main({
@@ -33,7 +34,12 @@ export function Main({
     selectedAgentConfigSet,
     onAgentChange,
     agentSelectionDisabled,
+    onToggleConnection,
 }: MainProps) {
+    const isConnected = sessionStatus === "CONNECTED"
+    const isConnecting = sessionStatus === "CONNECTING"
+    const connectionLabel = isConnected ? "Disconnect" : isConnecting ? "Cancel connection" : "Connect"
+    const connectionClasses = isConnected ? "btn btn-danger" : isConnecting ? "btn btn-neutral" : "btn btn-primary"
     const sessionLabel = sessionStatus === "CONNECTED" ? "Live conversation" : sessionStatus === "CONNECTING" ? "Connecting voice…" : "Session paused"
     const statusDot = sessionStatus === "CONNECTED" ? "bg-emerald-500" : sessionStatus === "CONNECTING" ? "bg-amber-500" : "bg-slate-300"
     const route = getVoiceRoute(selectedAgentName)
@@ -42,6 +48,9 @@ export function Main({
         <main className="workspace app-container fs-exclude">
             <div className="session-strip" aria-label="Session information">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                    <button type="button" onClick={onToggleConnection} className={connectionClasses}>
+                        {connectionLabel}
+                    </button>
                     <span className="inline-flex items-center gap-2 text-sm font-semibold" role="status">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot}`} />
                         {sessionLabel}
@@ -74,6 +83,17 @@ export function Main({
                     </div>
                 </div>
             </div>
+            {sessionStatus === "DISCONNECTED" && (
+                <div className="connect-banner">
+                    <svg className="connect-banner-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+                        <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                    <p>
+                        Click <strong>Connect</strong> and enable your microphone to speak with the voice models.
+                    </p>
+                </div>
+            )}
             <div className={`workspace-panels${isEventsPaneExpanded ? " with-events" : ""}`}>
                 <Transcript
                     userText={userText}

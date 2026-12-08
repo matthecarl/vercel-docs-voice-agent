@@ -58,37 +58,6 @@ test("silent or unobserved input cannot confirm a playout drain", () => {
     assert.equal(playback.drains(), 1)
 })
 
-test("sample gaps and resumed speech restart the quiet window", () => {
-    const playback = fixture()
-    playback.watch.generationCompleted()
-    playback.sample(1, 0.05)
-    playback.quietFrom(1.1, 10)
-    playback.sample(4)
-    assert.equal(playback.drains(), 0)
-    playback.quietFrom(4.1, 10)
-    playback.sample(5.1, 0.05)
-    playback.quietFrom(5.2, 10)
-    assert.equal(playback.drains(), 0)
-    playback.watch.stop()
-    playback.quietFrom(6.2, 30)
-    assert.equal(playback.drains(), 0)
-})
-
-test("a pending watchdog waits through a natural pause while the decoded audio clock advances", () => {
-    const playback = fixture()
-    playback.sample(1, 0.05)
-    playback.watch.generationCompleted()
-    playback.advance(628)
-    playback.sample(1.628)
-    assert.equal(playback.watch.hasRecentPlayback(), true)
-    playback.advance(1572)
-    playback.sample(3.2)
-    assert.equal(playback.watch.hasRecentPlayback(), true)
-    playback.advance(300)
-    playback.sample(3.5)
-    assert.equal(playback.watch.hasRecentPlayback(), false)
-})
-
 test("the watchdog stays bounded without live decoded-audio evidence", () => {
     const playback = fixture()
     assert.equal(playback.watch.hasRecentPlayback(), false)

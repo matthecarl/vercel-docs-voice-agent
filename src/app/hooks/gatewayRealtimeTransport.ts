@@ -442,9 +442,14 @@ export class GatewayRealtimeTransport {
                 const overlap = event.code === "conversation_already_has_active_response"
                 const reconnect = this.readyState === "connecting" || (startsResponse && (!hasClientEventId || (matchesCreate && overlap)))
                 if (matchesCreate) this.clearResponseStart()
+                // Show the provider's error code (never its free-text message) so the transcript says which error it was.
+                const code = typeof event.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(event.code) ? event.code : undefined
                 emit({
                     type: "error",
-                    error: { code: event.code, event_id: event.clientEventId, message: "The voice provider returned an error." },
+                    error: {
+                        code: event.code, event_id: event.clientEventId,
+                        message: code ? `The voice provider returned an error (${code}).` : "The voice provider returned an error.",
+                    },
                 })
                 if (reconnect) this.fail()
                 else void this.replayAudio()

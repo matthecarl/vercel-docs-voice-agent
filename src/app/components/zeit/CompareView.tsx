@@ -190,7 +190,7 @@ export function CompareView() {
     const [busy, setBusy] = useState(false)
     const [transcriptions, setTranscriptions] = useState<TranscriptionRow[] | null>(null)
     const [transcribing, setTranscribing] = useState(false)
-    const [gradeAnswers, setGradeAnswers] = usePersistentState("zeit.compare.grade", true, isBoolean)
+    const [gradeAnswers, setGradeAnswers] = usePersistentState("zeit.compare.grade", false, isBoolean)
     const [judge, setJudge] = usePersistentState("zeit.compare.judge", DEFAULT_JUDGE_MODEL, isJudgeId)
     const abortRef = useRef<AbortController | null>(null)
     // Grading outlives the answer stream (Stop ends answers, not grades); a new run cancels it.

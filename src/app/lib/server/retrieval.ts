@@ -79,7 +79,6 @@ export function buildSearchRequest(query: string, size = RETRIEVAL_SIZE): estype
     return {
         index: VERCEL_DOCS_INDEX,
         size,
-        // The installed client's types predate the linear retriever; the cluster supports it.
         retriever: {
             linear: {
                 retrievers: [
@@ -88,7 +87,7 @@ export function buildSearchRequest(query: string, size = RETRIEVAL_SIZE): estype
                 ],
                 rank_window_size: 50,
             },
-        } as estypes.RetrieverContainer,
+        },
         _source: ["title", "description", "url", "content"],
         highlight: { fields: { [SEMANTIC_FIELD]: { number_of_fragments: 2, order: "score" } } },
     }

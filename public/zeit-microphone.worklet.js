@@ -5,7 +5,7 @@ const SPEECH_SECONDS = 0.025
 const PREROLL_SECONDS = 0.3
 const VAD_TAIL_SECONDS = 0.6
 
-class FedFlowMicrophone extends AudioWorkletProcessor {
+class ZeitMicrophone extends AudioWorkletProcessor {
     constructor() {
         super()
         this.buffer = new Float32Array(Math.floor(sampleRate * MAX_BUFFER_SECONDS))
@@ -107,4 +107,4 @@ class FedFlowMicrophone extends AudioWorkletProcessor {
     }
 }
 
-registerProcessor("fedflow-microphone", FedFlowMicrophone)
+registerProcessor("zeit-microphone", ZeitMicrophone)

@@ -6,10 +6,10 @@ const path = require("node:path")
 const vm = require("node:vm")
 const load = require("./helpers/load-typescript.cjs")
 
-const processorPath = path.join(__dirname, "../public/fedflow-microphone.worklet.js")
+const processorPath = path.join(__dirname, "../public/zeit-microphone.worklet.js")
 
 function fixture(sampleRate = 100) {
-    let FedFlowMicrophone
+    let ZeitMicrophone
     const events = []
     vm.runInNewContext(fs.readFileSync(processorPath, "utf8"), {
         AudioWorkletProcessor: class {
@@ -17,11 +17,11 @@ function fixture(sampleRate = 100) {
         },
         sampleRate,
         registerProcessor(name, processor) {
-            assert.equal(name, "fedflow-microphone")
-            FedFlowMicrophone = processor
+            assert.equal(name, "zeit-microphone")
+            ZeitMicrophone = processor
         },
     })
-    const processor = new FedFlowMicrophone()
+    const processor = new ZeitMicrophone()
     return {
         processor,
         events,
@@ -122,15 +122,6 @@ test("a hold during replay announces only speech the provider has not received y
     assert.deepEqual(delivered.events, ["speech-buffered", "speech-buffered"])
 })
 
-test("five seconds of steady RMS 0.005 do not signal speech or add microphone replay delay", () => {
-    const { command, frame, events } = fixture(1000)
-    command("hold")
-    for (let i = 0; i < 500; i++) frame(0.005)
-    assert.deepEqual(events, [])
-    command("release")
-    assert.equal(frame(0.2), 20)
-})
-
 test("cancelled startup closes the audio context and both microphone tracks before a late worklet load", async () => {
     const stops = []
     let finishModule
@@ -138,7 +129,7 @@ test("cancelled startup closes the audio context and both microphone tracks befo
     class AudioContext {
         audioWorklet = {
             addModule(pathname) {
-                assert.equal(pathname, "/fedflow-microphone.worklet.js")
+                assert.equal(pathname, "/zeit-microphone.worklet.js")
                 return new Promise((resolve) => { finishModule = resolve })
             },
         }

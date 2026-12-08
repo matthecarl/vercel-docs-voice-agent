@@ -2,8 +2,8 @@
 
 import React, { Suspense, useEffect, useRef, useState } from "react"
 import { ErrorBoundary } from "react-error-boundary"
-import { useSearchParams } from "next/navigation"
-import { AdminNav, Header, isAdminView, isAppView, type AdminView, type AppView } from "./components/Header"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { AdminNav, Header, isAdminView, type AdminView, type AppView } from "./components/Header"
 import { ChatView } from "./components/zeit/ChatView"
 import { CompareView } from "./components/zeit/CompareView"
 import { DashboardView } from "./components/zeit/DashboardView"
@@ -17,7 +17,6 @@ function Loading() {
 }
 
 function ErrorFallback({ error }: { error: Error }) {
-    if (typeof window !== "undefined") window.elasticApm?.captureError(error)
     console.log("error boundary: ", error)
     return (
         <div role="alert" className="app-container py-12">
@@ -30,12 +29,25 @@ function ErrorFallback({ error }: { error: Error }) {
     )
 }
 
+function viewForPath(pathname: string | null, adminView: AdminView): AppView {
+    if (pathname === "/chat") return "chat"
+    if (pathname === "/admin") return adminView
+    return "realtime"
+}
+
 function Shell() {
     const shellRef = useRef<HTMLDivElement>(null)
+    const router = useRouter()
+    const pathname = usePathname()
     const searchParams = useSearchParams()
     const requested = searchParams?.get("view")
-    const [view, setView] = useState<AppView>(isAppView(requested) ? requested : "realtime")
+    // The Admin tab opens /admin on the admin view used last (Dashboard at first).
     const [adminView, setAdminView] = useState<AdminView>(isAdminView(requested) ? requested : "dashboard")
+    const view = viewForPath(pathname, isAdminView(requested) ? requested : adminView)
+
+    useEffect(() => {
+        if (pathname === "/admin" && isAdminView(requested)) setAdminView(requested)
+    }, [pathname, requested])
 
     useEffect(() => {
         const viewport = window.visualViewport
@@ -55,27 +67,18 @@ function Shell() {
         }
     }, [])
 
-    function changeView(next: AppView) {
-        setView(next)
-        if (isAdminView(next)) setAdminView(next)
-        const url = new URL(window.location.href)
-        if (next === "realtime") url.searchParams.delete("view")
-        else url.searchParams.set("view", next)
-        window.history.replaceState(window.history.state, "", url)
-    }
-
     return (
         <div ref={shellRef} className="app-shell">
-            <Header view={view} onViewChange={changeView} adminView={adminView} />
-            {/* Chat and Compare stay mounted so switching tabs keeps their results. */}
+            <Header view={view} />
+            {/* Chat and Compare stay mounted (the shell is a shared layout) so switching tabs keeps their results. */}
             <div id="view-chat" role="tabpanel" aria-labelledby="tab-chat" className="view" hidden={view !== "chat"}>
                 <ChatView />
             </div>
             <div id="view-realtime" role="tabpanel" aria-labelledby="tab-realtime" className="view" hidden={view !== "realtime"}>
-                {view === "realtime" && <RealtimeView onUseTextChat={() => changeView("chat")} />}
+                {view === "realtime" && <RealtimeView onUseTextChat={() => router.push("/chat")} />}
             </div>
             <div id="view-admin" role="tabpanel" aria-labelledby="tab-admin" className="view" hidden={!isAdminView(view)}>
-                <AdminNav view={adminView} onViewChange={changeView} />
+                <AdminNav view={isAdminView(view) ? view : adminView} />
                 <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" className="view" hidden={view !== "dashboard"}>
                     {view === "dashboard" && <DashboardView />}
                 </div>
