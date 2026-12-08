@@ -40,6 +40,21 @@ test("spoken non-answers count a docs search that found nothing, not a turn with
     assert.equal(looksUnansweredVoice("Add it under Project Settings, Environment Variables.", 3), false)
 })
 
+test("spoken misses count the realtime prompt's cues: rephrase, offer a person, nothing listed", () => {
+    const { looksUnansweredVoice } = outcomes
+    // Live GPT Realtime 2.1 answer to "What's Vercel's office address in Tokyo?" (10 docs found).
+    const live =
+        "Hey, it’s GPT Realtime 2.1 by OpenAI. I looked in the Vercel documentation, but there’s no office address for Tokyo listed. The closest result is about Tokyo pricing, and that’s not an office location. You can rephrase the question or ask about a specific Vercel feature, and I can help with that."
+    assert.equal(looksUnansweredVoice(live, 10), true)
+    assert.equal(looksUnansweredVoice("Vercel lists Tokyo only as the hnd1 region. Would you like to talk to a person or send an email to support?", 10), true)
+    assert.equal(looksUnansweredVoice("That's not something I can see here. Could you try rephrasing, or name the Vercel feature you mean?", 10), true)
+    assert.equal(looksUnansweredVoice("There isn't an office address documented for Tokyo; Tokyo appears as the hnd1 region.", 10), true)
+    // Real answers, including ones that state a negative fact from the docs.
+    assert.equal(looksUnansweredVoice("Hobby projects are limited to one concurrent build. That's on the Limits page.", 6), false)
+    assert.equal(looksUnansweredVoice("SAML single sign-on is not included in the Pro plan; it's an Enterprise feature, per the SAML SSO page.", 6), false)
+    assert.equal(looksUnansweredVoice("Tokyo is region hnd1. You can pick it under Project Settings, Functions, Region.", 6), false)
+})
+
 test("session outcomes rank escalation, then rating, then answer feedback", () => {
     const { sessionOutcome } = outcomes
     const ok = { unanswered: false }
