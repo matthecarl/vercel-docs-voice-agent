@@ -9,6 +9,7 @@ import { useRealtimeConnection } from "@/app/hooks/useRealtimeConnection"
 import { useEventsPaneState } from "@/app/hooks/useEventsPaneState"
 import { useTranscript } from "@/app/contexts/TranscriptContext"
 import { useTaskResult } from "@/app/hooks/useTaskResult"
+import { useSessionOutcome, type SessionDraft } from "@/app/hooks/useSessionOutcome"
 import { REALTIME_MODELS } from "@/app/lib/models"
 import {
     hasToneCues,
@@ -22,8 +23,8 @@ import {
     type HandoffTurn,
     type SessionRating,
 } from "@/app/lib/outcomes"
-import { checkTone, sendOutcomeEvent } from "@/app/lib/client/zeit"
-import { evalHistory, newRecordId, sessionHistory, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
+import { checkTone } from "@/app/lib/client/zeit"
+import { evalHistory, newRecordId, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
 import { summarizeByModel, type AnswerGrade } from "@/app/lib/evaluation"
 import { resolvedRates, suggestSwitch } from "@/app/lib/model-switch"
 import { voiceAnswerChecks } from "@/app/lib/voice-docs-gap"
@@ -99,36 +100,27 @@ function RealtimeFeedback({
     const modelId = model || null
     const label = REALTIME_MODELS.find((option) => option.id === model)?.label ?? modelId
 
-    const outcomeReported = useRef("")
-    useEffect(() => {
-        if (!questions && !rating && !escalation) return
-        sessionHistory.upsert({
-            id: sessionId,
-            surface: "realtime",
-            startedAt,
-            updatedAt: new Date().toISOString(),
-            model: modelId,
-            modelLabel: label,
-            questions,
-            helpful: 0,
-            notHelpful: 0,
-            unanswered,
-            rating,
-            escalation,
-            outcome,
-            offers,
-            feedback,
-            switches,
-        })
-        const key = `${sessionId}:${outcome}`
-        if (outcomeReported.current !== key) {
-            outcomeReported.current = key
-            sendOutcomeEvent({ sessionId, surface: "realtime", event: "outcome", value: outcome, model: modelId, questions })
-        }
-    }, [sessionId, startedAt, modelId, label, questions, rating, escalation, outcome, offers, feedback, switches, unanswered])
-
-    const report = (event: "rating" | "escalation" | "escalation_offer" | "feedback" | "switch_offer" | "model_switch", value: string) =>
-        sendOutcomeEvent({ sessionId, surface: "realtime", event, value, model: modelId, questions })
+    const record: SessionDraft | null =
+        questions || rating || escalation
+            ? {
+                  id: sessionId,
+                  surface: "realtime",
+                  startedAt,
+                  model: modelId,
+                  modelLabel: label,
+                  questions,
+                  helpful: 0,
+                  notHelpful: 0,
+                  unanswered,
+                  rating,
+                  escalation,
+                  outcome,
+                  offers,
+                  feedback,
+                  switches,
+              }
+            : null
+    const { report } = useSessionOutcome("realtime", sessionId, record)
 
     function recordOffer(reason: EscalationReason) {
         setOffers((current) => (current.includes(reason) ? current : [...current, reason]))

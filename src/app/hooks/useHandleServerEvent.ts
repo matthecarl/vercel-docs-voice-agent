@@ -183,8 +183,6 @@ export function useHandleServerEvent({
         const { name, call_id, arguments: argsString } = params
         let args: any
 
-        console.log("params", params)
-
         try {
             // Step 1: Parse the function arguments
             try {

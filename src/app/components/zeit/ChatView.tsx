@@ -42,7 +42,8 @@ import {
     type ToneEscalation,
     type TurnSignal,
 } from "@/app/lib/outcomes"
-import { evalHistory, sessionHistory, type FeedbackEntry, type ModelSwitch, type SessionRecord } from "@/app/lib/client/history"
+import { evalHistory, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
+import { useSessionOutcome, type SessionDraft } from "@/app/hooks/useSessionOutcome"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { useTaskResult } from "@/app/hooks/useTaskResult"
 import { stopSpeech } from "@/app/lib/client/speechPlayback"
@@ -211,7 +212,6 @@ export function ChatView() {
     const [feedback, setFeedback] = useState<FeedbackEntry[]>([])
     const [feedbackOpen, setFeedbackOpen] = useState(false)
     const offeredRef = useRef(new Set<string>())
-    const outcomeRef = useRef<{ sessionId: string; record: Omit<SessionRecord, "updatedAt"> | null }>({ sessionId, record: null })
 
     // A stored voice that the selected speech model no longer offers falls back to its first voice.
     const speech = getSpeechModel(ttsModel)
@@ -435,7 +435,7 @@ export function ChatView() {
         !!latestTurn &&
         !busy &&
         (escalation?.turnId === latestTurn.id || contactTurnId === latestTurn.id || (reasons.length > 0 && dismissedTurnId !== latestTurn.id))
-    const record: Omit<SessionRecord, "updatedAt"> | null = turns.length
+    const record: SessionDraft | null = turns.length
         ? {
               id: sessionId,
               surface: "chat",
@@ -454,24 +454,7 @@ export function ChatView() {
               switches,
           }
         : null
-    const recordJson = record ? JSON.stringify(record) : ""
-
-    // Keep this browser's session history current; Results charts read it.
-    useEffect(() => {
-        if (!recordJson) return
-        const next = JSON.parse(recordJson) as Omit<SessionRecord, "updatedAt">
-        const previous = outcomeRef.current.record
-        outcomeRef.current = { sessionId: next.id, record: next }
-        sessionHistory.upsert({ ...next, updatedAt: new Date().toISOString() })
-        if (previous?.id !== next.id || previous.outcome !== next.outcome) reportOutcome(next)
-    }, [recordJson])
-
-    // Report the final outcome when the page goes away mid-session.
-    useEffect(() => {
-        const onPageHide = () => reportOutcome(outcomeRef.current.record)
-        window.addEventListener("pagehide", onPageHide)
-        return () => window.removeEventListener("pagehide", onPageHide)
-    }, [])
+    const { report, reportOutcome } = useSessionOutcome("chat", sessionId, record)
 
     // Report each automatic handoff offer once per answer and reason; with escalation events this gives an acceptance rate per reason.
     const offerKey = showEscalation && latestTurn && reasons.length && dismissedTurnId !== latestTurn.id ? `${latestTurn.id}:${reasons.join(",")}` : ""
@@ -506,15 +489,6 @@ export function ChatView() {
     function recordOffer(reason: EscalationReason) {
         setOffers((current) => (current.includes(reason) ? current : [...current, reason]))
         report("escalation_offer", reason)
-    }
-
-    function reportOutcome(current: Omit<SessionRecord, "updatedAt"> | null) {
-        if (!current) return
-        sendOutcomeEvent({ sessionId: current.id, surface: "chat", event: "outcome", value: current.outcome, model: current.model, questions: current.questions })
-    }
-
-    function report(event: "rating" | "answer_feedback" | "escalation" | "escalation_offer" | "feedback" | "switch_offer", value: string) {
-        sendOutcomeEvent({ sessionId, surface: "chat", event, value, model: record?.model ?? null, questions: turns.length })
     }
 
     function rate(value: SessionRating) {
