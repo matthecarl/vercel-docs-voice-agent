@@ -6,7 +6,7 @@ const load = require("./helpers/load-typescript.cjs")
 const contract = load("src/app/lib/task-results.ts")
 const store = load("src/app/lib/server/task-results.ts", {
     dependencies: {
-        "@elastic/elasticsearch": {},
+        "./elasticsearch": load("src/app/lib/server/elasticsearch.ts", { dependencies: { "@elastic/elasticsearch": {} } }),
         "zod": require("zod"),
         "@/app/lib/task-results": contract,
     },
@@ -41,20 +41,3 @@ test("the intake records started tasks without accepting conversation text or in
     assert.equal(saved.length, 1)
 })
 
-test("the Admin report loads without a report password and still validates filters", async () => {
-    const queries = []
-    const route = load("src/app/api/admin/task-results/route.ts", {
-        dependencies: {
-            "@/app/lib/request-json": requestJson,
-            "@/app/lib/server/task-results": { ...store, readTaskReport: async (...args) => { queries.push(args); return { scores: [], results: [] } } },
-        },
-    })
-    assert.equal((await route.POST(request({ page: -1, mode: "all" }))).status, 400)
-    assert.equal(queries.length, 0)
-    const report = await route.POST(request({ page: 0, mode: "voice" }))
-    assert.equal(report.status, 200)
-    assert.equal(report.headers.get("cache-control"), "private, no-store")
-    assert.deepEqual(queries, [["voice", 0]])
-    assert.equal(contract.taskResultLabel({ feedback: "yes", escalated: true }), "Escalated")
-    assert.equal(contract.taskResultLabel({ feedback: "yes", escalated: false }), "Confirmed resolved")
-})

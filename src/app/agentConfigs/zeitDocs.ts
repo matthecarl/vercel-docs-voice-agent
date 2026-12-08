@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { AgentConfig, Tool } from "@/app/types"
 import { VOICE_ROUTES, type VoiceProfileId } from "@/app/lib/voice-routes"
+import { DOCS_GAP_REASON_DESCRIPTION, DOCS_GAP_REASONS, DOCS_GAP_TOOL, DOCS_GAP_TOOL_DESCRIPTION, isDocsGapReason } from "@/app/lib/outcomes"
 import { searchVercelDocsUtil } from "./utility"
 
 // One realtime assistant per voice profile. Instructions, tools, and the
@@ -15,7 +16,9 @@ You answer questions about the Vercel platform using the Vercel documentation.
 - **Search errors:** Say the Vercel docs are unavailable right now; do not present an answer as sourced from the docs.
 - **No results or weak matches:** Say so and ask the user to rephrase or name the Vercel feature they mean.
 - **Off-topic questions:** Explain briefly that you answer questions about Vercel documentation.
+- **Report gaps:** When you cannot answer from the passages, call ${DOCS_GAP_TOOL} before you say so: reason not_in_docs for a Vercel question the docs do not cover, out_of_scope for an off-topic question or another product, and asked_for_person when the caller asks for a person. It only records the reason.
 - **Offer a person:** If the docs do not answer the question, or the caller has asked about the same problem two or three times and it is still not resolved, ask whether they would like to talk to a person or send an email to support. If yes, tell them to select "Talk to a person" below the conversation, which offers both. Never claim you contacted anyone yourself.
+- **Frustration:** If the caller asks for a person, or sounds frustrated or curses at the situation, acknowledge it calmly in one short sentence and offer a person right away, without waiting for more attempts. Never repeat or mirror profanity, and do not lecture about language.
 - **Check satisfaction:** When the caller says they are done, ask in one short sentence how you did: great, fine, or bad. They can also rate the session below the conversation.
 
 ## Tone
@@ -62,6 +65,12 @@ async function runSearch(args: unknown) {
     return searchVercelDocsUtil(input.data.query)
 }
 
+const docsGapTool = realtimeTool(
+    DOCS_GAP_TOOL,
+    DOCS_GAP_TOOL_DESCRIPTION,
+    z.object({ reason: z.enum(DOCS_GAP_REASONS).describe(DOCS_GAP_REASON_DESCRIPTION) }),
+)
+
 // Voice transfers: the caller can move the conversation to another realtime
 // model by asking for it. Every model shares the same docs, so transfers only
 // happen on request. The receiving model gets the pending question and context.
@@ -99,7 +108,8 @@ You are ${VOICE_ROUTES[name].label} by ${VOICE_ROUTES[name].provider}. If asked 
 The caller can switch to another realtime voice model by voice at any time: ${destinations.map((other) => VOICE_ROUTES[other].label).join(", ")}.
 - When the caller asks to switch, talk to, or try another model, say one short sentence such as "Switching you to Gemini now." and call transferAgents in the same turn. Do not ask for confirmation and do not call searchVercelDocs in that response.
 - Put only an unanswered Vercel question in user_question. Leave it empty when you already answered the last question or the caller only asked to switch. Summarize what has been answered so far in conversation_context.
-- Never switch on your own initiative; every model answers from the same Vercel docs.
+- Never switch without the caller's yes. Every model answers from the same Vercel docs, so a switch helps only when your answer missed, not when the docs lack the answer.
+- If the caller says your answer was wrong or did not help, or asks the same question again, offer once: name one other model and ask if they want to try it. Switch only if they agree. If you already offered in this call, or the caller already switched for this question, offer a person through the Talk to a person button instead.
 - If the caller asks for a model that is not available, name the available ones.
 `
 }
@@ -111,8 +121,13 @@ function realtimeAgent(name: VoiceProfileId): AgentConfig {
         publicDescription: describe(name),
         instructions: REALTIME_INSTRUCTIONS + transferInstructions(name, destinations),
         downstreamAgents: destinations.map((other) => ({ name: other, publicDescription: describe(other) })),
-        tools: [searchTool, transferTool(destinations)],
-        toolLogic: { searchVercelDocs: runSearch },
+        tools: [searchTool, docsGapTool, transferTool(destinations)],
+        toolLogic: {
+            searchVercelDocs: runSearch,
+            // The call lands in the transcript, where RealtimeView reads it (voiceDocsGaps); it contacts no one.
+            [DOCS_GAP_TOOL]: ({ reason }: { reason?: unknown }) =>
+                isDocsGapReason(reason) ? { recorded: true, reason, next: "Reply to the caller if you have not yet. Do not say you contacted anyone." } : { error: `Use reason ${DOCS_GAP_REASONS.join(" or ")}.` },
+        },
     }
 }
 

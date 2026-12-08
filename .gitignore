@@ -20,6 +20,10 @@
 # production
 /build
 
+# eve agent build output, local traces, and session data
+/.eve/
+/.output/
+
 # misc
 .DS_Store
 *.pem
@@ -51,3 +55,6 @@ crawler.yaml
 
 # Local session reports (not for GitHub)
 reports/
+
+# Local project brief, not part of the repo
+/starthere.md

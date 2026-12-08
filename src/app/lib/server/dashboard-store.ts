@@ -1,12 +1,12 @@
-import { Client, errors, type estypes } from "@elastic/elasticsearch"
+import { errors, type estypes } from "@elastic/elasticsearch"
 import { context } from "@opentelemetry/api"
 import { suppressTracing } from "@opentelemetry/core"
 import { waitUntil } from "@vercel/functions"
 import { DASHBOARD_METRICS, type DashboardMetric, type DashboardRange, type DashboardReport, type MetricSeries, type MetricValue } from "@/app/lib/dashboard"
 import type { SessionOutcome } from "@/app/lib/outcomes"
+import { capstoneClient, environment, indexCreator } from "./elasticsearch"
 
 const INDEX = "zeit-docs-dashboard"
-const environment = () => process.env.VERCEL_ENV || "development"
 const DASHBOARD_NAMES = new Set<string>(Object.values(DASHBOARD_METRICS))
 const DAY = 86_400_000
 
@@ -22,50 +22,21 @@ interface DashboardDocument {
     outcome?: string
 }
 
-let client: Client | undefined
-let indexReady: Promise<void> | undefined
 let pending: DashboardDocument[] | null = null
 
-function dashboardClient() {
-    if (client) return client
-    const node = process.env.ELASTICSEARCH_CAPSTONE_URL
-    const apiKey = process.env.ELASTICSEARCH_CAPSTONE_API_KEY
-    if (!node || !apiKey) return undefined
-    client = new Client({ node, auth: { apiKey }, requestTimeout: 5_000, maxRetries: 0 })
-    return client
-}
-
-function ensureIndex(es: Client) {
-    indexReady ??= es.indices.create({
-        index: INDEX,
-        settings: { number_of_shards: 1 },
-        mappings: {
-            dynamic: "strict",
-            properties: {
-                name: { type: "keyword" },
-                environment: { type: "keyword" },
-                at: { type: "date" },
-                observedAt: { type: "long" },
-                value: { type: "double" },
-                model: { type: "keyword" },
-                mode: { type: "keyword" },
-                operation: { type: "keyword" },
-                surface: { type: "keyword" },
-                outcome: { type: "keyword" },
-            },
-        },
-    }).then(() => undefined).catch((error: unknown) => {
-        if (error instanceof errors.ResponseError && error.body?.error?.type === "resource_already_exists_exception") return
-        // A key that can write but not create indices can still use a pre-created index.
-        if (error instanceof errors.ResponseError && error.statusCode === 403) {
-            console.warn("[dashboard] index creation not permitted; writing to the existing index")
-            return
-        }
-        indexReady = undefined
-        throw error
-    })
-    return indexReady
-}
+const dashboardClient = () => capstoneClient(5_000)
+const ensureIndex = indexCreator(INDEX, {
+    name: { type: "keyword" },
+    environment: { type: "keyword" },
+    at: { type: "date" },
+    observedAt: { type: "long" },
+    value: { type: "double" },
+    model: { type: "keyword" },
+    mode: { type: "keyword" },
+    operation: { type: "keyword" },
+    surface: { type: "keyword" },
+    outcome: { type: "keyword" },
+})
 
 // Writes outlive the request. @vercel/otel ends a request's open spans when it finishes, so
 // traced Elasticsearch calls here would be ended twice; these analytics writes are not traced.

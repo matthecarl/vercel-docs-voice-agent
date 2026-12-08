@@ -3,7 +3,7 @@
 // in its instructions, so only the model varies. A recorded question is sent as
 // the same audio to every model; a typed question is sent as text.
 import { gateway } from "ai"
-import type { RetrievalPayload } from "./zeit"
+import { decodePcm16, pcmWav, type RetrievalPayload } from "./zeit"
 
 // The AI SDK realtime default audio format (24 kHz PCM16) is used for input and
 // output. Setting it explicitly made Grok ignore committed audio (2026-12-02).
@@ -64,28 +64,7 @@ ${excerpts}`
 }
 
 /** Decode any recording (the compare WAV) to 24 kHz mono PCM16. */
-export async function toVoicePcm(recording: Blob): Promise<Int16Array> {
-    const AudioContextClass = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    const context = new AudioContextClass()
-    let decoded: AudioBuffer
-    try {
-        decoded = await context.decodeAudioData(await recording.arrayBuffer())
-    } finally {
-        void context.close()
-    }
-    const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * VOICE_SAMPLE_RATE)), VOICE_SAMPLE_RATE)
-    const source = offline.createBufferSource()
-    source.buffer = decoded
-    source.connect(offline.destination)
-    source.start()
-    const samples = (await offline.startRendering()).getChannelData(0)
-    const pcm = new Int16Array(samples.length)
-    for (let i = 0; i < samples.length; i += 1) {
-        const sample = Math.max(-1, Math.min(1, samples[i]))
-        pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff
-    }
-    return pcm
-}
+export const toVoicePcm = (recording: Blob) => decodePcm16(recording, VOICE_SAMPLE_RATE)
 
 /** Append a transcript delta, keeping a space between spoken segments ("…smoothly.You" → "…smoothly. You"). */
 export function joinTranscript(transcript: string, delta: string): string {
@@ -105,39 +84,11 @@ function pcmToBase64(pcm: Int16Array): string {
     return btoa(binary)
 }
 
-function base64ToBytes(value: string): Uint8Array {
+function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
     const binary = atob(value)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
     return bytes
-}
-
-function pcmChunksToWav(chunks: Uint8Array[], rate: number): Blob {
-    const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
-    const buffer = new ArrayBuffer(44 + length)
-    const view = new DataView(buffer)
-    const write = (offset: number, text: string) => {
-        for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i))
-    }
-    write(0, "RIFF")
-    view.setUint32(4, 36 + length, true)
-    write(8, "WAVE")
-    write(12, "fmt ")
-    view.setUint32(16, 16, true)
-    view.setUint16(20, 1, true)
-    view.setUint16(22, 1, true)
-    view.setUint32(24, rate, true)
-    view.setUint32(28, rate * 2, true)
-    view.setUint16(32, 2, true)
-    view.setUint16(34, 16, true)
-    write(36, "data")
-    view.setUint32(40, length, true)
-    let offset = 44
-    for (const chunk of chunks) {
-        new Uint8Array(buffer, offset, chunk.length).set(chunk)
-        offset += chunk.length
-    }
-    return new Blob([buffer], { type: "audio/wav" })
 }
 
 type ServerEvent = { type: string; [key: string]: unknown }
@@ -168,7 +119,7 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
     const reportConnection = (outcome: "success" | "timeout" | "error" | "cancelled") => options.onMetric?.({
         kind: "connection", surface: "compare", agent: options.profile, outcome, stage, durationMs: performance.now() - started,
     })
-    const audio: Uint8Array[] = []
+    const audio: Uint8Array<ArrayBuffer>[] = []
     let audioBytes = 0
     const update = (patch: Partial<VoiceRunState>) => {
         Object.assign(state, patch)
@@ -291,7 +242,7 @@ export async function runVoiceModel(options: VoiceRunOptions): Promise<VoiceRunS
                             update({
                                 status: "done",
                                 transcript: state.transcript.trim(),
-                                audioUrl: audio.length ? URL.createObjectURL(pcmChunksToWav(audio, VOICE_SAMPLE_RATE)) : null,
+                                audioUrl: audio.length ? URL.createObjectURL(pcmWav(audio, VOICE_SAMPLE_RATE)) : null,
                                 metrics: {
                                     ...state.metrics,
                                     totalMs: Math.round(performance.now() - askedAt),

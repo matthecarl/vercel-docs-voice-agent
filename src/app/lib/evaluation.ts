@@ -63,11 +63,6 @@ export function qualityScore(scores: { correctness: number; groundedness: number
     return Math.round(weighted * 100)
 }
 
-/** The outcome proxy for one answer: it answered the question without material errors. */
-export function isResolvedAnswer(grade: Pick<AnswerGrade, "verdict"> | null | undefined): boolean {
-    return grade?.verdict === "correct"
-}
-
 /** One graded (or ungraded) answer, kept in this browser for cross-run results. */
 export interface EvalRecord {
     id: string

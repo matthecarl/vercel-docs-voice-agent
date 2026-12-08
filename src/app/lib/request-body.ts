@@ -1,7 +1,7 @@
 export class RequestBodyTooLargeError extends Error {}
 
 /** Read at most maxBytes, even when Content-Length is missing or incorrect. */
-export async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array> {
+export async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
     const declaredLength = request.headers.get("content-length")
     if (declaredLength !== null && Number(declaredLength) > maxBytes) {
         throw new RequestBodyTooLargeError()

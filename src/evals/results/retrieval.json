@@ -73,7 +73,7 @@
       ]
     },
     {
-      "name": "hybrid",
+      "name": "rrf",
       "recallAt1": 0.52,
       "recallAt5": 0.82,
       "recallAt10": 0.86,
@@ -95,7 +95,7 @@
       ]
     },
     {
-      "name": "hybrid_w50",
+      "name": "rrf_w50",
       "recallAt1": 0.48,
       "recallAt5": 0.78,
       "recallAt10": 0.96,
@@ -112,7 +112,7 @@
       ]
     },
     {
-      "name": "production",
+      "name": "rrf_k1",
       "recallAt1": 0.52,
       "recallAt5": 0.8,
       "recallAt10": 0.86,
@@ -120,28 +120,6 @@
       "failed": 0,
       "byType": {
         "paraphrase": 0.7419354838709677,
-        "keyword": 0.875,
-        "identifier": 1
-      },
-      "misses": [
-        "Connect my GoDaddy domain to my project",
-        "Add a TXT record to verify my domain",
-        "Block all requests from a specific country",
-        "Let my functions read S3 without long-lived AWS keys",
-        "Users get errors right after a deploy because the old frontend calls the new backend",
-        "Send old blog URLs to their new location",
-        "Automatically add and remove team members from our identity provider"
-      ]
-    },
-    {
-      "name": "production_k60",
-      "recallAt1": 0.52,
-      "recallAt5": 0.82,
-      "recallAt10": 0.86,
-      "mrr": 0.6501904761904761,
-      "failed": 0,
-      "byType": {
-        "paraphrase": 0.7741935483870968,
         "keyword": 0.875,
         "identifier": 1
       },

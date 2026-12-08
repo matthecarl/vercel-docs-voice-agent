@@ -34,8 +34,6 @@ export interface AgentConfig {
     downstreamAgents?: AgentConfig[] | { name: string; publicDescription: string }[]
 }
 
-export type AllAgentConfigsType = Record<string, AgentConfig[]>
-
 export interface TranscriptItem {
     itemId: string
     type: "MESSAGE" | "BREADCRUMB"
@@ -47,16 +45,8 @@ export interface TranscriptItem {
     createdAtMs: number
     status: "IN_PROGRESS" | "DONE"
     isHidden: boolean
-}
-
-export interface Log {
-    id: number
-    timestamp: string
-    direction: string
-    eventName: string
-    data: any
-    expanded: boolean
-    type: string
+    /** A user message typed into a live voice session (input_text) rather than spoken; its capitals and punctuation are the user's own. */
+    typed?: boolean
 }
 
 /**
@@ -129,8 +119,7 @@ export interface LoggedEvent {
 export interface UseRealtimeConnectionProps {
     selectedAgentName: string
     setSelectedAgentName: (name: string) => void
-    selectedAgentConfigSet: AgentConfig[] | null
-    autoConnect?: boolean
+    selectedAgentConfigSet: AgentConfig[]
     onTaskTurnStart?: (model: string, startedAt: number) => void
     onTaskTurnEnd?: (model: string, producedAnswer: boolean, completedAt?: number) => void
 }
@@ -139,12 +128,10 @@ export interface UseRealtimeConnectionProps {
  * Props for the useHandleServerEvent hook
  */
 export interface UseHandleServerEventParams {
-    setSessionStatus: (status: SessionStatus) => void
     selectedAgentName: string
-    selectedAgentConfigSet: AgentConfig[] | null
+    selectedAgentConfigSet: AgentConfig[]
     sendClientEvent: (eventObj: any, eventNameSuffix?: string) => void
-    setSelectedAgentName: (name: string) => void
-    switchVoiceAgent?: (name: string, context: VoiceHandoffContext) => boolean
+    switchVoiceAgent: (name: string, context: VoiceHandoffContext) => void
     deferAgentTransfer?: (
         playback: { responseId?: string; hasAudio: boolean },
         start: () => void,
@@ -154,29 +141,9 @@ export interface UseHandleServerEventParams {
 
 export type VoiceHandoffContext = { user_question: string; conversation_context: string }
 
-export interface TokenUsage {
-    total_tokens: number
-    input_tokens: number
-    output_tokens: number
-    input_token_details?: {
-        text_tokens?: number
-        audio_tokens?: number
-        cached_tokens?: number
-        cached_tokens_details?: {
-            text_tokens?: number
-            audio_tokens?: number
-        }
-    }
-    output_token_details?: {
-        text_tokens?: number
-        audio_tokens?: number
-    }
-}
-
 export type AudioDancerComponentProps = {
     localStream: MediaStream | null
     remoteStream: MediaStream | null
-    isMobile?: boolean
 }
 
 export interface ClientTelemetryEnvelope {
@@ -184,14 +151,4 @@ export interface ClientTelemetryEnvelope {
     eventData: Record<string, unknown>
     timestamp?: string
     schemaVersion?: "v1"
-}
-
-declare global {
-    interface Window {
-        FS?: any
-        _fs_host?: string
-        _fs_script?: string
-        _fs_org?: string
-        _fs_namespace?: string
-    }
 }

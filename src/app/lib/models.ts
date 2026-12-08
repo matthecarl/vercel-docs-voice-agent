@@ -146,22 +146,6 @@ export const SPEECH_MODELS: SpeechModel[] = [
     { id: "spacexai/grok-tts", provider: "xai", label: "Grok TTS", voices: [] },
 ]
 
-/** Provider-level defaults shown as the four headline choices. */
-export interface ProviderProfile {
-    provider: ProviderId
-    reasoning: string | null
-    realtime: VoiceProfileId | null
-    transcription: string | null
-    speech: string | null
-}
-
-export const PROVIDER_PROFILES: ProviderProfile[] = [
-    { provider: "openai", reasoning: "openai/gpt-4.1-mini", realtime: "openai", transcription: "openai/gpt-4o-mini-transcribe", speech: "openai/tts-1" },
-    { provider: "google", reasoning: "google/gemini-2.5-flash", realtime: "gemini", transcription: "google/gemini-3.5-transcribe", speech: "google/gemini-3.8-flash-tts" },
-    { provider: "xai", reasoning: "spacexai/grok-4.3", realtime: "grok", transcription: null, speech: "spacexai/grok-tts" },
-    { provider: "elevenlabs", reasoning: null, realtime: "elevenlabs", transcription: "elevenlabs/scribe-v2", speech: "elevenlabs/eleven-flash-v2.5" },
-]
-
 export const DEFAULT_REASONING_MODEL = REASONING_MODELS[0].id
 export const DEFAULT_TRANSCRIPTION_MODEL = TRANSCRIPTION_MODELS[0].id
 export const DEFAULT_SPEECH_MODEL = SPEECH_MODELS[0].id

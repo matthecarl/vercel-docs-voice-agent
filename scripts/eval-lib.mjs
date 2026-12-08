@@ -1,5 +1,4 @@
-// Shared helpers for the offline eval scripts. Pure functions are unit tested in
-// tests/eval-lib.test.cjs; nothing here reads credentials except appClient.
+// Shared helpers for the offline eval scripts. Nothing here reads credentials except appClient.
 import { mkdir, writeFile } from "node:fs/promises"
 
 /** Where --save writes the latest run. The Admin → Evals tab renders these files. */

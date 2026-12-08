@@ -43,8 +43,8 @@ export const VOICE_ROUTES = {
         voice: "6WwXjDDEMyNmFG95zycZ",
         turnDetection: "semantic-vad",
     },
-    // Direct WebRTC to OpenAI. Kept because it is the only route with
-    // push-to-talk and it works with a plain OPENAI_API_KEY in local development.
+    // Direct WebRTC to OpenAI: the default (DEFAULT_VOICE_PROFILE), the only route
+    // with push-to-talk, and it works with a plain OPENAI_API_KEY in local development.
     "openai-direct": {
         agent: "openai-direct",
         transport: "direct",
@@ -56,11 +56,10 @@ export const VOICE_ROUTES = {
 
 type DefinedRoute = (typeof VOICE_ROUTES)[keyof typeof VOICE_ROUTES]
 export type VoiceRoute = DefinedRoute & Pick<VoiceRouteConfig, "voice" | "turnDetection">
-export type GatewayVoiceRoute = Extract<VoiceRoute, { transport: "gateway" }>
 export type VoiceProfileId = keyof typeof VOICE_ROUTES
 
-export const DEFAULT_VOICE_PROFILE: VoiceProfileId = "openai"
-export const DIRECT_VOICE_PROFILE: VoiceProfileId = "openai-direct"
+/** The voice profile the Realtime tab starts on. */
+export const DEFAULT_VOICE_PROFILE: VoiceProfileId = "openai-direct"
 
 export function getVoiceRoute(agent: string | null | undefined): VoiceRoute | undefined {
     if (!agent || !Object.hasOwn(VOICE_ROUTES, agent)) return undefined

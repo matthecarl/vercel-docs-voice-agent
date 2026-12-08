@@ -6,10 +6,8 @@ import { AudioDancerComponentProps } from "../types"
 export default function AudioDancerComponent({
     localStream,
     remoteStream,
-    isMobile = false,
 }: AudioDancerComponentProps) {
     const svgRef = useRef<SVGSVGElement | null>(null)
-    const containerRef = useRef<HTMLDivElement | null>(null)
 
     // Use a ref to store AudioContext to prevent recreation on each render
     const audioContextRef = useRef<AudioContext | null>(null)
@@ -66,10 +64,8 @@ export default function AudioDancerComponent({
             analyser.getByteFrequencyData(dataArray)
             bubblePaths.forEach((path, i) => {
                 const amplitude = dataArray[bandIndices[i]]
-                // Limit scale to avoid excessive scaling that might cause clipping
-                // Use smaller scale factor for mobile to keep animations within bounds
-                const scaleFactor = isMobile ? 0.2 : 0.4
-                const scale = 1 + (amplitude / 255) * scaleFactor
+                // Limit scale so the bars stay inside the small session glyph.
+                const scale = 1 + (amplitude / 255) * 0.2
                 // Scale the path around its center
                 path.style.transform = `scale(${scale})`
                 path.style.transformOrigin = "center center"
@@ -104,14 +100,12 @@ export default function AudioDancerComponent({
         }
     }, [])
 
-    // Define sizes based on mobile or desktop
-    const svgSize = isMobile ? 120 : 235
-    const viewBoxPadding = isMobile ? 20 : 15
-    const viewBoxSize = isMobile ? 205 : 235
+    const svgSize = 120
+    const viewBoxPadding = 20
+    const viewBoxSize = 205
 
     return (
         <div
-            ref={containerRef}
             className="flex h-full w-full items-center justify-center text-[var(--ds-gray-1000)]"
             style={{ minWidth: `${svgSize}px` }}
         >

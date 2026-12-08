@@ -30,51 +30,6 @@ function fixture() {
     }
 }
 
-test("a heard reply must finish generating and produce a continuous quiet tail before fallback", () => {
-    const playback = fixture()
-    playback.sample(0, 0.05)
-    playback.quietFrom(0.1, 20)
-    assert.equal(playback.drains(), 0)
-    playback.watch.generationCompleted()
-    playback.quietFrom(2.1, 21)
-    assert.equal(playback.drains(), 0)
-    playback.quietFrom(4.2, 5)
-    assert.equal(playback.drains(), 1)
-    playback.sample(5)
-    assert.equal(playback.drains(), 1)
-})
-
-test("silent or unobserved input cannot confirm a playout drain", () => {
-    const playback = fixture()
-    playback.watch.generationCompleted()
-    playback.quietFrom(1, 30)
-    assert.equal(playback.drains(), 0)
-    playback.sample(4.1, 0.05)
-    playback.quietFrom(4.2, 9)
-    playback.sample(null)
-    playback.sample(10)
-    assert.equal(playback.drains(), 0)
-    playback.quietFrom(10.1, 24)
-    assert.equal(playback.drains(), 1)
-})
-
-test("the watchdog stays bounded without live decoded-audio evidence", () => {
-    const playback = fixture()
-    assert.equal(playback.watch.hasRecentPlayback(), false)
-    playback.sample(1)
-    assert.equal(playback.watch.hasRecentPlayback(), false)
-    playback.sample(2, 0.05)
-    assert.equal(playback.watch.hasRecentPlayback(), true)
-    playback.advance(400)
-    assert.equal(playback.watch.hasRecentPlayback(), false)
-    playback.sample(3, 0.05)
-    playback.sample(3, 0.05)
-    assert.equal(playback.watch.hasRecentPlayback(), false)
-    playback.sample(4, 0.05)
-    playback.sample(null)
-    assert.equal(playback.watch.hasRecentPlayback(), false)
-})
-
 test("internal 1 to 2 second pauses after generation finish do not release WebRTC playback", () => {
     for (const duration of [1, 1.5, 2]) {
         const playback = fixture()

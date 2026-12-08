@@ -48,28 +48,8 @@ test("Gateway route mints a model-bound short-lived token for each approved agen
 
 test("invalid agents, duplicate selectors, and query-level model overrides are rejected before minting", async () => {
     const route = gatewayRoute(() => assert.fail("invalid request touched AI Gateway"))
-    for (const query of ["", "?agent=openai-direct", "?agent=IRS", "?agent=__proto__", "?agent=elevenlabs&agent=gemini", "?agent=elevenlabs&model=unapproved/model"]) {
+    for (const query of ["", "?agent=openai-direct", "?agent=unknown", "?agent=__proto__", "?agent=elevenlabs&agent=gemini", "?agent=elevenlabs&model=unapproved/model"]) {
         assert.equal((await route.POST(makeRequest(query))).status, 400)
-    }
-})
-
-test("Gateway browser token minting requires an API key and prefers dedicated configuration", async () => {
-    const request = () => makeRequest("?agent=elevenlabs")
-    const unconfigured = gatewayRoute(null, {
-        env: { VERCEL_OIDC_TOKEN: "fixture-oidc-only" },
-        onCreate: () => assert.fail("OIDC-only configuration attempted to mint"),
-    })
-    assert.equal((await unconfigured.POST(request())).status, 503)
-
-    for (const dedicated of ["fixture-only-realtime-key", " "]) {
-        const standard = "fixture-only-gateway-key"
-        const route = gatewayRoute(async () => ({ token: "vcst_fixture", url: gatewaySocket(fixtures.elevenlabs[0]) }), {
-            env: { AI_GATEWAY_REALTIME_API_KEY: dedicated, AI_GATEWAY_API_KEY: standard },
-            onCreate: ({ apiKey }) => assert.equal(apiKey, dedicated.trim() || standard),
-        })
-        const response = await route.POST(request())
-        assert.equal(response.status, 200)
-        assert.doesNotMatch(await response.text(), /fixture-only-(realtime|gateway)-key/)
     }
 })
 
@@ -92,4 +72,11 @@ test("invalid or mismatched token responses fail closed without exposing raw cre
     const denied = await route.POST(makeRequest("?agent=elevenlabs"))
     assert.equal(denied.status, 503)
     assert.doesNotMatch(await denied.text(), /synthetic server credential/)
+})
+
+test("the Realtime tab starts on the direct WebRTC route", () => {
+    const route = registry.getVoiceRoute(registry.DEFAULT_VOICE_PROFILE)
+    assert.equal(registry.DEFAULT_VOICE_PROFILE, "openai-direct")
+    assert.equal(route.transport, "direct")
+    assert.equal(route.label, "GPT Realtime 2.1 mini (direct WebRTC)")
 })

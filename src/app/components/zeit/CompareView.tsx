@@ -101,7 +101,36 @@ interface Run {
     judge: string | null
 }
 
-/** What one finished answer needs in order to be graded and kept in Results. */
+/** One checkbox per model, with its provider underneath. */
+function ModelChecklist<Model extends { id: string; label: string; provider: keyof typeof PROVIDERS }>({
+    models,
+    selected,
+    disabled,
+    onToggle,
+    tag,
+}: {
+    models: readonly Model[]
+    selected: string[]
+    disabled: (checked: boolean) => boolean
+    onToggle: (id: string, checked: boolean) => void
+    tag: (model: Model) => React.ReactNode
+}) {
+    return models.map((model) => {
+        const checked = selected.includes(model.id)
+        return (
+            <label key={model.id} className="model-option">
+                <input type="checkbox" className="checkbox" checked={checked} disabled={disabled(checked)} onChange={(event) => onToggle(model.id, event.target.checked)} />
+                <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">{model.label}</span>
+                        {tag(model)}
+                    </span>
+                    <span className="block text-xs text-[var(--text-tertiary)]">{PROVIDERS[model.provider].label}</span>
+                </span>
+            </label>
+        )
+    })
+}
 
 const VERDICT_TAG: Record<Verdict, string> = { correct: "tag-green", partially_correct: "tag-amber", incorrect: "tag-red", declined: "" }
 
@@ -595,27 +624,13 @@ export function CompareView() {
                         <span className="text-xs text-[var(--text-tertiary)]">Retrieval runs once; every model gets the identical context.</span>
                     </div>
                     <div className="model-picker">
-                        {REASONING_MODELS.map((model) => {
-                            const checked = selected.includes(model.id)
-                            return (
-                                <label key={model.id} className="model-option">
-                                    <input
-                                        type="checkbox"
-                                        className="checkbox"
-                                        checked={checked}
-                                        disabled={locked || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
-                                        onChange={(event) => toggleModel(model.id, event.target.checked)}
-                                    />
-                                    <span className="min-w-0">
-                                        <span className="flex flex-wrap items-center gap-1.5">
-                                            <span className="font-medium">{model.label}</span>
-                                            {model.requiresCredits && <span className="tag tag-amber">credits</span>}
-                                        </span>
-                                        <span className="block text-xs text-[var(--text-tertiary)]">{PROVIDERS[model.provider].label}</span>
-                                    </span>
-                                </label>
-                            )
-                        })}
+                        <ModelChecklist
+                            models={REASONING_MODELS}
+                            selected={selected}
+                            disabled={(checked) => locked || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
+                            onToggle={toggleModel}
+                            tag={(model) => model.requiresCredits && <span className="tag tag-amber">credits</span>}
+                        />
                     </div>
                     <div className="mb-2 mt-4 flex flex-wrap items-baseline justify-between gap-2">
                         <h2 className="section-title">
@@ -624,27 +639,13 @@ export function CompareView() {
                         <span className="text-xs text-[var(--text-tertiary)]">Each answers in its own voice. Speak your question and every voice model hears the same recording.</span>
                     </div>
                     <div className="model-picker">
-                        {VOICE_MODELS.map((model) => {
-                            const checked = selectedVoice.includes(model.id)
-                            return (
-                                <label key={model.id} className="model-option">
-                                    <input
-                                        type="checkbox"
-                                        className="checkbox"
-                                        checked={checked}
-                                        disabled={locked || (!checked && selectedVoice.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
-                                        onChange={(event) => toggleVoice(model.id, event.target.checked)}
-                                    />
-                                    <span className="min-w-0">
-                                        <span className="flex flex-wrap items-center gap-1.5">
-                                            <span className="font-medium">{model.label}</span>
-                                            <span className="tag tag-blue">voice</span>
-                                        </span>
-                                        <span className="block text-xs text-[var(--text-tertiary)]">{PROVIDERS[model.provider].label}</span>
-                                    </span>
-                                </label>
-                            )
-                        })}
+                        <ModelChecklist
+                            models={VOICE_MODELS}
+                            selected={selectedVoice}
+                            disabled={(checked) => locked || (!checked && selectedVoice.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
+                            onToggle={toggleVoice}
+                            tag={() => <span className="tag tag-blue">voice</span>}
+                        />
                     </div>
                 </section>
 
