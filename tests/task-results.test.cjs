@@ -6,7 +6,7 @@ const load = require("./helpers/load-typescript.cjs")
 const contract = load("src/app/lib/task-results.ts")
 const store = load("src/app/lib/server/task-results.ts", {
     dependencies: {
-        "@elastic/elasticsearch": {},
+        "./elasticsearch": load("src/app/lib/server/elasticsearch.ts", { dependencies: { "@elastic/elasticsearch": {} } }),
         "zod": require("zod"),
         "@/app/lib/task-results": contract,
     },

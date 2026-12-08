@@ -9,21 +9,23 @@ function retrievalFixture({ hits = [], fail, env } = {}) {
     const calls = []
     const metrics = []
     const response = { took: 1, timed_out: false, _shards: { failed: 0 }, hits: { hits } }
+    const searchEnv = env ?? { ELASTICSEARCH_CAPSTONE_URL: "https://example.test", ELASTICSEARCH_CAPSTONE_API_KEY: "test-only" }
+    const elasticsearch = {
+        Client: class {
+            async search(body) {
+                calls.push(body)
+                if (fail) throw fail
+                return response
+            }
+        },
+    }
     const retrieval = load("src/app/lib/server/retrieval.ts", {
-        env: env ?? { ELASTICSEARCH_CAPSTONE_URL: "https://example.test", ELASTICSEARCH_CAPSTONE_API_KEY: "test-only" },
+        env: searchEnv,
         dependencies: {
+            "./elasticsearch": load("src/app/lib/server/elasticsearch.ts", { env: searchEnv, dependencies: { "@elastic/elasticsearch": elasticsearch } }),
             "./metrics": load("src/app/lib/server/metrics.ts", {
                 dependencies: { "@vercel/functions": { metric: (name, value, tags) => metrics.push({ name, value, ...tags }) }, "./dashboard-store": { collectDashboardMetric() {} } },
             }),
-            "@elastic/elasticsearch": {
-                Client: class {
-                    async search(body) {
-                        calls.push(body)
-                        if (fail) throw fail
-                        return response
-                    }
-                },
-            },
         },
     })
     const route = load("src/app/api/docs/search/route.ts", {

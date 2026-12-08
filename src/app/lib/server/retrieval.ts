@@ -1,5 +1,5 @@
-import { Client } from "@elastic/elasticsearch"
 import type { estypes } from "@elastic/elasticsearch"
+import { capstoneClient } from "./elasticsearch"
 import { emitMetric } from "./metrics"
 
 // The one knowledge source for every model: the existing Vercel docs index,
@@ -48,16 +48,10 @@ export class RetrievalError extends Error {
     }
 }
 
-let esClient: Client | undefined
-
 function getSearchClient() {
-    if (!esClient) {
-        const node = process.env.ELASTICSEARCH_CAPSTONE_URL
-        const apiKey = process.env.ELASTICSEARCH_CAPSTONE_API_KEY
-        if (!node || !apiKey) throw new RetrievalError("Elasticsearch search is not configured")
-        esClient = new Client({ node, auth: { apiKey }, requestTimeout: 20000, maxRetries: 0 })
-    }
-    return esClient
+    const client = capstoneClient(20_000)
+    if (!client) throw new RetrievalError("Elasticsearch search is not configured")
+    return client
 }
 
 export function buildSearchRequest(query: string, size = RETRIEVAL_SIZE): estypes.SearchRequest {

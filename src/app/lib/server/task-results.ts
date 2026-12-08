@@ -1,9 +1,8 @@
-import { Client, errors } from "@elastic/elasticsearch"
 import { z } from "zod"
+import { capstoneClient, environment, indexCreator } from "./elasticsearch"
 import { TASK_MAX_PAGE, TASK_MODES, TASK_PAGE_SIZE, TASK_REPORT_DAYS, type TaskReport, type TaskResult, type TaskSnapshot } from "@/app/lib/task-results"
 
 const INDEX = "zeit-docs-task-results"
-const environment = () => process.env.VERCEL_ENV || "development"
 const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/)
 
 export const taskSchema = z.strictObject({
@@ -25,47 +24,27 @@ export const taskReportSchema = z.strictObject({
     page: z.int().min(0).max(TASK_MAX_PAGE),
 })
 
-let client: Client | undefined
-let indexReady: Promise<void> | undefined
-
 function taskClient() {
-    if (client) return client
-    const node = process.env.ELASTICSEARCH_CAPSTONE_URL
-    const apiKey = process.env.ELASTICSEARCH_CAPSTONE_API_KEY
-    if (!node || !apiKey) throw new Error("Task results storage is not configured")
-    client = new Client({ node, auth: { apiKey }, requestTimeout: 8_000, maxRetries: 0 })
+    const client = capstoneClient(8_000)
+    if (!client) throw new Error("Task results storage is not configured")
     return client
 }
 
-function ensureIndex(es: Client) {
-    indexReady ??= es.indices.create({
-        index: INDEX,
-        settings: { number_of_shards: 1 },
-        mappings: {
-            dynamic: "strict",
-            properties: {
-                taskId: { type: "keyword" },
-                environment: { type: "keyword" },
-                createdAt: { type: "date" },
-                revision: { type: "integer" },
-                mode: { type: "keyword" },
-                model: { type: "keyword" },
-                models: { type: "keyword" },
-                costUsd: { type: "double" },
-                costStatus: { type: "keyword" },
-                feedback: { type: "keyword" },
-                escalated: { type: "boolean" },
-                elapsedMs: { type: "integer" },
-                turns: { type: "integer" },
-            },
-        },
-    }).then(() => undefined).catch((error: unknown) => {
-        if (error instanceof errors.ResponseError && error.body?.error?.type === "resource_already_exists_exception") return
-        indexReady = undefined
-        throw error
-    })
-    return indexReady
-}
+const ensureIndex = indexCreator(INDEX, {
+    taskId: { type: "keyword" },
+    environment: { type: "keyword" },
+    createdAt: { type: "date" },
+    revision: { type: "integer" },
+    mode: { type: "keyword" },
+    model: { type: "keyword" },
+    models: { type: "keyword" },
+    costUsd: { type: "double" },
+    costStatus: { type: "keyword" },
+    feedback: { type: "keyword" },
+    escalated: { type: "boolean" },
+    elapsedMs: { type: "integer" },
+    turns: { type: "integer" },
+})
 
 export async function saveTaskResult(task: TaskSnapshot) {
     const es = taskClient()
