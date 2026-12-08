@@ -412,7 +412,7 @@ export function ChatView() {
     }, [offerKey])
 
     // Report each "Try another model" offer once per answer.
-    const switchOfferKey = showEscalation && latestTurn && switchTarget && switchReason && dismissedTurnId !== latestTurn.id ? `${latestTurn.id}:${switchReason}` : ""
+    const switchOfferKey = showEscalation && latestTurn && switchTarget && switchReason && dismissedTurnId !== latestTurn.id && contactTurnId !== latestTurn.id ? `${latestTurn.id}:${switchReason}` : ""
     useEffect(() => {
         if (!switchOfferKey || offeredRef.current.has(`switch:${switchOfferKey}`)) return
         offeredRef.current.add(`switch:${switchOfferKey}`)
@@ -613,7 +613,8 @@ export function ChatView() {
                                             setContactTurnId(null)
                                             if (reasons.some((reason) => SNOOZABLE_REASONS.includes(reason))) setOfferSnoozedAt(finished.length)
                                         }}
-                                        switchTo={switchTarget && escalation?.turnId !== turn.id ? { label: switchTarget.label, onSwitch: trySwitch } : null}
+                                        // An explicit "Talk to a person" opens a person-first card.
+                                        switchTo={switchTarget && escalation?.turnId !== turn.id && contactTurnId !== turn.id ? { label: switchTarget.label, onSwitch: trySwitch } : null}
                                     />
                                 )}
                             </React.Fragment>

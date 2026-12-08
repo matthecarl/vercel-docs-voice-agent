@@ -133,6 +133,8 @@ function RealtimeFeedback({
         report("escalation_offer", reason)
     }
 
+    const latestQuestionId = transcriptItems.findLast(isCallerQuestion)?.itemId ?? null
+
     // Lead with another model for a weak answer, unless the caller already switched for this question.
     const recentlySwitched = switchedAt !== null && questions <= switchedAt + SWITCH_WINDOW
     const switchReason = offersModelSwitch(offerReasons, { switched: recentlySwitched }) ? offerReasons.find((reason) => SWITCH_REASONS.includes(reason)) : undefined
@@ -144,7 +146,7 @@ function RealtimeFeedback({
                   { exclude: switches.map((entry) => entry.from), rates: resolvedRates(summarizeByModel(evalHistory.read()), "realtime", "voice") },
               )
             : null
-    const switchOffered = offerOpen && escalatedAt === null && !!switchTarget && !!switchReason
+    const switchOffered = offerOpen && escalatedAt === null && offerFor === latestQuestionId && !!switchTarget && !!switchReason
     const switchOfferKey = switchOffered ? `${questions}:${switchReason}` : ""
     const switchOfferedRef = useRef("")
     useEffect(() => {
@@ -152,8 +154,6 @@ function RealtimeFeedback({
         switchOfferedRef.current = switchOfferKey
         report("switch_offer", switchOfferKey.split(":")[1])
     })
-
-    const latestQuestionId = transcriptItems.findLast(isCallerQuestion)?.itemId ?? null
 
     /**
      * Open the handoff card for a caller question. Tone checks and grades arrive
@@ -172,7 +172,8 @@ function RealtimeFeedback({
 
     /** Hand the caller's latest question to the suggested voice model, the same way a spoken "switch to Gemini" does. */
     function trySwitch() {
-        if (!switchTarget || !switchReason) return
+        // Never hand over an earlier question once the caller has moved on.
+        if (!switchTarget || !switchReason || offerFor !== latestQuestionId) return
         const question = (transcriptItems.find((item) => item.itemId === offerFor)?.title ?? handoff.at(-1)?.question ?? "").trim().slice(0, 500)
         onSwitch(switchTarget.id, {
             user_question: question,
@@ -192,6 +193,12 @@ function RealtimeFeedback({
             setEscalatedAt(null)
         }
     }, [questions, escalatedAt])
+
+    // A card about an earlier question closes once the caller asks another one. Declared
+    // before the tone effect below, so a card that effect opens for the new question stays open.
+    useEffect(() => {
+        if (offerOpen && escalatedAt === null && offerFor !== latestQuestionId) setOfferOpen(false)
+    }, [offerOpen, escalatedAt, offerFor, latestQuestionId])
 
     // Read the tone of each finished caller question. Declared after the effect above, so a
     // frustrated question right after a handoff reopens the card instead of being cleared.
