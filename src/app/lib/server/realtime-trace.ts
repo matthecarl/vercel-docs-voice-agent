@@ -26,6 +26,7 @@ const SESSION_ID = /^[A-Za-z0-9-]{16,64}$/
 const PROVIDER_ID = /^[A-Za-z0-9_.:-]{1,128}$/
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/
 const WORD = /^[a-z_-]{1,32}$/
+const ERROR_CODE = /^[a-z0-9_.-]{1,64}$/
 const MAX_TOKENS = 67_108_864
 const MAX_TURN_MS = 15 * 60_000
 const MAX_SESSION_MS = 4 * 60 * 60_000
@@ -64,6 +65,7 @@ export type RealtimeSession = Base & {
     usage: { inputTokens: number; outputTokens: number }
     finishReasons: string[]
     errors: number
+    errorCodes: string[]
     endReason: string
 }
 
@@ -117,14 +119,16 @@ export function parseRealtimeTrace(
         const usage = readUsage(data.usage)
         if (typeof usage === "string") return { error: usage }
         const reasons = Array.isArray(data.finishReasons) ? data.finishReasons : []
+        const errorCodes = Array.isArray(data.errorCodes) ? data.errorCodes : []
         if (!isCount(data.steps, MAX_STEPS) || !isCount(data.errors, MAX_STEPS) || reasons.length > 8 ||
             !reasons.every((reason: unknown) => typeof reason === "string" && WORD.test(reason)) ||
+            errorCodes.length > 8 || !errorCodes.every((code: unknown) => typeof code === "string" && ERROR_CODE.test(code)) ||
             typeof data.endReason !== "string" || !WORD.test(data.endReason)) {
             return { error: "Realtime session summaries are malformed" }
         }
         return {
             session: {
-                ...base, ...time, steps: data.steps, errors: data.errors, endReason: data.endReason, finishReasons: reasons,
+                ...base, ...time, steps: data.steps, errors: data.errors, errorCodes, endReason: data.endReason, finishReasons: reasons,
                 usage: { inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 },
             },
         }
@@ -307,6 +311,7 @@ export function recordRealtimeSession(session: RealtimeSession, { tracer, direct
             ...usageAttributes(session.usage),
             "zeit.realtime.steps": session.steps,
             "zeit.realtime.errors": session.errors,
+            ...(session.errorCodes.length && { "zeit.realtime.error_codes": session.errorCodes }),
             "zeit.realtime.end_reason": session.endReason,
         },
     }, ROOT_CONTEXT)

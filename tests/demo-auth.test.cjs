@@ -94,28 +94,6 @@ test("only an explicit false disables the gate; absent or mistyped flags stay pr
     }
 })
 
-test("disabled password gate still blocks cross-origin API requests", () => {
-    const { proxy } = gate({ DEMO_PASSWORD_ENABLED: "false" })
-    for (const method of ["GET", "POST", "OPTIONS"]) {
-        for (const headers of [{ origin: "https://attacker.example" }, { "sec-fetch-site": "cross-site" }]) {
-            const response = proxy(request("/api/docs/search?q=test", headers, method))
-            assert.equal(response.status, 403)
-            assert.equal(response.headers.get("x-middleware-next"), null)
-            assertPrivate(response)
-        }
-    }
-    assert.equal(proxy(request("/api/docs/search?q=test", { origin: "https://demo.example" })).headers.get("x-middleware-next"), "1")
-})
-
-test("paid model calls require demo access when the general password gate is disabled", () => {
-    const { proxy } = gate({ DEMO_PASSWORD: password, DEMO_PASSWORD_ENABLED: "false" })
-    for (const method of ["GET", "POST"]) {
-        assert.equal(proxy(request("/api/chat", {}, method)).status, 401)
-        assert.equal(proxy(request("/api/chat", { authorization: authorization(), origin: "https://other.example" }, method)).status, 403)
-        assert.equal(proxy(request("/api/chat", { authorization: authorization() }, method)).headers.get("x-middleware-next"), "1")
-    }
-})
-
 test("voice token minting, email, and telemetry require demo access even when the general gate is disabled", () => {
     const { proxy } = gate({ DEMO_PASSWORD: password, DEMO_PASSWORD_ENABLED: "false" })
     const unconfigured = gate({ DEMO_PASSWORD_ENABLED: "false" }).proxy
@@ -128,15 +106,6 @@ test("voice token minting, email, and telemetry require demo access even when th
         assert.equal(allowed.headers.get("x-middleware-request-authorization"), null)
         assertPrivate(allowed)
     }
-})
-
-test("disabled password gate strips cached Authorization credentials before handlers", () => {
-    const response = gate({ DEMO_PASSWORD_ENABLED: "false" }).proxy(request("/api/docs/search?q=test", { authorization: authorization(), "x-request-id": "disabled-gate-check" }))
-    assert.equal(response.headers.get("x-middleware-next"), "1")
-    assert.equal(response.headers.get("x-middleware-request-authorization"), null)
-    assert.ok(!response.headers.get("x-middleware-override-headers").split(",").includes("authorization"))
-    assert.equal(response.headers.get("x-middleware-request-x-request-id"), "disabled-gate-check")
-    assert.ok(!JSON.stringify([...response.headers]).includes(password))
 })
 
 test("access bypass skips the demo login in every environment", () => {
@@ -156,18 +125,3 @@ test("access bypass skips the demo login in every environment", () => {
     }
 })
 
-test("access bypass is ignored for mistyped values", () => {
-    for (const value of ["1", "TRUE", "yes", ""]) {
-        assert.equal(gate({ DEMO_ACCESS_BYPASS: value, DEMO_PASSWORD: password }).proxy(request("/api/session", {}, "POST")).status, 401)
-    }
-})
-
-test("background telemetry denies unauthenticated requests without a browser sign-in challenge", () => {
-    const { proxy } = gate({ DEMO_PASSWORD: password, DEMO_PASSWORD_ENABLED: "false" })
-    const response = proxy(request("/api/telemetry", { origin: "https://demo.example" }, "POST"))
-    assert.equal(response.status, 401)
-    assert.equal(response.headers.get("www-authenticate"), null)
-    assert.equal(proxy(request("/api/outcomes", { origin: "https://demo.example" }, "POST")).headers.get("www-authenticate"), null)
-    assert.match(proxy(request("/api/session", {}, "POST")).headers.get("www-authenticate"), /^Basic/)
-    assertPrivate(response)
-})

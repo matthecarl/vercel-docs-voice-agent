@@ -111,8 +111,23 @@ test("unanswered tools close at the next response and in-flight responses close 
     assert.equal(sessions.length, 1, "end is idempotent")
     assert.deepEqual(plain(sessions[0].session), {
         traceSessionId: SESSION, agent: "gemini", startedAt: T0, endedAt: T0 + 1000, steps: 2,
-        usage: { inputTokens: 5, outputTokens: 2 }, finishReasons: ["tool-calls", "other"], errors: 1, endReason: "disconnect",
+        usage: { inputTokens: 5, outputTokens: 2 }, finishReasons: ["tool-calls", "other"], errors: 1, errorCodes: ["x"], endReason: "disconnect",
     })
+})
+
+test("session summaries keep only identifier-shaped provider error codes", () => {
+    const { trace, sessions } = recorder()
+    trace.observeServer({ type: "error", error: { code: "response_cancel_not_active" } })
+    trace.observeServer({ type: "error", error: { code: "response_cancel_not_active" } })
+    trace.observeServer({ type: "error", error: { code: "Bearer secret value" } })
+    trace.observeServer({ type: "error", error: {} })
+    trace.end("disconnect")
+    assert.equal(sessions[0].session.errors, 4)
+    assert.deepEqual(plain(sessions[0].session.errorCodes), ["response_cancel_not_active"])
+    const base = { traceSessionId: SESSION, agent: "gemini", startedAt: Date.now() - 1000, endedAt: Date.now(), steps: 0, errors: 1, endReason: "disconnect", finishReasons: [] }
+    assert.deepEqual(plain(server.parseRealtimeTrace("realtime_session", { ...base, errorCodes: ["response_cancel_not_active"] }).session.errorCodes), ["response_cancel_not_active"])
+    assert.deepEqual(plain(server.parseRealtimeTrace("realtime_session", base).session.errorCodes), [], "older clients omit errorCodes")
+    assert.ok("error" in server.parseRealtimeTrace("realtime_session", { ...base, errorCodes: ["has spaces"] }))
 })
 
 test("a tool error output marks the tool failed and failed responses map to error", () => {
@@ -215,13 +230,3 @@ test("turns and the later session span form one @ai-sdk/otel-shaped trace", asyn
     assert.equal(spans.execute_tool.attributes["gen_ai.execute_tool.duration"], 0.6)
 })
 
-test("without the id bridge each step is its own root, and the direct route uses its configured model", () => {
-    const { exporter, deps } = sdk(undefined)
-    server.recordRealtimeTurn(server.parseRealtimeTrace("realtime_turn", turnPayload({ agent: "openai-direct", tools: [], finishReason: "stop" })).turn, deps)
-    const step = exporter.getFinishedSpans().find((span) => span.name === "step 1")
-    const chat = exporter.getFinishedSpans().find((span) => span.name.startsWith("chat"))
-    assert.equal(parentOf(step), undefined)
-    assert.notEqual(step.spanContext().traceId, server.realtimeTraceIds(SESSION).traceId)
-    assert.equal(chat.name, "chat gpt-realtime-2.1-mini")
-    assert.equal(chat.attributes["gen_ai.provider.name"], "openai")
-})

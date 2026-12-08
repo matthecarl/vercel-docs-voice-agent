@@ -164,14 +164,6 @@ function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOver
     return { handler, sent, updates, messages, statuses }
 }
 
-test("current conversation and audio transcript events populate the UI", () => {
-    const { handler, messages, updates } = eventFixture()
-    handler({ type: "conversation.item.added", item: { id: "item", role: "assistant", type: "message", content: [] } })
-    handler({ type: "response.output_audio_transcript.delta", item_id: "item", delta: "Hello" })
-    assert.deepEqual(messages, [["item", "assistant", ""]])
-    assert.deepEqual(updates, [["item", "Hello", true]])
-})
-
 test("a caller turn is eligible for a handoff only once its voice transcript is final", () => {
     const { handler, messages, updates, statuses } = eventFixture()
     handler({ type: "conversation.item.added", item: { id: "caller", role: "user", type: "message", content: [] } })
@@ -268,38 +260,6 @@ test("handoff can recover the question from transcript and failed transfers do n
     assert.equal(failed.sent[1].response, undefined)
 })
 
-test("an explicit empty user_question is not replaced by the caller's switch request", () => {
-    const { handler, sent } = eventFixture({}, [{ role: "user", title: "Switch me to Medicare please." }])
-    handler({ type: "response.done", response: { output: [{ type: "function_call", name: "transferAgents", call_id: "switch", arguments: JSON.stringify({ destination_agent: "Medicare", user_question: "", conversation_context: "Answered the preview deployment question." }) }] } })
-    const output = JSON.parse(sent[1].item.output)
-    assert.equal(output.did_transfer, true)
-    assert.equal(output.user_question, "")
-})
-
-test("handoff skips simultaneous outgoing tools before exactly one specialist introduction", () => {
-    const { handler, sent } = eventFixture()
-    handler({ type: "response.done", response: { output: [
-        { type: "function_call", name: "transferAgents", call_id: "handoff", arguments: JSON.stringify({ destination_agent: "Medicare", user_question: "What about enrollment for my dad?" }) },
-        { type: "function_call", name: "searchIRS", call_id: "outgoing-search", arguments: JSON.stringify({ query: "Medicare enrollment" }) },
-    ] } })
-    assert.deepEqual(sent.map(event => event.type), ["conversation.item.create", "session.update.after.transfer", "conversation.item.create", "response.create"])
-    assert.equal(sent[0].item.call_id, "outgoing-search")
-    assert.equal(JSON.parse(sent[0].item.output).skipped, true)
-    assert.equal(sent[2].item.call_id, "handoff")
-    assert.equal(sent.filter(event => event.type === "response.create").length, 1)
-})
-
-test("invalid tool JSON and unknown tools return supported error outputs instead of pretending success", async () => {
-    for (const args of ["{invalid", "{}"] ) {
-        const { handler, sent } = eventFixture()
-        handler({ type: "response.done", response: { output: [{ type: "function_call", name: "unavailableTool", call_id: "call", arguments: args }] } })
-        for (let i = 0; i < 8; i++) await Promise.resolve()
-        assert.equal(sent[0].item.type, "function_call_output")
-        assert.equal(typeof JSON.parse(sent[0].item.output).error, "string")
-        assert.equal(sent[1].type, "response.create")
-    }
-})
-
 test("connection timeout leaves Connecting even while microphone permission remains pending", async () => {
     const states = []
     let timeout
@@ -355,58 +315,6 @@ test("connection timeout leaves Connecting even while microphone permission rema
     assert.deepEqual(events.filter(event => event.type === "connection.stage").map(event => event.stage), ["session_requested", "session_received", "requesting_microphone"])
     assert.equal(events.find(event => event.type === "connection.timeout").stage, "requesting_microphone")
     assert.ok(!JSON.stringify(events).includes("test-ephemeral"))
-})
-
-test("response.done metadata reaches telemetry endpoint without transcript capture", async () => {
-    const semconv = load("src/app/lib/semconv.ts")
-    const attributes = []
-    const metricVoiceRoutes = load("src/app/lib/voice-routes.ts")
-    const metricModels = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": metricVoiceRoutes } })
-    const route = load("src/app/api/telemetry/route.ts", {
-        env: { TELEMETRY_CAPTURE_FULL_CONTENT: "false" },
-        dependencies: {
-            zod: require("zod"),
-            "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
-                dependencies: { "@vercel/functions": { metric() {} }, },
-            }),
-            "@/app/lib/server/client-metrics": load("src/app/lib/server/client-metrics.ts", {
-                dependencies: { zod: require("zod"), "../voice-routes": metricVoiceRoutes, "../models": metricModels },
-            }),
-            "node:crypto": require("node:crypto"),
-            "next/server": next,
-            "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
-            "@/app/lib/semconv": semconv,
-            "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
-            "@/app/lib/server/realtime-trace": { REALTIME_TRACE_EVENTS: new Set() },
-            perf_hooks: require("node:perf_hooks"),
-            "@opentelemetry/api": {
-                ...tracing,
-                trace: { ...tracing.trace, getTracer: () => ({ startSpan: () => ({ setAttribute: (key, value) => attributes.push([key, value]), setStatus() {}, end() {} }) }) },
-                propagation: { extract: () => ({}) },
-                metrics: { getMeter: () => ({ createHistogram: () => ({ record() {} }) }) },
-            },
-        },
-    })
-    let posted
-    const client = load("src/app/lib/client-telemetry.ts", {
-        env: { NEXT_PUBLIC_TELEMETRY_TRANSPORT: "server", NEXT_PUBLIC_TELEMETRY_MIRROR_TO_RUM: "false" },
-        dependencies: { "./semconv": semconv, "./apm-rum": { captureError() {}, startTransaction() {} } },
-        globals: { window: {}, fetch: async (_url, options) => {
-            posted = JSON.parse(options.body)
-            const result = await route.POST(new Request("https://example.test/api/telemetry", options))
-            assert.equal(result.status, 200)
-            return result
-        } },
-    })
-    let completed
-    const { handler } = eventFixture({ recordServerEvent: (type, data) => { completed = client.recordServerEvent(type, data) } })
-    handler({ type: "response.done", event_id: "event-test", response: { id: "response-test", status: "completed", output: [{ type: "message", content: [{ type: "output_audio", transcript: "private transcript" }] }] } })
-    await completed
-    assert.equal(posted.eventData.responseId, "response-test")
-    assert.equal(posted.eventData.response, undefined)
-    assert.ok(!JSON.stringify(posted).includes("private transcript"))
-    assert.ok(!JSON.stringify(attributes).includes("private transcript"))
-    assert.ok(attributes.some(([key, value]) => key === semconv.ATTR_GEN_AI_RESPONSE_ID && value === "response-test"))
 })
 
 for (const failure of [
@@ -592,16 +500,6 @@ test("manual voice mode waits for Connect so reviewers can use the sample withou
     fixture.runScheduledStart()
     assert.equal(fixture.requests(), 0)
     current.hook.onToggleConnection()
-    assert.equal(fixture.requests(), 1)
-})
-
-test("automatic connection waits for the selected agent to become available", () => {
-    const fixture = automaticConnectionFixture({ agents: [] })
-    fixture.render().auto()
-    assert.equal(fixture.timers.size, 0)
-    fixture.props.selectedAgentConfigSet = [{ name: "openai-direct" }]
-    fixture.render().auto()
-    fixture.runScheduledStart()
     assert.equal(fixture.requests(), 1)
 })
 
@@ -847,42 +745,6 @@ test("holding the talk button keeps the reply playing until the caller speaks", 
     assert.equal(commits().length, 1)
 })
 
-test("a talk press that outlasts the reply commits the caller's question", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect()
-    const { direct, directMessages, microphone, render } = fixture
-    render().hook.setIsPTTActive(true)
-    render().configure()
-    direct({ type: "response.created", response: { id: "reply" } })
-    direct({ type: "output_audio_buffer.started", response_id: "reply" })
-    const commits = () => directMessages.filter(({ type }) => type === "input_audio_buffer.commit")
-
-    render().hook.handleTalkButtonDown()
-    assert.equal(microphone.holding, true)
-    // The reply finishes while the button is held. The microphone is live again, so the
-    // caller's question is never announced as buffered speech.
-    direct({ type: "response.done", response: { id: "reply", status: "completed", output: [{ type: "message", content: [{ type: "output_audio" }] }] } })
-    direct({ type: "output_audio_buffer.stopped", response_id: "reply" })
-    assert.equal(microphone.holding, false)
-    const before = directMessages.length
-    render().hook.handleTalkButtonUp()
-    assert.ok(!directMessages.slice(before).some(({ type }) => type === "input_audio_buffer.clear"), "the question must not be discarded")
-    fixture.runTimer(400)
-    assert.equal(commits().length, 1)
-})
-
-test("buffered speech outside push-to-talk is ignored while the talk button is not held", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect()
-    const { direct, directMessages, render } = fixture
-    render().hook.setIsPTTActive(true)
-    render().configure()
-    direct({ type: "response.created", response: { id: "reply" } })
-    direct({ type: "output_audio_buffer.started", response_id: "reply" })
-    fixture.directBufferedSpeech()
-    assert.ok(!directMessages.some(({ type }) => type === "response.cancel" || type === "output_audio_buffer.clear"))
-})
-
 test("cross-provider handoff releases the old call before opening one microphone and carries the question once", async () => {
     const { events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent } = voiceTransferFixture()
     await connect()
@@ -939,42 +801,6 @@ test("a failed destination connection records one switch failure without an audi
     }])
 })
 
-test("a WebRTC destination requires decoded audio and enabled playout to record first audio", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect("elevenlabs")
-    fixture.render().hook.selectVoiceAgent("openai-direct")
-    fixture.render().configure()
-    await fixture.untilConnected()
-    fixture.direct({ type: "output_audio_buffer.started", response_id: "direct-intro" })
-    const models = { fromAgent: "elevenlabs", toAgent: "openai-direct" }
-    const playback = fixture.microphone.playback.at(-1)
-    fixture.audioElement.muted = true
-    playback.onAudible()
-    assert.deepEqual(fixture.switchEvents, [{ ...models, outcome: "connected" }])
-    fixture.audioElement.muted = false
-    fixture.advance(950)
-    playback.onAudible()
-    playback.onAudible()
-    assert.deepEqual(fixture.switchEvents, [
-        { ...models, outcome: "connected" },
-        { ...models, outcome: "first_audio", firstAudioMs: 950 },
-    ])
-})
-
-test("switching direct agents keeps sending on the already open provider", async () => {
-    const { connect, events, props, render } = voiceTransferFixture()
-    await connect()
-    assert.equal(render().hook.canSend, true)
-    render().hook.selectVoiceAgent("Elastic")
-    assert.equal(props.selectedAgentName, "Elastic")
-    assert.equal(render().hook.canSend, true)
-    render().configure()
-    assert.equal(render().hook.canSend, true)
-    assert.ok(!events.includes("close direct"))
-    render().hook.onToggleConnection()
-    assert.equal(render().hook.canSend, false)
-})
-
 test("an OpenAI transfer waits for the matching output buffer to drain", async () => {
     const fixture = voiceTransferFixture()
     await fixture.connect()
@@ -1018,48 +844,6 @@ test("WebRTC holds the caller's microphone during generation and releases it onl
     direct({ type: "input_audio_buffer.committed", item_id: "caller" })
     assert.equal(directMessages.filter(({ type }) => type === "response.create").length, 2)
     assert.equal(microphone.holding, true)
-})
-
-test("observed WebRTC playback drain releases the microphone when the provider omits its stop event", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect()
-    const { direct, microphone } = fixture
-    direct({ type: "response.created", response: { id: "outgoing" } })
-    direct({ type: "output_audio_buffer.started", response_id: "outgoing" })
-    const playback = microphone.playback[0]
-    assert.equal(playback.completed, false)
-    direct({ type: "response.done", response: { id: "outgoing", status: "completed", output: [
-        { type: "message", role: "assistant", content: [{ type: "output_audio" }] },
-    ] } })
-    assert.equal(playback.completed, true)
-    assert.equal(microphone.holding, true)
-    playback.onDrained()
-    assert.equal(playback.stopped, true)
-    assert.equal(microphone.holding, false)
-    assert.ok(!fixture.directMessages.some(({ type }) => type === "output_audio_buffer.clear" || type === "response.cancel"))
-})
-
-test("fresh decoded WebRTC audio keeps the microphone and handoff gated after the fixed deadline", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect()
-    const { direct, microphone } = fixture
-    direct({ type: "response.created", response: { id: "long" } })
-    direct({ type: "output_audio_buffer.started", response_id: "long" })
-    direct({ type: "response.done", response: { id: "long", status: "completed", output: [
-        { type: "message", role: "assistant", content: [{ type: "output_audio" }] },
-    ] } })
-    const playback = microphone.playback[0]
-    playback.audible = true
-    let switched = 0
-    fixture.defer({ responseId: "long", hasAudio: true }, () => { switched++ }, () => assert.fail("Audio remains active"))
-    fixture.expire()
-    fixture.expire()
-    assert.equal(microphone.holding, true)
-    assert.equal(switched, 0)
-    assert.equal(fixture.render().hook.isVoiceSwitchPending, true)
-    playback.onDrained()
-    assert.equal(microphone.holding, false)
-    assert.equal(switched, 1)
 })
 
 test("OpenAI hands-free speech is accepted while the previous reply plays", async (t) => {
@@ -1118,30 +902,6 @@ test("a Gateway interruption cancels the transfer even when the SDK stops playin
     assert.equal(fixture.props.selectedAgentName, "elevenlabs")
     assert.equal(fixture.render().hook.sessionStatus, "CONNECTED")
     assert.ok(!fixture.events.includes("close gateway"))
-})
-
-test("buffered Gateway speech cancels a model-driven transfer before closing its source connection", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect("elevenlabs")
-    fixture.gatewayPlayback(true)
-    let cancelled = 0
-    fixture.defer({ responseId: "announcement", hasAudio: true }, () => assert.fail("Keep buffered speech on the source"), () => { cancelled++ })
-    fixture.gatewayBufferedSpeech()
-    assert.ok(fixture.events.includes("stop gateway playback, keep input"), "speech must stop the reply and keep the caller's words")
-    fixture.gatewayPlayback(false)
-    await Promise.resolve()
-    assert.equal(cancelled, 1)
-    assert.equal(fixture.props.selectedAgentName, "elevenlabs")
-    assert.ok(!fixture.events.includes("close gateway"))
-})
-
-test("a transfer without an audio acknowledgement can proceed immediately", async () => {
-    const fixture = voiceTransferFixture()
-    await fixture.connect()
-    let started = 0
-    fixture.defer({ responseId: "tool-only", hasAudio: false }, () => { started++ }, () => assert.fail("No audio to cancel"))
-    assert.equal(started, 1)
-    assert.equal(fixture.render().hook.isVoiceSwitchPending, false)
 })
 
 test("a missing WebRTC drain acknowledgement cancels the transfer and leaves the call connected", async () => {

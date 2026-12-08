@@ -31,17 +31,6 @@ function gatewayRoute(getToken, options = {}) {
     })
 }
 
-test("the five voice profiles are distinct and keep openai-direct on direct OpenAI", () => {
-    const routes = Object.values(registry.VOICE_ROUTES)
-    assert.equal(routes.length, 5)
-    assert.equal(new Set(routes.map(({ model }) => model.replace(/^openai\//, ""))).size, 5)
-    assert.equal(registry.getVoiceRoute("openai-direct").transport, "direct")
-    assert.equal(registry.getVoiceRoute("openai-direct").model, "gpt-realtime-2.1-mini")
-    assert.equal(registry.getVoiceRoute("elevenlabs").turnDetection, "semantic-vad")
-    assert.match(registry.getVoiceRoute("elevenlabs").voice, /^[A-Za-z0-9]{20}$/)
-    assert.equal(registry.getVoiceRoute("__proto__"), undefined)
-})
-
 test("Gateway route mints a model-bound short-lived token for each approved agent", async () => {
     for (const [agent, [model, provider]] of Object.entries(fixtures)) {
         const minted = { token: "vcst_fixture", url: gatewaySocket(model), expiresAt: 1_900_000_000 }

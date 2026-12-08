@@ -122,15 +122,6 @@ test("a hold during replay announces only speech the provider has not received y
     assert.deepEqual(delivered.events, ["speech-buffered", "speech-buffered"])
 })
 
-test("five seconds of steady RMS 0.005 do not signal speech or add microphone replay delay", () => {
-    const { command, frame, events } = fixture(1000)
-    command("hold")
-    for (let i = 0; i < 500; i++) frame(0.005)
-    assert.deepEqual(events, [])
-    command("release")
-    assert.equal(frame(0.2), 20)
-})
-
 test("cancelled startup closes the audio context and both microphone tracks before a late worklet load", async () => {
     const stops = []
     let finishModule

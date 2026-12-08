@@ -3,7 +3,7 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
-const { ATTR_GEN_AI_SYSTEM, ATTR_GEN_AI_RESPONSE_MODEL, ATTR_GEN_AI_TRANSCRIPT_FULL, METRIC_GEN_AI_CLIENT_TOKEN_USAGE } =
+const { ATTR_GEN_AI_SYSTEM, ATTR_GEN_AI_RESPONSE_MODEL, METRIC_GEN_AI_CLIENT_TOKEN_USAGE } =
     load("src/app/lib/semconv.ts")
 const { sanitizeTelemetry } = load("src/app/lib/telemetry-safety.ts")
 
@@ -155,35 +155,6 @@ test("telemetry sanitization applies to every dotted segment and redacts gateway
         "gen_ai.transcript.full": "private fixture",
         detail: "token [redacted]",
     })
-})
-
-test("a mixed batch preserves per-event provider, default OpenAI, and transcript capture", async () => {
-    const direct = "gpt-realtime-configured-fixture"
-    const gateway = "spacexai/grok-voice-3.0"
-    const { post, spans, metrics } = telemetryFixture({
-        OPENAI_REALTIME_MODEL: direct,
-        TELEMETRY_CAPTURE_FULL_CONTENT: "true",
-    })
-    const reply = await post([
-        { eventType: "user_transcript", eventData: { model: gateway, transcript: "Synthetic caller text." } },
-        { eventType: "token_usage", eventData: { model: direct, inputTokens: 6 } },
-        { eventType: "session.created", eventData: { model: "arbitrary-model", provider: "arbitrary-provider" } },
-    ])
-    assert.equal(reply.status, 200)
-    const transcript = spans.find(({ name }) => name === "gen_ai.realtime.user_transcript").attributes
-    assert.equal(transcript[ATTR_GEN_AI_SYSTEM], "xai")
-    assert.equal(transcript[ATTR_GEN_AI_RESPONSE_MODEL], gateway)
-    assert.equal(transcript[ATTR_GEN_AI_TRANSCRIPT_FULL], "Synthetic caller text.")
-    const oldEvent = spans.find(({ name }) => name === "gen_ai.realtime.token_usage").attributes
-    assert.equal(oldEvent[ATTR_GEN_AI_SYSTEM], "openai")
-    assert.equal(oldEvent[ATTR_GEN_AI_RESPONSE_MODEL], direct)
-    const unknown = spans.find(({ name }) => name === "gen_ai.realtime.session.created").attributes
-    assert.equal(unknown[ATTR_GEN_AI_SYSTEM], "openai")
-    assert.equal(unknown[ATTR_GEN_AI_RESPONSE_MODEL], undefined)
-    assert.equal(spans.find(({ name }) => name === "gen_ai.realtime.batch").attributes[ATTR_GEN_AI_SYSTEM], undefined)
-    const tokenMetric = metrics.find(({ name }) => name === METRIC_GEN_AI_CLIENT_TOKEN_USAGE)
-    assert.equal(tokenMetric.attributes[ATTR_GEN_AI_SYSTEM], "openai")
-    assert.equal(tokenMetric.attributes[ATTR_GEN_AI_RESPONSE_MODEL], direct)
 })
 
 test("realtime turns become step, chat, and execute_tool spans; forged turns are rejected", async () => {

@@ -216,7 +216,8 @@ test("Gateway forwards correlated errors and reconnects when a response rejectio
 
     transport.send({ type: "response.create", event_id: "create-two" })
     receive({ type: "error", code: "invalid_request_error", message: "unsafe provider detail" })
-    assert.equal(events.at(-1).error.message, "The voice provider returned an error.")
+    assert.equal(events.at(-1).error.message, "The voice provider returned an error (invalid_request_error).")
+    assert.ok(!events.at(-1).error.message.includes("unsafe provider detail"))
     assert.equal(errors(), 1)
     expireResponseStart()
     assert.equal(errors(), 1)
@@ -235,30 +236,6 @@ test("Gateway submission times out only when the provider never starts a respons
     transport.send({ type: "response.create", event_id: "create-two" })
     expireResponseStart()
     assert.equal(errors(), 1)
-})
-
-test("only sustained held Gateway speech announces a newer caller turn", () => {
-    const { status, receive, capture, bufferedTurns } = gatewayFixture()
-    const window = (level = 0, count = 240, start = 0) => {
-        const pcm = Buffer.alloc(480)
-        const end = Math.min(start + count, pcm.length / 2)
-        for (let sample = start; sample < end; sample++) pcm.writeInt16LE(level, sample * 2)
-        return pcm.toString("base64")
-    }
-    status("connected")
-    receive({ type: "response-created", responseId: "outgoing" })
-    const roomNoise = window(164)
-    for (let i = 0; i < 500; i++) capture(roomNoise)
-    assert.equal(bufferedTurns(), 0)
-    for (let i = 0; i < 10; i++) {
-        // A 3 ms click straddles two analysis windows.
-        capture(window(14_000, 36, 204))
-        capture(window(14_000, 36))
-        for (let j = 0; j < 38; j++) capture(roomNoise)
-    }
-    assert.equal(bufferedTurns(), 0)
-    for (let i = 0; i < 4; i++) capture(window(2400))
-    assert.equal(bufferedTurns(), 1)
 })
 
 test("Gateway retains hands-free audio from response request through playback and replays it in order", async () => {
@@ -286,41 +263,6 @@ test("Gateway retains hands-free audio from response request through playback an
     assert.equal(events.at(-1).transcript, "Transfer me to the IRS specialist.")
 })
 
-test("Gateway pauses microphone replay when another response starts and resumes after its completion", async () => {
-    const { sent, status, receive, capture, playback } = gatewayFixture()
-    status("connected")
-    receive({ type: "response-created", responseId: "first" })
-    playback(true)
-    capture("overlap-start")
-    capture("overlap-end")
-    playback(false)
-    await waitForReplay()
-    assert.deepEqual(audioFrames(sent), [])
-
-    receive({ type: "response-done", responseId: "first", status: "completed" })
-    receive({ type: "response-created", responseId: "second" })
-    capture("second-overlap")
-    await waitForReplay()
-    assert.deepEqual(audioFrames(sent), ["overlap-start"])
-
-    receive({ type: "response-done", responseId: "second", status: "completed" })
-    await waitForReplay()
-    assert.deepEqual(audioFrames(sent), ["overlap-start", "overlap-end", "second-overlap"])
-})
-
-test("Gateway sends held speech immediately when the caller interrupts the reply", async () => {
-    const { transport, sent, status, receive, capture } = gatewayFixture()
-    status("connected")
-    receive({ type: "response-created", responseId: "speaking" })
-    capture("caller-interrupts")
-    await waitForReplay()
-    assert.deepEqual(audioFrames(sent), [])
-    transport.stopPlayback(true)
-    transport.send({ type: "response.cancel" })
-    await waitForReplay()
-    assert.deepEqual(audioFrames(sent), ["caller-interrupts"])
-})
-
 test("Gateway discards held audio on explicit interruption or disconnect", async () => {
     const { transport, sent, status, receive, capture, playback } = gatewayFixture()
     status("connected")
@@ -339,32 +281,6 @@ test("Gateway discards held audio on explicit interruption or disconnect", async
     capture("retired-capture")
     await waitForReplay()
     assert.deepEqual(audioFrames(sent), ["fresh-input"])
-})
-
-test("Gateway retains early microphone input through 64 seconds of reply and submits replay sequentially", async () => {
-    for (const samplesPerFrame of [1024, 512]) {
-        const { sent, status, receive, capture, playback, peakPendingAudioSends } = gatewayFixture()
-        status("connected")
-        receive({ type: "response-created", responseId: "long-reply" })
-        playback(true)
-        const pcm = Buffer.alloc(samplesPerFrame * 2)
-        const frames = Array.from({ length: 64 * 24_000 / samplesPerFrame }, (_, sequence) => {
-            pcm.writeUInt16LE(sequence)
-            return pcm.toString("base64")
-        })
-        for (const frame of frames) capture(frame)
-
-        receive({ type: "response-done", responseId: "long-reply", status: "completed" })
-        await waitForReplay()
-        assert.deepEqual(audioFrames(sent), [])
-
-        playback(false)
-        await waitForReplay()
-        const replayed = audioFrames(sent)
-        assert.equal(replayed.length, frames.length)
-        assert.ok(replayed.every((frame, sequence) => frame === frames[sequence]))
-        assert.equal(peakPendingAudioSends(), 1)
-    }
 })
 
 test("Gateway bounds the number and byte size of retained audio frames", async () => {

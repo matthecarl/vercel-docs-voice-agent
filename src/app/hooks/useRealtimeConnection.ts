@@ -454,7 +454,9 @@ export function useRealtimeConnection({
             if (message.type === "input_audio_buffer.speech_stopped" && configuredPTTRef.current !== true) {
                 voiceTrace.beginVoiceTurn("realtime")
             }
-            voiceTrace.observeServer(message)
+            // A late cancel after the caller interrupted is expected: keep it out of the transcript and the error count.
+            const staleCancel = responseCoordinatorRef.current?.isStaleCancelError(message) === true
+            if (!staleCancel) voiceTrace.observeServer(message)
             try {
                 if (message.type === "input_audio_buffer.speech_started") {
                     cancelPendingVoiceSwitch(CALLER_INTERRUPTED)
@@ -494,9 +496,11 @@ export function useRealtimeConnection({
                         finishVoiceSwitchIfDrained()
                     }
                 }
-                handleServerEventRef.current({
-                    ...message, provider: route?.provider ?? "OpenAI", model: modelRef.current, responseSupersededByVoice,
-                })
+                if (!staleCancel) {
+                    handleServerEventRef.current({
+                        ...message, provider: route?.provider ?? "OpenAI", model: modelRef.current, responseSupersededByVoice,
+                    })
+                }
                 if (route?.transport !== "gateway" && message.type === "error" &&
                     message.error?.code === "conversation_already_has_active_response") {
                     // A rejected create has no response ID to await.

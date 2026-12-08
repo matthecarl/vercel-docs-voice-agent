@@ -2,7 +2,11 @@
 // Score retrieval strategies for the Vercel docs index against a set of questions
 // with known answer pages (scripts/vercel-docs-eval.json).
 //
-//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,hybrid] [--verbose] [--save]
+//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,hybrid] [--sweep] [--verbose] [--save]
+//
+// Variant names also accept linear_<semantic %> and linear_<semantic %>_w<window>, e.g. linear_60 or
+// linear_70_w100. --sweep runs a grid of those. Each variant reports latency (client wall clock and
+// Elasticsearch `took`) after one untimed warm-up query; a retried 429 is timed on its last attempt only.
 //
 // --save writes the run to src/evals/results/retrieval.json for the Admin → Evals tab.
 //
@@ -19,6 +23,7 @@ const { values } = parseArgs({
         index: { type: "string", default: "vercel-docs" },
         variants: { type: "string" },
         reranker: { type: "string", default: ".jina-reranker-v3" },
+        sweep: { type: "boolean", default: false },
         verbose: { type: "boolean", default: false },
         "metrics-url": { type: "string" },
         save: { type: "boolean", default: false },
@@ -34,13 +39,13 @@ const hybrid = (q, window, rankConstant) => ({
     rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window, ...(rankConstant && { rank_constant: rankConstant }) },
 })
 // Weighted blend: min-max normalize each score list to 0-1, then sum with weights.
-const linear = (q, semanticWeight) => ({
+const linear = (q, semanticWeight, window = 50) => ({
     linear: {
         retrievers: [
             { retriever: semantic(q), weight: semanticWeight, normalizer: "minmax" },
             { retriever: bm25(q), weight: 1 - semanticWeight, normalizer: "minmax" },
         ],
-        rank_window_size: 50,
+        rank_window_size: window,
     },
 })
 const rerankOver = (retriever, q) => ({
@@ -73,13 +78,26 @@ const VARIANTS = {
     rerank_semantic: (q) => rerankOver(semantic(q), q),
 }
 
+// linear_<semantic %> or linear_<semantic %>_w<window>, for sweeps.
+const SWEEP_VARIANT = /^linear_(\d{1,3})(?:_w(\d{1,3}))?$/
+function resolveVariant(name) {
+    if (VARIANTS[name]) return VARIANTS[name]
+    const match = SWEEP_VARIANT.exec(name)
+    if (!match || Number(match[1]) > 100) return undefined
+    const weight = Number(match[1]) / 100
+    const window = match[2] ? Number(match[2]) : 50
+    return (q) => linear(q, weight, window)
+}
+// Weights at the 50-wide window, then windows at the current 70/30 weight.
+const SWEEP = ["linear_50", "linear_60", "linear_70", "linear_80", "linear_90", "linear_70_w10", "linear_70_w25", "linear_70_w100"]
+
 const node = process.env.ELASTICSEARCH_CAPSTONE_URL
 const apiKey = process.env.ELASTICSEARCH_CAPSTONE_API_KEY
 if (!node || !apiKey) throw new Error("Set ELASTICSEARCH_CAPSTONE_URL and ELASTICSEARCH_CAPSTONE_API_KEY")
 const client = new Client({ node, auth: { apiKey }, requestTimeout: 60000 })
 
-const variantNames = values.variants ? values.variants.split(",") : Object.keys(VARIANTS)
-for (const name of variantNames) if (!VARIANTS[name]) throw new Error(`Unknown variant ${name}`)
+const variantNames = values.variants ? values.variants.split(",") : values.sweep ? SWEEP : Object.keys(VARIANTS)
+for (const name of variantNames) if (!resolveVariant(name)) throw new Error(`Unknown variant ${name}`)
 
 const questions = JSON.parse(await readFile(new URL("./vercel-docs-eval.json", import.meta.url), "utf8"))
 const allExpected = [...new Set(questions.flatMap((q) => q.expected))]
@@ -92,7 +110,9 @@ console.log(`index ${values.index} | questions scored ${scored.length} of ${ques
 async function searchWithRetry(request) {
     for (let attempt = 0; ; attempt++) {
         try {
-            return await client.search(request)
+            const started = performance.now()
+            const response = await client.search(request)
+            return { response, ms: performance.now() - started }
         } catch (error) {
             if (error.meta?.statusCode !== 429 || attempt >= 5) throw error
             await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** attempt))
@@ -103,13 +123,16 @@ async function searchWithRetry(request) {
 const results = {}
 for (const name of variantNames) {
     results[name] = []
+    const build = resolveVariant(name)
+    // Untimed warm-up so connection setup and a cold query embedding do not skew the first sample.
+    await searchWithRetry({ index: values.index, size: SIZE, _source: false, retriever: build(scored[0]?.question ?? "warm up") }).catch(() => undefined)
     for (const q of scored) {
         try {
-            const response = await searchWithRetry({ index: values.index, size: SIZE, _source: ["title"], retriever: VARIANTS[name](q.question) })
+            const { response, ms } = await searchWithRetry({ index: values.index, size: SIZE, _source: ["title"], retriever: build(q.question) })
             if (response.timed_out || response._shards.failed) throw new Error("Incomplete search response")
             const ids = response.hits.hits.map((hit) => hit._id)
             const rank = ids.findIndex((id) => q.expected.includes(id)) + 1 // 0 = not in top SIZE
-            results[name].push({ q, rank, top: response.hits.hits.slice(0, 3).map((hit) => hit._source.title) })
+            results[name].push({ q, rank, ms, took: response.took, top: response.hits.hits.slice(0, 3).map((hit) => hit._source.title) })
         } catch (error) {
             // Count a failed search as a miss, and say so, rather than lose the whole run.
             console.error(`${name}: search failed for "${q.question}": ${error.meta?.statusCode ?? ""} ${error.message}`)
@@ -130,6 +153,21 @@ const summarize = (rows) => {
 
 console.log("Recall@k (right page in top k) and MRR@10, all questions:")
 console.table(Object.fromEntries(variantNames.map((name) => [name, summarize(results[name])])))
+
+const quantile = (values, p) => {
+    if (!values.length) return null
+    const sorted = [...values].sort((a, b) => a - b)
+    return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]
+}
+const latency = (rows) => {
+    const ok = rows.filter((r) => !r.failed)
+    const wall = ok.map((r) => r.ms)
+    const took = ok.map((r) => r.took).filter(Number.isFinite)
+    const fmt = (n) => (n === null ? "-" : `${Math.round(n)} ms`)
+    return { "p50 wall": fmt(quantile(wall, 0.5)), "p95 wall": fmt(quantile(wall, 0.95)), "p50 took": fmt(quantile(took, 0.5)), "p95 took": fmt(quantile(took, 0.95)) }
+}
+console.log("Latency per search (wall = client round trip, took = Elasticsearch):")
+console.table(Object.fromEntries(variantNames.map((name) => [name, latency(results[name])])))
 
 console.log("Recall@5 by question type:")
 const types = [...new Set(scored.map((q) => q.type))]
@@ -187,6 +225,7 @@ if (values.save && scored.length) {
                 mrr: rows.reduce((sum, r) => sum + (r.rank ? 1 / r.rank : 0), 0) / rows.length,
                 failed: rows.filter((r) => r.failed).length,
                 byType: Object.fromEntries(types.map((type) => [type, rate(rows.filter((r) => r.q.type === type), 5)])),
+                latency: latency(rows),
                 misses: rows.filter((r) => !r.rank).map((r) => r.q.question),
             }
         }),

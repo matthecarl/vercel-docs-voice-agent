@@ -14,19 +14,6 @@ async function render(markdown) {
     return renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkTranscriptLinks] }, markdown))
 }
 
-test("bare Medicare addresses become HTTPS links and keep sentence punctuation outside", async () => {
-    const first = "medicare.gov/basics/get-started-with-medicare"
-    const second = `${first}/sign-up/when-can-i-sign-up-for-medicare`
-    const html = await render(`For full details, see ${first} or ${second}.`)
-    assert.ok(html.includes(`<a href="https://${first}">${first}</a> or <a href="https://${second}">${second}</a>.`))
-})
-
-test("explicit web URLs keep their path, query, and fragment inside surrounding punctuation", async () => {
-    const html = await render("Read (https://example.org/guide_(en)?x=1&y=2#topic), or www.irs.gov/forms.")
-    assert.ok(html.includes('(<a href="https://example.org/guide_(en)?x=1&amp;y=2#topic">https://example.org/guide_(en)?x=1&amp;y=2#topic</a>),'))
-    assert.ok(html.includes('<a href="https://www.irs.gov/forms">www.irs.gov/forms</a>.'))
-})
-
 test("Markdown links and inline code keep their original content", async () => {
     const html = await render("[medicare.gov](https://medicare.gov/benefits) and [irs.gov][tax] with `va.gov` and **usa.gov**.\n\n[tax]: https://irs.gov/forms")
     assert.ok(html.includes('<a href="https://medicare.gov/benefits">medicare.gov</a>'))

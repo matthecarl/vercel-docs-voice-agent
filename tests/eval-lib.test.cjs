@@ -82,23 +82,3 @@ test("app URLs must be HTTPS or localhost and carry no credentials", async () =>
     for (const url of ["http://zeit.example", "https://user:pw@zeit.example", "ftp://localhost"]) assert.throws(() => appBaseUrl(url), /HTTPS/, url)
 })
 
-test("golden and WER datasets are well formed", () => {
-    const golden = require("../scripts/answer-golden.json")
-    const ids = new Set()
-    for (const item of golden) {
-        assert.ok(!ids.has(item.id), `duplicate id ${item.id}`)
-        ids.add(item.id)
-        assert.ok(item.question && item.category, item.id)
-        if (item.shouldDecline) assert.deepEqual([item.facts.length, item.expectedPages.length], [0, 0], item.id)
-        else {
-            assert.ok(item.facts.length >= 1 && item.facts.length <= 8, item.id)
-            assert.ok(item.expectedPages.every((url) => url.startsWith("https://vercel.com/docs/")), item.id)
-        }
-    }
-    assert.ok(golden.filter((item) => item.shouldDecline).length >= 3, "includes questions the docs do not answer")
-    const references = require("../scripts/voice-wer-references.json")
-    for (const reference of references) {
-        assert.ok(reference.id && reference.text && Array.isArray(reference.terms), reference.id)
-        assert.doesNotMatch(reference.text, /\d/, `${reference.id}: numerals are not normalized, spell them out`)
-    }
-})

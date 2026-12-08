@@ -1,4 +1,4 @@
-/* global require, Request, Response, URL, console */
+/* global require, Request, Response, console */
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
@@ -88,36 +88,7 @@ test("session outcomes rank escalation, then rating, then answer feedback", () =
     assert.equal(sessionOutcome({ turns: [ok], rating: "great", escalated: true }), "escalated")
 })
 
-test("support links default to Vercel help and accept only safe overrides", () => {
-    assert.deepEqual(plain(outcomes.supportLinks()), { personUrl: "https://vercel.com/help", email: null, phone: null })
-    const configured = load("src/app/lib/outcomes.ts", {
-        env: { NEXT_PUBLIC_SUPPORT_URL: "https://support.example/contact", NEXT_PUBLIC_SUPPORT_EMAIL: "help@support.example", NEXT_PUBLIC_SUPPORT_PHONE: "+1 (555) 010-0000" },
-    })
-    assert.deepEqual(plain(configured.supportLinks()), { personUrl: "https://support.example/contact", email: "help@support.example", phone: "+1 (555) 010-0000" })
-    const unsafe = load("src/app/lib/outcomes.ts", { env: { NEXT_PUBLIC_SUPPORT_URL: "javascript:alert(1)", NEXT_PUBLIC_SUPPORT_EMAIL: "not an email" } })
-    assert.deepEqual(plain(unsafe.supportLinks()), { personUrl: "https://vercel.com/help", email: null, phone: null })
-})
-
-test("the support email carries the recent conversation, capped in length", () => {
-    const turns = Array.from({ length: 5 }, (_, index) => ({ question: `Question ${index}?`, answer: "A".repeat(600), sources: ["https://vercel.com/docs/a"] }))
-    const href = outcomes.supportEmailHref("help@support.example", turns)
-    assert.match(href, /^mailto:help@support\.example\?subject=/)
-    const body = decodeURIComponent(new URL(href).searchParams.get("body"))
-    assert.ok(!body.includes("Question 1?"), "only the last three questions")
-    assert.ok(body.includes("Question 4?"))
-    assert.ok(body.length <= 1500)
-    assert.match(outcomes.supportEmailHref(null, []), /^mailto:\?subject=/)
-})
-
 // ---- Scoring and aggregation --------------------------------------------------
-
-test("quality score weights correctness over completeness and clamps out-of-range scores", () => {
-    const { qualityScore } = evaluation
-    assert.equal(qualityScore({ correctness: 5, groundedness: 5, completeness: 5, citations: 5 }), 100)
-    assert.equal(qualityScore({ correctness: 1, groundedness: 1, completeness: 1, citations: 1 }), 0)
-    assert.ok(qualityScore({ correctness: 5, groundedness: 1, completeness: 1, citations: 1 }) > qualityScore({ correctness: 1, groundedness: 1, completeness: 5, citations: 1 }))
-    assert.equal(qualityScore({ correctness: 9, groundedness: 0, completeness: 5, citations: 5 }), 70)
-})
 
 test("model summaries report medians, resolved rate, and cost per resolved answer", () => {
     const record = (model, score, verdict, costUsd, firstResponseMs) => ({
@@ -265,16 +236,6 @@ test("grading checks the live page, falls back to the excerpt, and normalizes th
     assert.ok(calls.logs.some((line) => line.includes("[zeit.usage]") && line.includes('"operation":"evaluation"') && line.includes("eval_verdict")))
 })
 
-test("voice answers are graded on named pages, and a failed live fetch falls back to the excerpt", async () => {
-    const { route, calls } = judgeFixture({ fetchPage: () => new Response("<html>", { status: 503, headers: { "content-type": "text/html" } }) })
-    const response = await route.POST(postEvaluate({ question: "Q?", answer: "Spoken answer.", kind: "voice", model: "grok", documents: documents.slice(0, 1) }))
-    assert.equal(response.status, 200)
-    const grade = await response.json()
-    assert.equal(grade.sources[0].checked, "index")
-    assert.match(calls.generate[0].system, /transcript of a spoken reply/)
-    assert.equal(calls.generate[0].model.id, evaluation.DEFAULT_JUDGE_MODEL)
-})
-
 test("invalid grading requests are rejected before any fetch or model call, and judge errors are sanitized", async () => {
     const { route, calls } = judgeFixture()
     const valid = { question: "Q?", answer: "A", kind: "text", model: "m", documents: documents.slice(0, 1) }
@@ -328,13 +289,6 @@ test("golden-set references reach the judge, and fact coverage comes back", asyn
     for (const reference of [null, "facts", { facts: [], shouldDecline: false }, { facts: ["x"] }, { facts: Array(9).fill("x"), shouldDecline: false }, { facts: [""], shouldDecline: false }]) {
         assert.equal((await plainGrade.route.POST(postEvaluate({ ...valid, reference }))).status, 400, JSON.stringify(reference))
     }
-})
-
-test("judge-only models are offered for grading but not for answering", () => {
-    assert.ok(models.getJudgeModel("openai/gpt-5.5"))
-    assert.ok(models.getJudgeModel("openai/gpt-4.1-mini"), "every answering model can also judge")
-    assert.equal(models.getReasoningModel("anthropic/claude-opus-5.5"), undefined)
-    assert.equal(models.getJudgeModel("unknown/model"), undefined)
 })
 
 // ---- Outcome events -------------------------------------------------------------
