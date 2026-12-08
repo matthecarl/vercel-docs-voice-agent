@@ -421,7 +421,8 @@ export function ChatView() {
 
     /** Ask the latest question again with the suggested model, and keep that model for what follows. */
     function trySwitch() {
-        if (!latestTurn || !switchTarget || !switchReason) return
+        // send() ignores a question while another answer or a transcription is running.
+        if (!latestTurn || !switchTarget || !switchReason || busy || transcribing) return
         sendOutcomeEvent({ sessionId, surface: "chat", event: "model_switch", value: switchTarget.id, model: latestTurn.model, questions: turns.length })
         setModel(switchTarget.id)
         void send(latestTurn.question, undefined, undefined, undefined, { model: switchTarget.id, from: latestTurn.model, reason: switchReason })
@@ -614,7 +615,7 @@ export function ChatView() {
                                             if (reasons.some((reason) => SNOOZABLE_REASONS.includes(reason))) setOfferSnoozedAt(finished.length)
                                         }}
                                         // An explicit "Talk to a person" opens a person-first card.
-                                        switchTo={switchTarget && escalation?.turnId !== turn.id && contactTurnId !== turn.id ? { label: switchTarget.label, onSwitch: trySwitch } : null}
+                                        switchTo={switchTarget && escalation?.turnId !== turn.id && contactTurnId !== turn.id ? { label: switchTarget.label, onSwitch: trySwitch, disabled: transcribing } : null}
                                     />
                                 )}
                             </React.Fragment>

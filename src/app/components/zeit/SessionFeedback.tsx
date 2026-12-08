@@ -232,7 +232,7 @@ export function EscalationCard({
     escalated: EscalationChannel | null
     onEscalate: (channel: EscalationChannel) => void
     onDismiss: () => void
-    switchTo?: { label: string; onSwitch: () => void } | null
+    switchTo?: { label: string; onSwitch: () => void; disabled?: boolean } | null
 }) {
     const support = supportLinks()
     const reason = REASON_ORDER.find((candidate) => reasons.includes(candidate))
@@ -261,7 +261,7 @@ export function EscalationCard({
                 copy={copy}
                 lead={
                     switchTo && (
-                        <button type="button" className="btn btn-primary" onClick={switchTo.onSwitch}>
+                        <button type="button" className="btn btn-primary" onClick={switchTo.onSwitch} disabled={switchTo.disabled}>
                             Try {switchTo.label}
                         </button>
                     )
