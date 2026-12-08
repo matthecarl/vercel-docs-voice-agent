@@ -30,7 +30,7 @@ function Switch({
 }) {
     return (
         <label
-            className={`toolbar-switch inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700 ${
+            className={`toolbar-switch inline-flex cursor-pointer items-center gap-2 text-sm text-[var(--ds-gray-900)] ${
                 disabled ? "opacity-60 cursor-not-allowed" : ""
             }`}
         >
@@ -99,7 +99,7 @@ function BottomToolbar({
                             }}
                             onBlur={() => { if (isPTTUserSpeaking) handleTalkButtonUp() }}
                             disabled={!isConnected}
-                            className={isPTTUserSpeaking ? "btn bg-accent text-slate-900 hover:brightness-95" : "btn btn-soft"}
+                            className={isPTTUserSpeaking ? "btn bg-[var(--ds-amber-700)] text-[var(--ds-gray-1000)] hover:brightness-95" : "btn btn-soft"}
                         >
                             {talkLabel}
                         </button>}

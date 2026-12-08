@@ -112,7 +112,7 @@ export default function AudioDancerComponent({
     return (
         <div
             ref={containerRef}
-            className="flex h-full w-full items-center justify-center text-neutral-900"
+            className="flex h-full w-full items-center justify-center text-[var(--ds-gray-1000)]"
             style={{ minWidth: `${svgSize}px` }}
         >
             <svg

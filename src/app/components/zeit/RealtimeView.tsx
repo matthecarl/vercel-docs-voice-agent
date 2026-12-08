@@ -282,7 +282,7 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
 
             {connectionError && !microphoneRequired && (
                 <div className="app-container app-alert" role="alert">
-                    <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+                    <div className="rounded-md border border-[var(--ds-red-400)] bg-[var(--ds-red-100)] p-4 text-sm text-[var(--ds-red-900)]">
                         <p className="font-semibold">Connection needs attention</p>
                         <p className="mt-1">{connectionError}</p>
                         {sessionStatus === "DISCONNECTED" && (

@@ -41,7 +41,7 @@ export function Main({
     const connectionLabel = isConnected ? "Disconnect" : isConnecting ? "Cancel connection" : "Connect"
     const connectionClasses = isConnected ? "btn btn-danger" : isConnecting ? "btn btn-neutral" : "btn btn-primary"
     const sessionLabel = sessionStatus === "CONNECTED" ? "Live conversation" : sessionStatus === "CONNECTING" ? "Connecting voice…" : "Session paused"
-    const statusDot = sessionStatus === "CONNECTED" ? "bg-emerald-500" : sessionStatus === "CONNECTING" ? "bg-amber-500" : "bg-slate-300"
+    const statusDot = sessionStatus === "CONNECTED" ? "bg-[var(--ds-green-700)]" : sessionStatus === "CONNECTING" ? "bg-[var(--ds-amber-700)]" : "bg-[var(--ds-gray-500)]"
     const route = getVoiceRoute(selectedAgentName)
 
     return (

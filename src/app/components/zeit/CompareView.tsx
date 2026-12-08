@@ -94,8 +94,8 @@ interface Run {
     retrievalError: string | null
     results: Record<string, ModelResult>
     voice: Record<string, VoiceRunState>
-    /** Great / Fine / Bad given to each voice model's answer in this run. */
-    voiceRatings: Record<string, SessionRating>
+    /** Great / Fine / Bad given to each answer in this run, keyed by gradeKey(kind, model). */
+    ratings: Record<string, SessionRating>
     grades: Record<string, GradeState>
     /** Judge used for this run's grades, or null when grading was off. */
     judge: string | null
@@ -225,25 +225,27 @@ export function CompareView() {
     }
 
     /**
-     * Rate one voice model's answer. Each (run, voice model) pair is its own
+     * Rate one model's answer, text or voice. Each (run, model) pair is its own
      * one-question session in Results and in the `zeit.outcome` log, under the
-     * "compare" surface so it never mixes with live Realtime sessions.
+     * "compare" surface so it never mixes with live Chat or Realtime sessions.
      */
-    function rateVoice(profile: string, value: SessionRating) {
+    function rateAnswer(kind: AnswerKind, profile: string, value: SessionRating) {
         if (!run) return
-        const state = run.voice[profile]
-        const option = VOICE_MODELS.find((model) => model.id === profile)
-        const sessionId = `${run.id}-${profile}`.slice(0, 64)
-        const unanswered = looksUnanswered(state?.transcript ?? "", run.retrieval?.documents.length ?? 0)
+        const label = kind === "voice" ? VOICE_MODELS.find((model) => model.id === profile)?.label : getReasoningModel(profile)?.label
+        const answer = kind === "voice" ? run.voice[profile]?.transcript : run.results[profile]?.text
+        // The outcomes API accepts letters, digits, "_" and "-" only; text model ids carry "/" and ".".
+        const sessionId = `${run.id}-${kind === "text" ? "t-" : ""}${profile}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64)
+        const unanswered = looksUnanswered(answer ?? "", run.retrieval?.documents.length ?? 0)
         const now = new Date().toISOString()
-        setRun((current) => (current && current.id === run.id ? { ...current, voiceRatings: { ...current.voiceRatings, [profile]: value } } : current))
+        const key = gradeKey(kind, profile)
+        setRun((current) => (current && current.id === run.id ? { ...current, ratings: { ...current.ratings, [key]: value } } : current))
         sessionHistory.upsert({
             id: sessionId,
             surface: "compare",
             startedAt: sessionHistory.read().find((record) => record.id === sessionId)?.startedAt ?? now,
             updatedAt: now,
             model: profile,
-            modelLabel: option?.label ?? profile,
+            modelLabel: label ?? profile,
             questions: 1,
             helpful: 0,
             notHelpful: 0,
@@ -371,7 +373,7 @@ export function CompareView() {
             retrievalError: null,
             results: Object.fromEntries(models.map((model) => [model, { model, text: "", status: "pending" }])),
             voice: Object.fromEntries(voiceModels.map((profile) => [profile, initialVoiceState()])),
-            voiceRatings: {},
+            ratings: {},
         })
         setBusy(true)
         const controller = new AbortController()
@@ -599,6 +601,7 @@ export function CompareView() {
                                 <label key={model.id} className="model-option">
                                     <input
                                         type="checkbox"
+                                        className="checkbox"
                                         checked={checked}
                                         disabled={locked || (!checked && selected.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
                                         onChange={(event) => toggleModel(model.id, event.target.checked)}
@@ -627,6 +630,7 @@ export function CompareView() {
                                 <label key={model.id} className="model-option">
                                     <input
                                         type="checkbox"
+                                        className="checkbox"
                                         checked={checked}
                                         disabled={locked || (!checked && selectedVoice.length >= MAX_COMPARE_MODELS) || (checked && totalSelected === 1)}
                                         onChange={(event) => toggleVoice(model.id, event.target.checked)}
@@ -824,6 +828,17 @@ export function CompareView() {
                                                 <GradePanel state={run.grades[gradeKey("text", result.model)]} />
                                             </div>
                                         )}
+                                        {result.status === "done" && (
+                                            <div className="answer-foot">
+                                                <RatingBar
+                                                    value={run.ratings[gradeKey("text", result.model)] ?? null}
+                                                    onRate={(value) => rateAnswer("text", result.model, value)}
+                                                    prompt="How did this model do?"
+                                                    thanks="Thanks for rating this answer."
+                                                    label={`Rate ${model?.label ?? result.model}`}
+                                                />
+                                            </div>
+                                        )}
                                     </article>
                                 )
                             })}
@@ -866,8 +881,8 @@ export function CompareView() {
                                         {state.status === "done" && (
                                             <div className="answer-foot">
                                                 <RatingBar
-                                                    value={run.voiceRatings[profile] ?? null}
-                                                    onRate={(value) => rateVoice(profile, value)}
+                                                    value={run.ratings[gradeKey("voice", profile)] ?? null}
+                                                    onRate={(value) => rateAnswer("voice", profile, value)}
                                                     prompt="How did this voice model do?"
                                                     thanks="Thanks for rating this answer."
                                                     label={`Rate ${option?.label ?? profile}`}
