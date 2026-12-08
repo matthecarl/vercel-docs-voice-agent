@@ -22,7 +22,7 @@ const tracing = {
 function sessionFixture(env, fetch) {
     return load("src/app/api/session/route.ts", {
         env,
-        dependencies: { "next/server": next, "@opentelemetry/api": tracing },
+        dependencies: { "next/server": next, "@opentelemetry/api": tracing, "@/app/lib/voice-routes": voiceDependencies["@/app/lib/voice-routes"] },
         globals: { fetch },
     })
 }
@@ -78,8 +78,6 @@ function webRtcFixture({ fetch, getUserMedia } = {}) {
     }
     const api = load("src/app/lib/realtimeConnection.ts", {
         dependencies: {
-            "./client-telemetry": { recordRealtimeFetch() {} },
-            "./semconv": {},
             "./webrtcMicrophoneGate": {
                 createWebRtcMicrophoneGate: async (source) => {
                     assert.equal(source, stream)
@@ -97,7 +95,7 @@ function webRtcFixture({ fetch, getUserMedia } = {}) {
             }),
         },
     })
-    return { state, stream, outgoingTrack, connect: (signal = new AbortController().signal) => api.createRealtimeConnection("ephemeral-test", { current: null }, "test-model", signal, () => {}, () => {}, stage => state.stages.push(stage)) }
+    return { state, stream, outgoingTrack, connect: (signal = new AbortController().signal) => api.createRealtimeConnection("ephemeral-test", { current: null }, signal, () => {}, () => {}, stage => state.stages.push(stage)) }
 }
 
 test("upstream WebRTC errors release microphone tracks and close the peer", async () => {
@@ -120,13 +118,11 @@ test("cancelling while microphone permission is pending releases the late-acquir
     assert.ok(state.closed >= 1)
 })
 
-function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOverrides = {}) {
+function eventFixture(transcriptItems = [], handlerOverrides = {}) {
     const sent = []
     const updates = []
     const messages = []
     const statuses = []
-    const telemetry = Object.fromEntries(["recordServerEvent", "recordTokenUsage", "recordToolCall", "recordResponseDoneDetails", "recordFullTranscript", "recordUserTranscript"].map(name => [name, () => {}]))
-    Object.assign(telemetry, telemetryOverrides)
     const api = load("src/app/hooks/useHandleServerEvent.ts", {
         dependencies: {
             react: { useRef: current => ({ current }), useLayoutEffect: (effect) => effect() },
@@ -135,7 +131,6 @@ function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOver
                 updateTranscriptMessage: (...args) => updates.push(args), updateTranscriptItemStatus: (...args) => statuses.push(args),
             }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logServerEvent() {} }) },
-            "@/app/lib/client-telemetry": telemetry,
         },
         globals: { window: {}, console: { log() {}, warn() {}, error() {} } },
     })
@@ -146,7 +141,7 @@ function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOver
             { name: "gemini" }, { name: "elevenlabs", instructions: "Answer from the Vercel docs." }, { name: "grok" }, { name: "openai" },
         ],
         sendClientEvent: event => sent.push(event),
-        setSelectedAgentName() {},
+        switchVoiceAgent() {},
         ...handlerOverrides,
     }).current
     return { handler, sent, updates, messages, statuses }
@@ -164,7 +159,7 @@ test("typed user messages are marked typed, so tone checks keep their capitals a
 })
 
 test("an older transfer cannot take the caller away during a newer spoken turn", () => {
-    const { handler, sent } = eventFixture({}, [], {
+    const { handler, sent } = eventFixture([], {
         deferAgentTransfer() { assert.fail("The newer utterance superseded this transfer") },
     })
     handler({ type: "response.done", responseSupersededByVoice: true, response: { id: "old-response", status: "completed", output: [
@@ -191,11 +186,10 @@ test("connection timeout leaves Connecting even while microphone permission rema
                     return [initial, value => { state.value = value }]
                 },
             },
-            uuid: { v4: () => "test" },
             "@/app/lib/realtimeResponseCoordinator": responseCoordinator,
             ...voiceDependencies,
             "@/app/lib/realtimeConnection": {
-                createRealtimeConnection: async (_key, _audio, _model, signal, _message, _stream, onStage) => {
+                createRealtimeConnection: async (_key, _audio, signal, _message, _stream, onStage) => {
                     connectionSignal = signal
                     onStage("requesting_microphone")
                     return new Promise(() => {})
@@ -209,7 +203,7 @@ test("connection timeout leaves Connecting even while microphone permission rema
             "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
         },
         globals: {
-            window: {}, AbortController,
+            window: {}, AbortController, crypto: { randomUUID: () => "test" },
             document: { createElement: () => ({ pause() {} }) },
             fetch: async () => Response.json({ value: "test-ephemeral", model: "test-model" }),
             setTimeout: callback => { timeout = callback; return 1 },
@@ -285,7 +279,6 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
                     return [states[index], (value) => { states[index] = value }]
                 },
             },
-            uuid: { v4: () => "test" },
             "@/app/lib/realtimeResponseCoordinator": responseCoordinator,
             ...voiceDependencies,
             "./gatewayRealtimeTransport": {
@@ -304,6 +297,7 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
                     }
                     async connect(stream) {
                         assert.equal(stream, gatewayStream)
+                        this.stream = stream
                         if (gatewayConnectError) throw gatewayConnectError
                         this.readyState = "open"
                         events.push("open gateway")
@@ -312,10 +306,13 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
                     send(event) { gatewayMessages.push(event) }
                     startCapture() { events.push("start gateway capture") }
                     stopPlayback(keepInput) { events.push(keepInput ? "stop gateway playback, keep input" : "stop gateway playback") }
-                    close() { events.push("close gateway") }
+                    close() {
+                        events.push("close gateway")
+                        this.stream?.getTracks().forEach((track) => track.stop())
+                    }
                 },
             },
-            "@/app/lib/realtimeConnection": { createRealtimeConnection: async (_token, _audio, _model, _signal, onMessage, _remote, _stage, onBufferedSpeech) => {
+            "@/app/lib/realtimeConnection": { createRealtimeConnection: async (_token, _audio, _signal, onMessage, _remote, _stage, onBufferedSpeech) => {
                 receiveDirect = (event) => onMessage({ data: JSON.stringify(event) })
                 notifyDirectBufferedSpeech = onBufferedSpeech
                 return {
@@ -337,7 +334,6 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
             "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent() {}, logServerEvent() {} }) },
             "./useHandleServerEvent": { useHandleServerEvent(params) { serverHandler = params; return { current() {} } } },
             "../lib/client-telemetry": {
-                recordServerEvent() {},
                 recordRealtimeTrace(type, data) {
                     if (type === "voice_model_switch") switchEvents.push({ ...data })
                 },
@@ -346,7 +342,7 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
             "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
         },
         globals: {
-            window: {}, AbortController, DOMException,
+            window: {}, AbortController, DOMException, crypto: { randomUUID: () => "test" },
             document: { createElement: () => audioElement },
             fetch: async () => Response.json({ value: "test", model: "direct-test" }),
             performance: { now: () => clock },
@@ -426,11 +422,12 @@ test("caller speech during a WebRTC reply stops playback and keeps the caller's 
 })
 
 test("cross-provider handoff releases the old call before opening one microphone and carries the question once", async () => {
-    const { events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent } = voiceTransferFixture()
+    const { props, events, directMessages, gatewayMessages, breadcrumbs, render, untilConnected, connect, switchAgent } = voiceTransferFixture()
     await connect()
 
     const context = { user_question: "How do I request a tax transcript?", conversation_context: "Caller needs the official process." }
-    assert.equal(switchAgent("elevenlabs", context), true)
+    switchAgent("elevenlabs", context)
+    assert.equal(props.selectedAgentName, "elevenlabs")
     assert.equal(render().hook.canSend, false)
     render().configure()
     await untilConnected()

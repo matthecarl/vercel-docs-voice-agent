@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 import "./globals.css"
-import { FullStoryScript } from "./components/fullstory-script"
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" }
 
@@ -26,9 +25,6 @@ export default function RootLayout({
 }>) {
     return (
         <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-            <head>
-                <FullStoryScript />
-            </head>
             <body className={`antialiased`}>{children}</body>
         </html>
     )

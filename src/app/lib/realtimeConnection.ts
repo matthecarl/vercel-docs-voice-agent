@@ -1,5 +1,4 @@
 import { RefObject } from "react"
-import { recordRealtimeFetch } from "./client-telemetry"
 import { createWebRtcMicrophoneGate, type WebRtcMicrophoneGate } from "./webrtcMicrophoneGate"
 
 export type RealtimeConnectionStage =
@@ -15,7 +14,6 @@ export type RealtimeConnectionStage =
 export async function createRealtimeConnection(
     EPHEMERAL_KEY: string,
     audioElement: RefObject<HTMLAudioElement | null>,
-    model: string,
     signal: AbortSignal,
     onMessage: (event: MessageEvent) => void,
     onRemoteStream: (stream: MediaStream) => void,
@@ -58,33 +56,19 @@ export async function createRealtimeConnection(
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
 
-        const url = "https://api.openai.com/v1/realtime/calls";
-        const method = "POST";
-        let statusCode;
-        let sdpResponse;
-
-        try {
-            onStage("exchanging_sdp");
-            sdpResponse = await fetch(url, {
-                method,
-                signal,
-                body: offer.sdp,
-                headers: {
-                    Authorization: `Bearer ${EPHEMERAL_KEY}`,
-                    "Content-Type": "application/sdp",
-                },
-            });
-
-            statusCode = sdpResponse.status;
-            recordRealtimeFetch(url, method, statusCode, undefined, model);
-
-            if (!sdpResponse.ok) {
-                const detail = await sdpResponse.json().catch(() => null);
-                throw new Error(detail?.error?.message || `Voice connection failed (HTTP ${sdpResponse.status}).`);
-            }
-        } catch (err) {
-            recordRealtimeFetch(url, method, statusCode, err instanceof Error ? err.message : String(err), model);
-            throw err;
+        onStage("exchanging_sdp");
+        const sdpResponse = await fetch("https://api.openai.com/v1/realtime/calls", {
+            method: "POST",
+            signal,
+            body: offer.sdp,
+            headers: {
+                Authorization: `Bearer ${EPHEMERAL_KEY}`,
+                "Content-Type": "application/sdp",
+            },
+        });
+        if (!sdpResponse.ok) {
+            const detail = await sdpResponse.json().catch(() => null);
+            throw new Error(detail?.error?.message || `Voice connection failed (HTTP ${sdpResponse.status}).`);
         }
 
         const answerSdp = await sdpResponse.text();

@@ -180,3 +180,12 @@ test("Gateway retains hands-free audio from response request through playback an
     assert.equal(events.at(-1).type, "conversation.item.input_audio_transcription.completed")
     assert.equal(events.at(-1).transcript, "Switch me to the Gemini voice.")
 })
+
+test("closing the Gateway transport releases the microphone it was given", async () => {
+    const { transport, session } = gatewayFixture()
+    let stopped = 0
+    await transport.connect({ getTracks: () => [{ stop() { stopped++ } }] })
+    transport.close()
+    assert.equal(session.disposed, true)
+    assert.equal(stopped, 1)
+})

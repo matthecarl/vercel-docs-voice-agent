@@ -131,8 +131,7 @@ export interface UseHandleServerEventParams {
     selectedAgentName: string
     selectedAgentConfigSet: AgentConfig[]
     sendClientEvent: (eventObj: any, eventNameSuffix?: string) => void
-    setSelectedAgentName: (name: string) => void
-    switchVoiceAgent?: (name: string, context: VoiceHandoffContext) => boolean
+    switchVoiceAgent: (name: string, context: VoiceHandoffContext) => void
     deferAgentTransfer?: (
         playback: { responseId?: string; hasAudio: boolean },
         start: () => void,
@@ -141,25 +140,6 @@ export interface UseHandleServerEventParams {
 }
 
 export type VoiceHandoffContext = { user_question: string; conversation_context: string }
-
-export interface TokenUsage {
-    total_tokens: number
-    input_tokens: number
-    output_tokens: number
-    input_token_details?: {
-        text_tokens?: number
-        audio_tokens?: number
-        cached_tokens?: number
-        cached_tokens_details?: {
-            text_tokens?: number
-            audio_tokens?: number
-        }
-    }
-    output_token_details?: {
-        text_tokens?: number
-        audio_tokens?: number
-    }
-}
 
 export type AudioDancerComponentProps = {
     localStream: MediaStream | null
@@ -171,14 +151,4 @@ export interface ClientTelemetryEnvelope {
     eventData: Record<string, unknown>
     timestamp?: string
     schemaVersion?: "v1"
-}
-
-declare global {
-    interface Window {
-        FS?: any
-        _fs_host?: string
-        _fs_script?: string
-        _fs_org?: string
-        _fs_namespace?: string
-    }
 }

@@ -1,7 +1,6 @@
 "use client"
 
 import React, { createContext, useContext, useState, FC, PropsWithChildren } from "react"
-import { v4 as uuidv4 } from "uuid"
 import { LoggedEvent } from "@/app/types"
 
 type EventContextValue = {
@@ -23,7 +22,7 @@ export const EventProvider: FC<PropsWithChildren> = ({ children }) => {
         eventData: Record<string, any>,
     ) {
         if (typeof eventData.type === "string" && eventData.type.endsWith(".delta")) return
-        const id = eventData.event_id || uuidv4()
+        const id = eventData.event_id || crypto.randomUUID()
 
         setLoggedEvents((prev) => {
             if (prev.some((e) => e.id === id)) return prev // Avoid duplicates

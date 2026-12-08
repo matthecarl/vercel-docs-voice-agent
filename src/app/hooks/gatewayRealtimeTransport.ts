@@ -337,6 +337,8 @@ export class GatewayRealtimeTransport {
         this.clearResponseStart()
         this.clearHeldAudio()
         this.session.dispose()
+        // The transport owns the microphone it was given.
+        this.stream?.getTracks().forEach((track) => track.stop())
         this.stream = null
         this.responses.clear()
         this.interruptedResponses.clear()

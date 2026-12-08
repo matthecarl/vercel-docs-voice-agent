@@ -1,12 +1,11 @@
 import { useRef, useState, useEffect } from "react"
-import { v4 as uuidv4 } from "uuid"
 import { ServerEvent, SessionStatus, UseRealtimeConnectionProps, VoiceHandoffContext } from "@/app/types"
 import { createRealtimeConnection, RealtimeConnectionStage } from "@/app/lib/realtimeConnection"
 import type { WebRtcMicrophoneGate, WebRtcPlaybackWatch } from "@/app/lib/webrtcMicrophoneGate"
 import { useTranscript } from "@/app/contexts/TranscriptContext"
 import { useEvent } from "@/app/contexts/EventContext"
 import { useHandleServerEvent } from "./useHandleServerEvent"
-import { recordRealtimeTrace, recordServerEvent } from "../lib/client-telemetry"
+import { recordRealtimeTrace } from "../lib/client-telemetry"
 import { RealtimeTraceRecorder } from "@/app/lib/realtimeTrace"
 import { emitRealtimeTurn } from "@/app/lib/client/realtimeTurns"
 import { RealtimeResponseCoordinator } from "@/app/lib/realtimeResponseCoordinator"
@@ -48,7 +47,6 @@ export function useRealtimeConnection({
     const [openedAgentName, setOpenedAgentName] = useState<string | null>(null)
     const connectionAbortRef = useRef<AbortController | null>(null)
     const initializedAgentRef = useRef<string | null>(null)
-    const handoffConfiguredAgentRef = useRef<string | null>(null)
     const configuredPTTRef = useRef<boolean | null>(null)
     const responseCoordinatorRef = useRef<RealtimeResponseCoordinator | null>(null)
     const directPlaybackRef = useRef({
@@ -63,13 +61,11 @@ export function useRealtimeConnection({
     const [isVoiceSwitchPending, setIsVoiceSwitchPending] = useState(false)
     const gatewayRef = useRef<GatewayRealtimeTransport | null>(null)
     const traceRef = useRef<RealtimeTraceRecorder | null>(null)
-    const gatewayStreamRef = useRef<MediaStream | null>(null)
     const routeAgentRef = useRef<string | null>(null)
     const modelRef = useRef<string | undefined>(undefined)
     const handoffRef = useRef<{ agent: string; context: VoiceHandoffContext } | null>(null)
     // While the talk button is held: whether a reply was playing at press, and whether speech interrupted it.
     const pttTalkRef = useRef<{ heldReply: boolean; heardSpeech: boolean } | null>(null)
-    const [dataChannel, setDataChannel] = useState<RTCDataChannel | null>(null)
     const [localStream, setLocalStream] = useState<MediaStream | null>(null)
     const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
     const [isPTTUserSpeaking, setIsPTTUserSpeaking] = useState<boolean>(false)
@@ -111,13 +107,10 @@ export function useRealtimeConnection({
         selectedAgentName,
         selectedAgentConfigSet,
         sendClientEvent,
-        setSelectedAgentName, // Pass the real setSelectedAgentName function
         deferAgentTransfer: (playback, start, cancel) => queueVoiceSwitch(start, { ...playback, cancel }),
         switchVoiceAgent: (agent, context) => {
-            if (!requiresNewVoiceConnection(agent)) return false
             handoffRef.current = { agent, context }
             setSelectedAgentName(agent)
-            return true
         },
     })
 
@@ -286,7 +279,7 @@ export function useRealtimeConnection({
     function sendClientEvent(eventObj: any, eventNameSuffix = "") {
         if (eventObj.type === "response.create") {
             if (!channelIsOpen()) return
-            responseCoordinatorRef.current?.request({ ...eventObj, event_id: eventObj.event_id || uuidv4() }, eventNameSuffix)
+            responseCoordinatorRef.current?.request({ ...eventObj, event_id: eventObj.event_id || crypto.randomUUID() }, eventNameSuffix)
             return
         }
         sendWireEvent(eventObj, eventNameSuffix)
@@ -299,34 +292,6 @@ export function useRealtimeConnection({
             if (!isToolOutput) traceRef.current?.observeClient(eventObj)
 
             try {
-                // If this is a special event type, record it for telemetry
-                if (
-                    eventObj.type === "conversation.item.create" ||
-                    eventObj.type === "response.cancel" ||
-                    eventObj.type === "session.update" ||
-                    eventObj.type === "session.update.after.transfer"
-                ) {
-                    recordServerEvent(eventObj.type, {
-                        itemType: eventObj.item?.type,
-                        itemRole: eventObj.item?.role,
-                        suffix: eventNameSuffix,
-
-                        agent: eventObj.agent, // For tracking transfers
-                        provider: getVoiceRoute(routeAgentRef.current)?.provider,
-                        model: modelRef.current,
-                    })
-                }
-
-                // Special handling for post-transfer session updates
-                if (eventObj.type === "session.update.after.transfer") {
-                    console.log(`[TRANSFER] Triggering session update after transfer to: ${eventObj.agent}`)
-                    // Convert to a regular session update
-                    updateSession(false, eventObj.agent)
-                    handoffConfiguredAgentRef.current = eventObj.agent
-                    return
-                }
-
-                // Send the event via data channel
                 if (gatewayRef.current) gatewayRef.current.send(eventObj)
                 else {
                     if (eventObj.type === "response.create") {
@@ -349,7 +314,6 @@ export function useRealtimeConnection({
             }
         } else {
             logClientEvent({ attemptedEvent: eventObj.type }, "error.data_channel_not_open")
-            console.log("Failed to send message - data channel not open", eventObj.type)
             console.error("Failed to send message - no data channel available", eventObj)
         }
     }
@@ -358,7 +322,7 @@ export function useRealtimeConnection({
     const connectToRealtime = async (agentName = selectedAgentName, fromAgent?: string | null) => {
         if (connectionAbortRef.current) return
         responseCoordinatorRef.current = new RealtimeResponseCoordinator(
-            sendWireEvent, uuidv4, () => directPlaybackRef.current.active.size === 0,
+            sendWireEvent, () => crypto.randomUUID(), () => directPlaybackRef.current.active.size === 0,
         )
         const route = getVoiceRoute(agentName)
         const previousRoute = getVoiceRoute(fromAgent)
@@ -369,7 +333,7 @@ export function useRealtimeConnection({
         traceRef.current?.end("replaced")
         const taskModel = route?.model ?? agentName
         const voiceTrace = new RealtimeTraceRecorder({
-            traceSessionId: uuidv4(),
+            traceSessionId: crypto.randomUUID(),
             agent: agentName,
             onVoiceTurnStart: (startedAt) => onTaskTurnStart?.(taskModel, startedAt),
             onVoiceTurnResult: (completedAt) => onTaskTurnEnd?.(taskModel, true, completedAt),
@@ -576,7 +540,6 @@ export function useRealtimeConnection({
                     return
                 }
                 reportStage("session_requested")
-                gatewayStreamRef.current = stream
                 const gateway = new GatewayRealtimeTransport({
                     agent: agentName,
                     model: route.model,
@@ -634,7 +597,7 @@ export function useRealtimeConnection({
                 }
             }
             const { pc, dc, localStream: stream, microphone } = await createRealtimeConnection(
-                data.value, audioElementRef, data.model, controller.signal, handleMessage, setRemoteStream, reportStage,
+                data.value, audioElementRef, controller.signal, handleMessage, setRemoteStream, reportStage,
                 handleBufferedSpeech,
             )
             controller.signal.throwIfAborted()
@@ -649,7 +612,6 @@ export function useRealtimeConnection({
                 if (pc.connectionState === "failed") handleError()
             })
             dcEventHandlersRef.current = { open: handleOpen, close: handleClose, error: handleError, message: handleMessage }
-            setDataChannel(dc)
             if (dc.readyState === "open") handleOpen()
         } catch (err) {
             if (connectionAbortRef.current !== controller) return
@@ -668,8 +630,8 @@ export function useRealtimeConnection({
         }
     }
 
-    // Function to disconnect from the realtime service
-    const disconnectFromRealtime = () => {
+    // Release the connection's media, transport and pending work. Refs only, so unmount can share it.
+    function releaseConnection() {
         cancelPendingVoiceSwitch()
         handleServerEventRef.current({ type: "session.disconnected" })
         const pending = connectionAbortRef.current
@@ -678,64 +640,49 @@ export function useRealtimeConnection({
         traceRef.current = null
         connectionAbortRef.current = null
         pending?.abort()
-        setOpenedAgentName(null)
         routeAgentRef.current = null
+        // The microphone gate and the Gateway transport each stop the microphone they own.
         directMicrophoneRef.current?.close()
         directMicrophoneRef.current = null
         gatewayRef.current?.close()
         gatewayRef.current = null
-        gatewayStreamRef.current?.getTracks().forEach((track) => track.stop())
-        gatewayStreamRef.current = null
         initializedAgentRef.current = null
         configuredPTTRef.current = null
         responseCoordinatorRef.current?.reset()
         resetDirectPlayback()
         try {
-            // Clean up event listeners from data channel
-            if (dcRef.current && dcEventHandlersRef.current) {
-                const handlers = dcEventHandlersRef.current
-                dcRef.current.removeEventListener("open", handlers.open)
-                dcRef.current.removeEventListener("close", handlers.close)
-                dcRef.current.removeEventListener("error", handlers.error)
-                dcRef.current.removeEventListener("message", handlers.message)
-                dcEventHandlersRef.current = null
+            const dc = dcRef.current
+            const handlers = dcEventHandlersRef.current
+            if (dc && handlers) {
+                dc.removeEventListener("open", handlers.open)
+                dc.removeEventListener("close", handlers.close)
+                dc.removeEventListener("error", handlers.error)
+                dc.removeEventListener("message", handlers.message)
             }
-
-            // Stop and clean up RTCPeerConnection
-            if (pcRef.current) {
-                pcRef.current.getSenders().forEach((sender) => {
-                    if (sender.track) {
-                        sender.track.stop()
-                    }
-                })
-
-                pcRef.current.close()
-                pcRef.current = null
-            }
-
-            // Stop local stream tracks if they exist
-            if (localStream) {
-                localStream.getTracks().forEach((track) => track.stop())
-            }
-
-            dcRef.current?.close()
+            dcEventHandlersRef.current = null
+            pcRef.current?.getSenders().forEach((sender) => sender.track?.stop())
+            pcRef.current?.close()
+            pcRef.current = null
+            dc?.close()
+            dcRef.current = null
             if (audioElementRef.current) {
                 audioElementRef.current.pause()
                 audioElementRef.current.srcObject = null
             }
-            // Reset state
-            setLocalStream(null)
-            setRemoteStream(null)
-            setAudioPlaybackBlocked(false)
-            setDataChannel(null)
-            setSessionStatus("DISCONNECTED")
-            setIsPTTUserSpeaking(false)
-            dcRef.current = null
-
-            logClientEvent({}, "disconnected")
         } catch (error) {
-            console.error("Error in disconnectFromRealtime:", error)
+            console.error("Error releasing the realtime connection:", error)
         }
+    }
+
+    const disconnectFromRealtime = () => {
+        releaseConnection()
+        setOpenedAgentName(null)
+        setLocalStream(null)
+        setRemoteStream(null)
+        setAudioPlaybackBlocked(false)
+        setSessionStatus("DISCONNECTED")
+        setIsPTTUserSpeaking(false)
+        logClientEvent({}, "disconnected")
     }
 
     // Toggle connection function
@@ -756,7 +703,7 @@ export function useRealtimeConnection({
         cancelAssistantSpeech()
         traceRef.current?.beginVoiceTurn("realtime_typed")
         if (gatewayRef.current) {
-            const id = uuidv4()
+            const id = crypto.randomUUID()
             const route = getVoiceRoute(routeAgentRef.current)
             handleServerEventRef.current({ type: "conversation.item.added", item: { id, type: "message", role: "user" } })
             handleServerEventRef.current({
@@ -781,7 +728,7 @@ export function useRealtimeConnection({
 
     // Function to send simulated user message
     const sendSimulatedUserMessage = (text: string) => {
-        const id = uuidv4().slice(0, 32)
+        const id = crypto.randomUUID().slice(0, 32)
         addTranscriptMessage(id, "user", text, true)
 
         sendClientEvent(
@@ -800,31 +747,11 @@ export function useRealtimeConnection({
     }
 
     // Update session configuration
-    const updateSession = (shouldTriggerResponse: boolean = false, agentName = selectedAgentName) => {
-        console.log(`[SESSION] updateSession with agent: ${selectedAgentName}, trigger: ${shouldTriggerResponse}`)
-
-        const currentAgent = selectedAgentConfigSet.find((a) => a.name === agentName)
+    const updateSession = (shouldTriggerResponse: boolean = false) => {
+        const currentAgent = selectedAgentConfigSet.find((a) => a.name === selectedAgentName)
         if (!currentAgent) {
-            console.error(`[SESSION] Cannot find agent config for ${selectedAgentName}`)
-            console.log(`[SESSION] Available agents: ${selectedAgentConfigSet.map((a) => a.name).join(", ")}`)
+            console.error(`Cannot find agent config for ${selectedAgentName}`)
             return
-        }
-
-        console.log(`[SESSION] Found agent config for ${selectedAgentName}`)
-        console.log(`[SESSION] Agent has ${currentAgent.tools?.length || 0} tools`)
-
-        if (currentAgent.tools) {
-            const hasTransferTool = currentAgent.tools.some((tool) => tool.name === "transferAgents")
-            console.log(`[SESSION] Agent has transferAgents tool: ${hasTransferTool}`)
-
-            if (hasTransferTool) {
-                const transferTool = currentAgent.tools.find((tool) => tool.name === "transferAgents")
-                if (transferTool && transferTool.parameters?.properties?.destination_agent?.enum) {
-                    console.log(
-                        `[SESSION] Transfer targets: ${transferTool.parameters.properties.destination_agent.enum.join(", ")}`,
-                    )
-                }
-            }
         }
 
         const turnDetection = isPTTActive
@@ -849,7 +776,7 @@ export function useRealtimeConnection({
         configuredPTTRef.current = isPTTActive
 
         const instructions = `${currentAgent.instructions}\n\n${HANDOFF_INTRODUCTION}`
-        const tools = currentAgent?.tools || []
+        const tools = currentAgent.tools || []
 
         const sessionUpdateEvent = {
             type: "session.update",
@@ -867,16 +794,10 @@ export function useRealtimeConnection({
             },
         }
 
-        console.log(`[SESSION] Sending session update for ${selectedAgentName}`)
         sendClientEvent(sessionUpdateEvent)
         responseCoordinatorRef.current?.flush()
 
-        if (shouldTriggerResponse) {
-            console.log(`[SESSION] Triggering initial response for ${selectedAgentName}`)
-            sendSimulatedUserMessage("hi")
-        } else {
-            console.log(`[SESSION] Session updated for ${selectedAgentName} without triggering response`)
-        }
+        if (shouldTriggerResponse) sendSimulatedUserMessage("hi")
     }
 
     // WebRTC owns playout timing and truncation; wall-clock message age is not an audio offset.
@@ -918,7 +839,7 @@ export function useRealtimeConnection({
 
     // Push-to-talk handlers: holding the button opens the microphone; only speech interrupts a reply.
     const handleTalkButtonDown = () => {
-        if (!supportsPushToTalk || sessionStatus !== "CONNECTED" || dataChannel?.readyState !== "open") return
+        if (!supportsPushToTalk || sessionStatus !== "CONNECTED" || !channelIsOpen()) return
         const direct = directPlaybackRef.current
         const heldReply = Boolean(direct.generating) || direct.active.size > 0
         pttTalkRef.current = { heldReply, heardSpeech: false }
@@ -932,7 +853,7 @@ export function useRealtimeConnection({
     }
 
     const handleTalkButtonUp = () => {
-        if (!supportsPushToTalk || sessionStatus !== "CONNECTED" || dataChannel?.readyState !== "open" || !isPTTUserSpeaking) return
+        if (!supportsPushToTalk || sessionStatus !== "CONNECTED" || !channelIsOpen() || !isPTTUserSpeaking) return
         const talk = pttTalkRef.current
         pttTalkRef.current = null
 
@@ -1025,24 +946,7 @@ export function useRealtimeConnection({
     }, [isAudioPlaybackEnabled, remoteStream, sessionStatus])
 
     // Release media on unmount; a cancelled startup never becomes a retry loop.
-    useEffect(() => () => {
-        if (pendingSwitchRef.current) clearTimeout(pendingSwitchRef.current.timer)
-        pendingSwitchRef.current = null
-        resetDirectPlayback()
-        handleServerEventRef.current({ type: "session.disconnected" })
-        responseCoordinatorRef.current?.reset()
-        const pending = connectionAbortRef.current
-        connectionAbortRef.current = null
-        pending?.abort()
-        directMicrophoneRef.current?.close()
-        directMicrophoneRef.current = null
-        gatewayRef.current?.close()
-        gatewayStreamRef.current?.getTracks().forEach((track) => track.stop())
-        dcRef.current?.close()
-        pcRef.current?.getSenders().forEach((sender) => sender.track?.stop())
-        pcRef.current?.close()
-        if (audioElementRef.current) audioElementRef.current.srcObject = null
-    }, [])
+    useEffect(() => releaseConnection, [])
 
     // Close the session span when the tab goes away mid-call.
     useEffect(() => {
@@ -1072,7 +976,7 @@ export function useRealtimeConnection({
         routeAgentRef.current = selectedAgentName
         if (context) {
             handoffRef.current = null
-            const id = uuidv4().slice(0, 32)
+            const id = crypto.randomUUID().slice(0, 32)
             const text = `Zeit Docs handoff: ${JSON.stringify(context)}`
             if (!gatewayRef.current) {
                 updateSession(false)
@@ -1102,11 +1006,6 @@ export function useRealtimeConnection({
             }
             return
         }
-        if (handoffConfiguredAgentRef.current === selectedAgentName) {
-            handoffConfiguredAgentRef.current = null
-            return // Already configured synchronously before the introduction response.
-        }
-        handoffConfiguredAgentRef.current = null
         updateSession(firstAgent)
     }, [selectedAgentConfigSet, selectedAgentName, sessionStatus, isPTTActive])
 
