@@ -4,6 +4,7 @@
 //   node scripts/vercel-docs-index.mjs dry-run
 //   node --env-file=.env scripts/vercel-docs-index.mjs index [--index vercel-docs] [--limit 25] [--context]
 //   node --env-file=.env scripts/vercel-docs-index.mjs search "how do preview env vars work"
+//   node scripts/vercel-docs-index.mjs purge-cache [--index vercel-docs] [--vercel-project NAME]
 //
 // The script splits each page into chunks itself and prefixes every chunk with the page
 // title, its heading path and the page description. With --context, an LLM also writes one
@@ -13,6 +14,13 @@
 //
 // Needs ELASTICSEARCH_CAPSTONE_URL and ELASTICSEARCH_CAPSTONE_API_KEY, a key with
 // create_index, write and read on the target and cache indices.
+//
+// The app caches search results in the Vercel Runtime Cache, tagged with the index name
+// (src/app/lib/server/retrieval-cache.ts). When an index run adds, updates or deletes pages,
+// the script deletes that tag with the Vercel CLI so the next search reads the new index.
+// That needs the vercel CLI, logged in, with this folder linked to the project (or
+// --vercel-project). Pass --skip-cache-purge to leave the cache alone.
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { parseArgs } from "node:util"
 import { Client } from "@elastic/elasticsearch"
@@ -34,6 +42,8 @@ const { positionals, values } = parseArgs({
         context: { type: "boolean", default: false },
         "context-id": { type: "string", default: ".anthropic-claude-5.5-haiku-completion" },
         "cache-index": { type: "string", default: "vercel-docs-context-cache" },
+        "skip-cache-purge": { type: "boolean", default: false },
+        "vercel-project": { type: "string" },
     },
 })
 const [command, query] = positionals
@@ -336,6 +346,20 @@ async function indexPages({ index, inferenceId, limit, maxWords, context, contex
     console.log(
         `pages ${docs.length} | unchanged ${docs.length - changed.length} | indexed ${result.successful} | failed ${result.failed} | deleted ${deleted} | index count ${count}`,
     )
+    return { changed: result.successful + deleted }
+}
+
+// Delete the app's cached search results for this index on the deployed project. Deleting
+// rather than invalidating guarantees a miss: a stale entry has nothing to revalidate it.
+function purgeSearchCache(index, project) {
+    const args = ["cache", "dangerously-delete", "--tag", index, "--yes", ...(project ? ["--project", project] : [])]
+    try {
+        execFileSync("vercel", args, { stdio: "inherit" })
+        console.log(`deleted cached search results tagged ${index}`)
+    } catch (error) {
+        console.error(`could not delete cached search results (${error.code ?? `exit ${error.status}`}). Run: vercel ${args.join(" ")}`)
+        process.exitCode = 1
+    }
 }
 
 async function search(index, text) {
@@ -376,7 +400,7 @@ if (command === "dry-run") {
     const sample = chunks.find(({ chunk }) => chunk.path.length > 1) ?? chunks[0]
     console.log("\nsample chunk:\n" + renderChunk(sample.page, sample.chunk).slice(0, 600))
 } else if (command === "index") {
-    await indexPages({
+    const { changed } = await indexPages({
         index: values.index,
         inferenceId: values["inference-id"],
         limit: values.limit ? Number(values.limit) : undefined,
@@ -385,9 +409,14 @@ if (command === "dry-run") {
         contextId: values["context-id"],
         cacheIndex: values["cache-index"],
     })
+    if (!changed) console.log("no pages changed; cached search results stay valid")
+    else if (values["skip-cache-purge"]) console.log(`--skip-cache-purge: cached results tagged ${values.index} may be stale for up to an hour`)
+    else purgeSearchCache(values.index, values["vercel-project"])
+} else if (command === "purge-cache") {
+    purgeSearchCache(values.index, values["vercel-project"])
 } else if (command === "search") {
     await search(values.index, query)
 } else {
-    console.error('Usage: vercel-docs-index.mjs dry-run | index [--limit N] [--context] | search "<query>"')
+    console.error('Usage: vercel-docs-index.mjs dry-run | index [--limit N] [--context] [--skip-cache-purge] | purge-cache | search "<query>"')
     process.exit(1)
 }
