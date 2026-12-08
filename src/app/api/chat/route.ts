@@ -1,7 +1,8 @@
 import { isStepCount, ToolLoopAgent } from "ai"
 import { getReasoningModel, MAX_COMPARE_MODELS, modelDisplayName, type ReasoningModel } from "@/app/lib/models"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
-import { retrieveVercelDocs, RetrievalError } from "@/app/lib/server/retrieval"
+import { RetrievalError } from "@/app/lib/server/retrieval"
+import { cachedRetrieveVercelDocs } from "@/app/lib/server/retrieval-cache"
 import { buildGroundedSystemPrompt, readChatTurns, retrievalQuery, type ChatTurn } from "@/app/lib/server/grounding"
 import { describeModelError, getGateway, modelTelemetry, readGatewayMetadata, recordModelUsage } from "@/app/lib/server/gateway"
 
@@ -11,13 +12,14 @@ const headers = { "Cache-Control": "private, no-store, max-age=0" }
 const MODEL_TIMEOUT_MS = 90_000
 
 // POST /api/chat
-// { models: string[1..4], messages: [{ role, content }] }
+// { models: string[1..4], messages: [{ role, content }], noCache?: boolean }
 // Retrieves the Vercel docs once, then streams every selected model's answer
 // from the identical retrieved context. Response: NDJSON events
 //   retrieval | start | delta | done | error | end
 // Compare, voice compare, and the golden-set script use it. Chat itself runs on the
 // eve agent (agent/), which searches per question; a comparison needs one shared
 // retrieval for every model, which eve sessions cannot share.
+// noCache skips the retrieval cache, for eval sweeps that measure retrieval.
 export async function POST(request: Request) {
     let body: Record<string, unknown>
     try {
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
 
             let retrieval
             try {
-                retrieval = await retrieveVercelDocs(retrievalQuery(turns), request.signal)
+                retrieval = await cachedRetrieveVercelDocs(retrievalQuery(turns), { signal: request.signal, noCache: body.noCache === true })
             } catch (error) {
                 send({
                     type: "error",
@@ -181,7 +183,7 @@ async function runModel(
             },
         })
     } catch (error) {
-        const failure = describeModelError(error, label)
+        const failure = describeModelError(error, label, requestSignal)
         const totalMs = Math.round(performance.now() - started)
         send({ type: "error", model: model.id, code: failure.code, message: failure.message, partial: text.length > 0 })
         recordModelUsage({

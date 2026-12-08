@@ -2,9 +2,10 @@ import { defineTool } from "eve/tools"
 import { z } from "zod"
 import { formatExcerpts } from "../../src/app/lib/docs-instructions"
 import { DOCS_GAP_REMINDER } from "../../src/app/lib/outcomes"
-import { retrieveVercelDocs } from "../../src/app/lib/server/retrieval"
+import { cachedRetrieveVercelDocs } from "../../src/app/lib/server/retrieval-cache"
 
-// The same hybrid Elasticsearch retrieval that Compare and the voice agent use.
+// The same hybrid Elasticsearch retrieval that Compare and the voice agent use,
+// through the shared Runtime Cache so repeated questions skip Elasticsearch.
 // The browser renders sources from this tool's full output; the model sees the
 // numbered excerpts it cites as [n], and a reminder to report a docs gap.
 export default defineTool({
@@ -14,7 +15,7 @@ export default defineTool({
     }),
     label: { start: () => "Searching the Vercel docs" },
     async execute({ query }, ctx) {
-        const { index, latencyMs, documents } = await retrieveVercelDocs(query, ctx.abortSignal)
+        const { index, latencyMs, documents } = await cachedRetrieveVercelDocs(query, { signal: ctx.abortSignal })
         return { query, index, latencyMs, documents }
     },
     toModelOutput(output) {

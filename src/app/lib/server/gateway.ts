@@ -11,7 +11,7 @@ export function getGateway() {
 }
 
 export interface ModelFailure {
-    code: "rate_limited" | "unauthorized" | "plan_restricted" | "model_unavailable" | "timeout" | "bad_request" | "upstream_error" | "empty_output"
+    code: "rate_limited" | "unauthorized" | "plan_restricted" | "model_unavailable" | "timeout" | "cancelled" | "bad_request" | "upstream_error" | "empty_output"
     message: string
     status: number
 }
@@ -29,13 +29,20 @@ function upstreamErrorType(error: unknown): string | undefined {
     return inner && typeof inner === "object" && "type" in inner ? String((inner as { type: unknown }).type) : undefined
 }
 
-/** Map Gateway and provider errors to a safe, user-facing description. Never forwards upstream bodies. */
-export function describeModelError(error: unknown, label: string): ModelFailure {
+/**
+ * Map Gateway and provider errors to a safe, user-facing description. Never forwards upstream bodies.
+ * Pass the request's signal so a client disconnect is reported as cancelled, not as a model timeout.
+ */
+export function describeModelError(error: unknown, label: string, requestSignal?: AbortSignal): ModelFailure {
     const status = numberProp(error, "statusCode") ?? numberProp(error, "status")
     const name = error instanceof Error ? error.name : ""
     const type = error && typeof error === "object" && "type" in error ? String((error as { type: unknown }).type) : ""
     if (name === "AI_NoContentGeneratedError") {
         return { code: "empty_output", message: `${label} did not return an answer.`, status: 502 }
+    }
+    if (requestSignal?.aborted) {
+        // 499: the client closed the request before the model finished.
+        return { code: "cancelled", message: `${label} request was cancelled.`, status: 499 }
     }
     if (name === "AbortError" || name === "TimeoutError") {
         return { code: "timeout", message: `${label} did not respond in time.`, status: 504 }

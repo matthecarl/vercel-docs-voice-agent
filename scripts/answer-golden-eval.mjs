@@ -43,7 +43,8 @@ async function answer(item) {
     const response = await app("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ models, messages: [...(item.history ?? []), { role: "user", content: item.question }] }),
+        // noCache: every question reaches Elasticsearch, so results reflect current retrieval.
+        body: JSON.stringify({ models, messages: [...(item.history ?? []), { role: "user", content: item.question }], noCache: true }),
     })
     if (!response.ok) throw new Error(await errorText(response))
     const events = await readNdjson(response)

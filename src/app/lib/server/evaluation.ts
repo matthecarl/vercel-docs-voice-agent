@@ -183,7 +183,7 @@ export async function gradeAnswer(options: {
         recordGatewayMetrics({
             operation: "evaluation", model: judge.id, ok: false, cancelled: signal.aborted,
             latencyMs: performance.now() - started,
-            attributes: { error_code: describeModelError(error, judge.label).code },
+            attributes: { error_code: describeModelError(error, judge.label, signal).code },
         })
         throw error
     }
