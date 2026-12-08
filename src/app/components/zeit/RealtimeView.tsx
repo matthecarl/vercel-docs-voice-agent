@@ -38,6 +38,11 @@ const OFFER_SNOOZE = 2
 /** Caller messages after a model switch (the new model confirms the question first) that still count as the switched answer. */
 const SWITCH_WINDOW = 3
 
+/** A new object per graded miss, so the same question graded wrong twice still counts. */
+interface MissedAnswer {
+    questionId: string
+}
+
 const isCallerQuestion = (item: TranscriptItem) =>
     item.type === "MESSAGE" && item.role === "user" && !item.isHidden && item.status === "DONE" && !!item.title?.trim() && !/^\[(Transcribing\.\.\.|inaudible)\]$/.test(item.title)
 
@@ -50,7 +55,7 @@ function RealtimeFeedback({
     model,
     agents,
     connected,
-    missedAnswers,
+    missedAnswer,
     onEscalate,
     onSwitch,
 }: {
@@ -58,8 +63,8 @@ function RealtimeFeedback({
     /** Voice profiles the caller can switch to. */
     agents: string[]
     connected: boolean
-    /** Count of answers graded wrong although the docs cover the question; each increase offers another model. */
-    missedAnswers: number
+    /** The latest answer graded wrong although the docs cover the question, by the caller question it answered. */
+    missedAnswer: MissedAnswer | null
     onEscalate: () => void
     onSwitch: (agent: string, context: VoiceHandoffContext) => void
 }) {
@@ -72,6 +77,8 @@ function RealtimeFeedback({
     const [escalatedAt, setEscalatedAt] = useState<number | null>(null)
     const [offerOpen, setOfferOpen] = useState(false)
     const [offerReasons, setOfferReasons] = useState<EscalationReason[]>([])
+    // The caller question (transcript item id) the open offer is about.
+    const [offerFor, setOfferFor] = useState<string | null>(null)
     const [offers, setOffers] = useState<EscalationReason[]>([])
     const [feedback, setFeedback] = useState<FeedbackEntry[]>([])
     const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -146,8 +153,19 @@ function RealtimeFeedback({
         report("switch_offer", switchOfferKey.split(":")[1])
     })
 
-    function offerPerson(reasons: EscalationReason[]) {
-        setOfferReasons(reasons)
+    const latestQuestionId = transcriptItems.findLast(isCallerQuestion)?.itemId ?? null
+
+    /**
+     * Open the handoff card for a caller question. Tone checks and grades arrive
+     * late: one for an earlier question is dropped, and one for the question the
+     * card already covers adds its reason, so a later weak-answer reason cannot
+     * turn an ask for a person back into a model-switch offer.
+     */
+    function offerPerson(reasons: EscalationReason[], questionId: string | null = latestQuestionId) {
+        if (questionId !== latestQuestionId) return
+        const merge = offerOpen && offerFor === questionId
+        setOfferReasons((current) => (merge ? [...current, ...reasons.filter((reason) => !current.includes(reason))] : reasons))
+        setOfferFor(questionId)
         setOfferOpen(true)
         reasons.forEach(recordOffer)
     }
@@ -155,7 +173,7 @@ function RealtimeFeedback({
     /** Hand the caller's latest question to the suggested voice model, the same way a spoken "switch to Gemini" does. */
     function trySwitch() {
         if (!switchTarget || !switchReason) return
-        const question = handoff.at(-1)?.question.slice(0, 500) ?? ""
+        const question = (transcriptItems.find((item) => item.itemId === offerFor)?.title ?? handoff.at(-1)?.question ?? "").trim().slice(0, 500)
         onSwitch(switchTarget.id, {
             user_question: question,
             conversation_context: `The caller chose to try you because ${label ?? "the previous model"}'s answer to this question did not resolve it.`,
@@ -185,13 +203,13 @@ function RealtimeFeedback({
         questionsRef.current = questions
         offerRef.current = offerPerson
     })
-    // An answer graded wrong (when grading is on) offers another model.
-    const missedRef = useRef(missedAnswers)
+    // An answer graded wrong (when grading is on) offers another model, only while its question is still the latest.
+    const missedRef = useRef(missedAnswer)
     useEffect(() => {
-        if (missedAnswers <= missedRef.current) return
-        missedRef.current = missedAnswers
-        offerRef.current(["wrong_answer"])
-    }, [missedAnswers])
+        if (!missedAnswer || missedAnswer === missedRef.current) return
+        missedRef.current = missedAnswer
+        offerRef.current(["wrong_answer"], missedAnswer.questionId)
+    }, [missedAnswer])
     useEffect(() => {
         const asked = transcriptItems.filter(isCallerQuestion)
         // Questions already on screen when this mounted were handled before.
@@ -209,7 +227,7 @@ function RealtimeFeedback({
             const voice = !item.typed
             const cues = scanTone(text, { previous, voice })
             if (cues.personRequest) {
-                offerRef.current(["asked_for_person"])
+                offerRef.current(["asked_for_person"], item.itemId)
                 return
             }
             if (!hasToneCues(cues)) return
@@ -219,7 +237,7 @@ function RealtimeFeedback({
                     check?.action === "escalate" && check.reason ? check.reason : check?.action === "apologize" ? "mild_frustration" : cues.rephrase ? "rephrased" : null
                 if (!reason) return
                 const snoozed = SNOOZABLE_REASONS.includes(reason) && snoozeRef.current !== null && questionsRef.current <= snoozeRef.current
-                if (!snoozed) offerRef.current([reason])
+                if (!snoozed) offerRef.current([reason], item.itemId)
             })
         })
     }, [transcriptItems])
@@ -260,6 +278,7 @@ function RealtimeFeedback({
                     }}
                     onContact={() => {
                         setOfferReasons([])
+                        setOfferFor(latestQuestionId)
                         setOfferOpen(true)
                     }}
                     onTellMore={() => setFeedbackOpen(true)}
@@ -316,6 +335,7 @@ function latestExchange(items: TranscriptItem[]) {
     const search = after.findLast((item) => item.type === "BREADCRUMB" && item.title === "Function result: searchVercelDocs")
     return {
         key: replies.at(-1)!.itemId,
+        questionId: items[userIndex].itemId,
         question: items[userIndex].title!.trim(),
         answer: replies.map((item) => item.title!.trim()).join(" "),
         documents: search ? searchDocuments(search) : [],
@@ -327,7 +347,7 @@ function latestExchange(items: TranscriptItem[]) {
  * latency, and a grade (when grading is on in Compare), so models can be
  * compared on the same questions while switching between them.
  */
-function RealtimeAnswerRecorder({ onGraded }: { onGraded: (grade: AnswerGrade) => void }) {
+function RealtimeAnswerRecorder({ onGraded }: { onGraded: (grade: AnswerGrade, questionId: string) => void }) {
     const { transcriptItems } = useTranscript()
     const itemsRef = useRef(transcriptItems)
     const pendingRef = useRef<{ metric: RealtimeTurnMetric; at: number } | null>(null)
@@ -355,7 +375,7 @@ function RealtimeAnswerRecorder({ onGraded }: { onGraded: (grade: AnswerGrade) =
                 documents: exchange.documents,
                 judge: storedJudge(),
                 onGrade: (state) => {
-                    if (state.status === "done") onGradedRef.current(state.grade)
+                    if (state.status === "done") onGradedRef.current(state.grade, exchange.questionId)
                 },
             },
             {
@@ -399,7 +419,7 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
         useAgentSelection()
 
     const { isEventsPaneExpanded, setIsEventsPaneExpanded } = useEventsPaneState()
-    const [missedAnswers, setMissedAnswers] = useState(0)
+    const [missedAnswer, setMissedAnswer] = useState<MissedAnswer | null>(null)
     const taskResult = useTaskResult()
     const { begin, finish } = taskResult
     const activeTurn = useRef<ReturnType<typeof begin> | null>(null)
@@ -503,13 +523,13 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
                 model={selectedAgentName}
                 agents={selectedAgentConfigSet?.map((agent) => agent.name) ?? []}
                 connected={sessionStatus === "CONNECTED" && !isVoiceSwitchPending}
-                missedAnswers={missedAnswers}
+                missedAnswer={missedAnswer}
                 onEscalate={taskResult.escalate}
                 onSwitch={handoffVoiceAgent}
             />
             <RealtimeAnswerRecorder
-                onGraded={(grade) => {
-                    if (grade.docsCoverQuestion && (grade.verdict === "incorrect" || grade.verdict === "partially_correct")) setMissedAnswers((count) => count + 1)
+                onGraded={(grade, questionId) => {
+                    if (grade.docsCoverQuestion && (grade.verdict === "incorrect" || grade.verdict === "partially_correct")) setMissedAnswer({ questionId })
                 }}
             />
 
