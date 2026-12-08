@@ -27,7 +27,7 @@ import { checkTone } from "@/app/lib/client/zeit"
 import { evalHistory, newRecordId, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
 import { summarizeByModel, type AnswerGrade } from "@/app/lib/evaluation"
 import { resolvedRates, suggestSwitch } from "@/app/lib/model-switch"
-import { voiceAnswerChecks } from "@/app/lib/voice-docs-gap"
+import { voiceGapSignals, type VoiceGapLedger } from "@/app/lib/voice-docs-gap"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { onRealtimeTurn, type RealtimeTurnMetric } from "@/app/lib/client/realtimeTurns"
 import type { RetrievedDocument } from "@/app/lib/client/zeit"
@@ -82,6 +82,7 @@ function RealtimeFeedback({
     // The caller question (transcript item id) the open offer is about.
     const [offerFor, setOfferFor] = useState<string | null>(null)
     const [offers, setOffers] = useState<EscalationReason[]>([])
+    const offeredRef = useRef(new Set<string>())
     const [feedback, setFeedback] = useState<FeedbackEntry[]>([])
     const [feedbackOpen, setFeedbackOpen] = useState(false)
     const [switches, setSwitches] = useState<ModelSwitch[]>([])
@@ -161,7 +162,13 @@ function RealtimeFeedback({
         setOfferReasons((current) => (merge ? [...current, ...reasons.filter((reason) => !current.includes(reason))] : reasons))
         setOfferFor(questionId)
         setOfferOpen(true)
-        reasons.forEach(recordOffer)
+        // A reason already on this question's card (the caller's words and the model's report can both ask for a person) is reported once.
+        for (const reason of reasons) {
+            const key = `${questionId}:${reason}`
+            if (offeredRef.current.has(key)) continue
+            offeredRef.current.add(key)
+            recordOffer(reason)
+        }
     }
 
     /** Hand the caller's latest question to the suggested voice model, the same way a spoken "switch to Gemini" does. */
@@ -211,23 +218,15 @@ function RealtimeFeedback({
         missedRef.current = missedAnswer
         offerRef.current(["wrong_answer"], missedAnswer.questionId)
     }, [missedAnswer])
-    // An answer the docs do not cover offers a person, once per question, as soon as its text is final.
-    const repliesCheckedRef = useRef<Set<string> | null>(null)
-    const gapsRef = useRef(new Set<string>())
+    // A docs gap offers a person once per question: the voice model's report_docs_gap call first,
+    // the reply's wording as the fallback, decided together in voiceGapSignals.
+    const gapLedgerRef = useRef<VoiceGapLedger | null>(null)
     useEffect(() => {
-        const checks = voiceAnswerChecks(transcriptItems, isCallerQuestion)
-        // Answers already on screen when this mounted were handled before.
-        if (!repliesCheckedRef.current) {
-            repliesCheckedRef.current = new Set(checks.map((check) => check.replyId))
-            return
-        }
-        for (const check of checks) {
-            if (repliesCheckedRef.current.has(check.replyId)) continue
-            repliesCheckedRef.current.add(check.replyId)
-            if (!check.unanswered || gapsRef.current.has(check.questionId)) continue
-            gapsRef.current.add(check.questionId)
-            setUnanswered((count) => count + 1)
-            offerRef.current(["unknown_answer"], check.questionId)
+        const { ledger, signals } = voiceGapSignals(transcriptItems, isCallerQuestion, gapLedgerRef.current)
+        gapLedgerRef.current = ledger
+        for (const signal of signals) {
+            if (signal.reason === "unknown_answer") setUnanswered((count) => count + 1)
+            offerRef.current([signal.reason], signal.questionId)
         }
     }, [transcriptItems])
     useEffect(() => {

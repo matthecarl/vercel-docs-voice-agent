@@ -1,9 +1,10 @@
 // Joins the eve Chat agent's session stream to Chat's per-question records.
 // useEveAgent owns the conversation (messages, streaming, Stop); this module
 // reads what the Chat UI shows and measures from it: each turn's answer text and
-// search_docs sources from `messages`, and its model, usage, cost, and outcome
+// search_docs sources and report_docs_gap reasons from `messages`, and its model, usage, cost, and outcome
 // from stream events. Pure, so it is tested without a browser.
 import type { EveMessage } from "eve/react"
+import { DOCS_GAP_TOOL, isDocsGapReason, type DocsGapReason } from "../outcomes"
 import type { AnswerMetrics, RetrievalPayload } from "./zeit"
 
 export interface EveTurnInfo {
@@ -95,14 +96,17 @@ export interface TurnAnswer {
     retrieval: RetrievalPayload | null
     /** search_docs is running or has not returned yet. */
     searching: boolean
+    /** What the model reported with report_docs_gap in this turn, once each. */
+    docsGaps: DocsGapReason[]
 }
 
-/** The answer text and the latest search_docs result of one eve turn. */
+/** The answer text, the latest search_docs result, and the docs-gap reports of one eve turn. */
 export function turnAnswer(messages: readonly EveMessage[], turnId: string | undefined): TurnAnswer {
     let text = ""
     let retrieval: RetrievalPayload | null = null
     let searching = false
-    if (!turnId) return { text, retrieval, searching }
+    const docsGaps: DocsGapReason[] = []
+    if (!turnId) return { text, retrieval, searching, docsGaps }
     for (const message of messages) {
         if (message.role !== "assistant" || message.metadata?.turnId !== turnId) continue
         for (const part of message.parts) {
@@ -119,10 +123,13 @@ export function turnAnswer(messages: readonly EveMessage[], turnId: string | und
                     }
                     searching = false
                 } else if (part.state !== "failed" && part.state !== "cancelled" && part.state !== "rejected") searching = true
+            } else if (part.type === "tool" && part.name === DOCS_GAP_TOOL && part.state === "completed") {
+                const reason = (part.input as { reason?: unknown } | undefined)?.reason
+                if (isDocsGapReason(reason) && !docsGaps.includes(reason)) docsGaps.push(reason)
             }
         }
     }
-    return { text, retrieval, searching }
+    return { text, retrieval, searching, docsGaps }
 }
 
 /** Answer metrics in the shape Chat and Results already use. Latency is measured in the browser. */

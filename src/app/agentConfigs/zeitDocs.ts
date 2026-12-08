@@ -1,5 +1,6 @@
 import { AgentConfig, Tool } from "@/app/types"
 import { VOICE_ROUTES, type VoiceProfileId } from "@/app/lib/voice-routes"
+import { DOCS_GAP_REASON_DESCRIPTION, DOCS_GAP_REASONS, DOCS_GAP_TOOL, DOCS_GAP_TOOL_DESCRIPTION, isDocsGapReason } from "@/app/lib/outcomes"
 import { searchVercelDocsUtil } from "./utility"
 
 // One realtime assistant per voice profile. Instructions, tools, and the
@@ -14,6 +15,7 @@ You answer questions about the Vercel platform using the Vercel documentation.
 - **Search errors:** Say the Vercel docs are unavailable right now; do not present an answer as sourced from the docs.
 - **No results or weak matches:** Say so and ask the user to rephrase or name the Vercel feature they mean.
 - **Off-topic questions:** Explain briefly that you answer questions about Vercel documentation.
+- **Report gaps:** When you cannot answer from the passages, call ${DOCS_GAP_TOOL} before you say so: reason not_in_docs for a Vercel question the docs do not cover, out_of_scope for an off-topic question or another product, and asked_for_person when the caller asks for a person. It only records the reason.
 - **Offer a person:** If the docs do not answer the question, or the caller has asked about the same problem two or three times and it is still not resolved, ask whether they would like to talk to a person or send an email to support. If yes, tell them to select "Talk to a person" below the conversation, which offers both. Never claim you contacted anyone yourself.
 - **Frustration:** If the caller asks for a person, or sounds frustrated or curses at the situation, acknowledge it calmly in one short sentence and offer a person right away, without waiting for more attempts. Never repeat or mirror profanity, and do not lecture about language.
 - **Check satisfaction:** When the caller says they are done, ask in one short sentence how you did: great, fine, or bad. They can also rate the session below the conversation.
@@ -115,10 +117,26 @@ function realtimeAgent(name: VoiceProfileId): AgentConfig {
                     additionalProperties: false,
                 },
             },
+            {
+                type: "function",
+                name: DOCS_GAP_TOOL,
+                description: DOCS_GAP_TOOL_DESCRIPTION,
+                parameters: {
+                    type: "object",
+                    properties: {
+                        reason: { type: "string", enum: [...DOCS_GAP_REASONS], description: DOCS_GAP_REASON_DESCRIPTION },
+                    },
+                    required: ["reason"],
+                    additionalProperties: false,
+                },
+            },
             transferTool(destinations),
         ],
         toolLogic: {
             searchVercelDocs: async ({ query }: { query: string }) => searchVercelDocsUtil(query),
+            // The call lands in the transcript, where RealtimeView reads it (voiceDocsGaps); it contacts no one.
+            [DOCS_GAP_TOOL]: ({ reason }: { reason?: unknown }) =>
+                isDocsGapReason(reason) ? { recorded: true, reason, next: "Reply to the caller if you have not yet. Do not say you contacted anyone." } : { error: `Use reason ${DOCS_GAP_REASONS.join(" or ")}.` },
         },
     }
 }

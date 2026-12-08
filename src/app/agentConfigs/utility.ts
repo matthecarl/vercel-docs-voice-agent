@@ -1,3 +1,5 @@
+import { DOCS_GAP_REMINDER } from "@/app/lib/outcomes"
+
 /**
  * Realtime tool implementation: query the shared Vercel docs retrieval route.
  * Returns passages and source URLs for the model to ground its spoken answer.
@@ -22,6 +24,7 @@ export async function searchVercelDocsUtil(query: string) {
                     content: doc.passages.join("\n\n"),
                 })),
             },
+            next: DOCS_GAP_REMINDER,
         }
     } catch (error) {
         console.error("[searchVercelDocs] search failed:", error)
