@@ -7,7 +7,7 @@
         "url": "https://github.com/matthecarl/vercel-docs-voice-agent.git"
     },
     "engines": {
-        "node": ">=22"
+        "node": ">=24"
     },
     "license": "MIT",
     "private": true,
@@ -16,7 +16,8 @@
         "build": "next build",
         "start": "next start",
         "lint": "eslint .",
-        "test": "node --test tests/*.test.cjs"
+        "test": "node --test tests/*.test.cjs",
+        "eval": "eve eval"
     },
     "dependencies": {
         "@ai-sdk/otel": "1.0.182",
@@ -36,14 +37,13 @@
         "@vercel/otel": "^2.3.0",
         "ai": "7.0.182",
         "babel-plugin-react-compiler": "^1.0.0",
+        "eve": "^1.10.0",
         "linkifyjs": "4.4.0",
         "next": "^16.4.6",
-        "prettier": "^3.4.2",
         "react": "^19.2.4",
         "react-dom": "^19.2.4",
         "react-error-boundary": "^5.0.0",
         "react-markdown": "^9.0.3",
-        "uuid": "^11.0.4",
         "zod": "4.6.7"
     },
     "devDependencies": {
@@ -53,6 +53,7 @@
         "@types/react-dom": "^19",
         "eslint": "^9",
         "eslint-config-next": "^16.4.6",
+        "just-bash": "^3.6.2",
         "postcss": "^8",
         "tailwindcss": "^3.4.1",
         "typescript": "^5"

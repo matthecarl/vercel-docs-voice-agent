@@ -57,7 +57,7 @@ function chatFixture({ streamFor, retrieve } = {}) {
         dependencies: { ai, "@opentelemetry/api": otel, "./metrics": metricFixture(calls.metrics) },
         globals: { console: { ...console, info: (...args) => calls.logs.push(args.join(" ")) } },
     })
-    const grounding = load("src/app/lib/server/grounding.ts")
+    const grounding = load("src/app/lib/server/grounding.ts", { dependencies: { "../docs-instructions": load("src/app/lib/docs-instructions.ts") } })
     const route = load("src/app/api/chat/route.ts", {
         dependencies: {
             ai,
@@ -100,7 +100,7 @@ test("one failing model does not break the others and its error is sanitized", a
 })
 
 test("short follow-ups keep the previous question's topic for retrieval", () => {
-    const grounding = load("src/app/lib/server/grounding.ts")
+    const grounding = load("src/app/lib/server/grounding.ts", { dependencies: { "../docs-instructions": load("src/app/lib/docs-instructions.ts") } })
     const query = grounding.retrievalQuery([
         { role: "user", content: "How do preview deployments work?" },
         { role: "assistant", content: "They deploy every branch [1]." },

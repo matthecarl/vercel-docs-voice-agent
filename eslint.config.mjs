@@ -4,7 +4,7 @@ import nextTypescript from "eslint-config-next/typescript"
 
 const config = [
     // Keep this near the top so tooling doesn't waste time in generated output.
-    { ignores: [".next/**", "node_modules/**", ".claude/worktrees/**","src/app/.well-known/workflow/**", ".workflow-data/**"] },
+    { ignores: [".next/**", "node_modules/**", ".claude/worktrees/**","src/app/.well-known/workflow/**", ".workflow-data/**", ".eve/**", ".output/**"] },
     eslint.configs.recommended,
     ...nextCoreWebVitals,
     ...nextTypescript,
