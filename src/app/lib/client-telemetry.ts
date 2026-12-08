@@ -222,11 +222,3 @@ export async function recordUserTranscript(event: any) {
         console.error("Error recording user transcript:", error)
     }
 }
-
-export async function recordCompleteDoneEvent(eventData: any) {
-    try {
-        await postTelemetry("response.done", eventData)
-    } catch (error) {
-        console.error("Error recording complete done event:", error)
-    }
-}

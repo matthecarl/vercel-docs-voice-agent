@@ -71,7 +71,7 @@ Both come from the labeled retrieval eval: 50 questions with known answer pages 
 | **MRR** | How near the top is the right page? | Only the first result or two get used. | 0.743 |
 
 - **Recall@k sets the ceiling on answer quality.** If the right page is not in the context, no model can answer correctly from the docs.
-- **MRR was the tie-breaker for ranking strategy.** The linear 70/30 blend replaced RRF because it scored MRR 0.743 against 0.660 in the saved run, with Recall@10 at 94% against 86%. (The comment in `retrieval.ts` cites 0.636 for RRF, from an earlier run.)
+- **MRR was the tie-breaker for ranking strategy.** The linear 70/30 blend replaced RRF because it scored MRR 0.743 against 0.660 in the saved run, with Recall@10 at 94% against 86%.
 - **They move differently.** Cutting the list from 10 to 5 drops recall by 10 points and barely moves MRR, because pages at ranks 6 to 10 add little to it.
 
 ### How they connect

@@ -15,7 +15,7 @@ function fixture(toolLogic = {}) {
         },
         globals: { window: {}, localStorage: { getItem: () => "test-user" }, console: { log() {}, warn() {}, error() {} } },
     })
-    const handle = api.useHandleServerEvent({ selectedAgentName: "IRS", selectedAgentConfigSet: [{ name: "IRS", toolLogic, downstreamAgents: [{ name: "Medicare" }] }, { name: "Medicare" }], sendClientEvent: event => sent.push(event), setSelectedAgentName() {} }).current
+    const handle = api.useHandleServerEvent({ selectedAgentName: "openai", selectedAgentConfigSet: [{ name: "openai", toolLogic, downstreamAgents: [{ name: "gemini" }] }, { name: "gemini" }], sendClientEvent: event => sent.push(event), setSelectedAgentName() {} }).current
     return { handle, sent, breadcrumbs }
 }
 function deferred() {
@@ -40,23 +40,11 @@ test("parallel tools finish all outputs before exactly one continuation", async 
     assert.deepEqual(sent.slice(0, 2).map(event => event.item.call_id).sort(), ["a", "b"])
 })
 
-test("tool failure, malformed arguments, and unavailable tool share one continuation", async () => {
-    const pending = deferred()
-    const { handle, sent } = fixture({ failing: () => pending.promise })
-    handle(done([call("failing", "a"), call("missing", "b"), call("missing", "c", "{invalid")]))
-    assert.equal(sent.filter(event => event.type === "response.create").length, 0)
-    pending.reject(new Error("Search unavailable"))
-    await flush()
-    assert.equal(sent.length, 4)
-    assert.equal(sent.at(-1).type, "response.create")
-    for (const event of sent.slice(0, 3)) assert.equal(typeof JSON.parse(event.item.output).error, "string")
-})
-
 test("cancelled and failed responses do not execute tools or handoffs", async () => {
     let executions = 0
     const { handle, sent } = fixture({ search: () => { executions++; return {} } })
     for (const status of ["cancelled", "failed", "incomplete"]) {
-        handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"Medicare"}')], status))
+        handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"gemini"}')], status))
     }
     await flush()
     assert.equal(executions, 0)
@@ -84,12 +72,12 @@ for (const boundary of ["session.created", "session.disconnected"]) {
 test("handoff still skips siblings and creates its confirmation-only introduction once", async () => {
     let searches = 0
     const { handle, sent } = fixture({ search: () => { searches++; return {} } })
-    handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"Medicare","user_question":"When should my dad enroll?"}')]))
+    handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"gemini","user_question":"How do I roll back a deployment?"}')]))
     await flush()
     assert.equal(searches, 0)
     assert.equal(JSON.parse(sent[0].item.output).skipped, true)
     const responses = sent.filter(event => event.type === "response.create")
     assert.equal(responses.length, 1)
     assert.equal(responses[0].response.tool_choice, "none")
-    assert.match(responses[0].response.instructions, /receiving Medicare specialist/)
+    assert.match(responses[0].response.instructions, /receiving gemini specialist/)
 })

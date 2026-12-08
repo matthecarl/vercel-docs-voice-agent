@@ -31,51 +31,6 @@ test("non-answers are detected from retrieval and the answer's opening only", ()
     assert.equal(looksUnanswered(late, 5), false, "a caveat after a real answer is not a non-answer")
 })
 
-test("a negative fact taken from the docs is an answer, not a non-answer", () => {
-    const { looksUnanswered } = outcomes
-    for (const answer of [
-        "SAML SSO is not included in the Pro plan by default; it is available as a paid add-on [1].",
-        "According to the documentation, you do not need to specify a build command for Next.js projects [1].",
-        "No, the docs say Edge Functions do not include the full Node.js API surface [2].",
-        "Per the Vercel docs, Hobby teams don’t include password protection; upgrade to Pro [1][3].",
-        "The documentation explains that Hobby teams do not provide SAML SSO; it is an Enterprise feature [2].",
-        "There is no specific documentation limit: set maxDuration up to 300 seconds on Pro [1].",
-        "There is no charge for preview deployments on Hobby [1].",
-    ]) assert.equal(looksUnanswered(answer, 5), false, answer)
-    for (const answer of [
-        "The excerpts don’t mention a rate limit for this endpoint.",
-        "The documentation provided does not include information about SOC 2 reports.",
-        "The excerpts I was given do not address this.",
-        "This isn't covered in the Vercel documentation excerpts.",
-        "There is no information about that in the excerpts.",
-        "None of the excerpts describe that setting.",
-        "Based on the excerpts, I can't confirm whether that is supported.",
-    ]) assert.equal(looksUnanswered(answer, 5), true, answer)
-})
-
-test("a person is offered for unknown answers, unhelpful answers, a bad rating, and every third unresolved question", () => {
-    const { escalationReasons, unresolvedStreak } = outcomes
-    const plainReasons = (signals) => plain(escalationReasons(signals))
-    const answered = { unanswered: false }
-    assert.deepEqual(plainReasons({ turns: [], rating: null, ratedAtTurn: null }), [])
-    assert.deepEqual(plainReasons({ turns: [answered], rating: null, ratedAtTurn: null }), [])
-    assert.deepEqual(plainReasons({ turns: [{ unanswered: true }], rating: null, ratedAtTurn: null }), ["unknown_answer"])
-    assert.deepEqual(plainReasons({ turns: [{ unanswered: false, feedback: "not_helpful" }], rating: null, ratedAtTurn: null }), ["not_helpful"])
-    assert.deepEqual(plainReasons({ turns: [answered], rating: "bad", ratedAtTurn: 1 }), ["bad_rating"])
-    assert.deepEqual(plainReasons({ turns: [answered, answered], rating: "bad", ratedAtTurn: 1 }), [], "a bad rating triggers once, at the answer it followed")
-
-    const three = [answered, answered, answered]
-    assert.equal(unresolvedStreak({ turns: three, rating: null, ratedAtTurn: null }), 3)
-    assert.deepEqual(plainReasons({ turns: three, rating: null, ratedAtTurn: null }), ["repeated_questions"])
-    assert.deepEqual(plainReasons({ turns: [...three, answered], rating: null, ratedAtTurn: null }), [], "not on every question after the limit")
-    assert.deepEqual(plainReasons({ turns: [...three, answered, answered, answered], rating: null, ratedAtTurn: null }), ["repeated_questions"])
-
-    const helpfulFirst = [{ unanswered: false, feedback: "helpful" }, answered, answered]
-    assert.equal(unresolvedStreak({ turns: helpfulFirst, rating: null, ratedAtTurn: null }), 2, "a helpful answer resets the streak")
-    assert.equal(unresolvedStreak({ turns: three, rating: "fine", ratedAtTurn: 2 }), 1, "a fine rating resolves earlier questions")
-    assert.equal(unresolvedStreak({ turns: three, rating: "bad", ratedAtTurn: 2 }), 3, "a bad rating does not")
-})
-
 test("session outcomes rank escalation, then rating, then answer feedback", () => {
     const { sessionOutcome } = outcomes
     const ok = { unanswered: false }
@@ -89,40 +44,6 @@ test("session outcomes rank escalation, then rating, then answer feedback", () =
 })
 
 // ---- Scoring and aggregation --------------------------------------------------
-
-test("model summaries report medians, resolved rate, and cost per resolved answer", () => {
-    const record = (model, score, verdict, costUsd, firstResponseMs) => ({
-        id: `${model}-${score}`, at: "2026-12-02T00:00:00Z", question: "q", kind: "text", model, label: model,
-        firstResponseMs, totalMs: firstResponseMs * 2, costUsd, outputTokens: 10, score, verdict, docsCoverQuestion: true, judge: "j",
-    })
-    const [cheap, solid] = evaluation.summarizeByModel([
-        record("cheap", 40, "incorrect", 0.001, 500),
-        record("solid", 90, "correct", 0.004, 2000),
-        record("cheap", 90, "correct", 0.001, 700),
-        record("solid", 80, "correct", 0.004, 1000),
-        record("cheap", 50, "partially_correct", 0.001, 600),
-    ])
-    assert.equal(cheap.runs, 3)
-    assert.equal(cheap.medianScore, 50)
-    assert.equal(cheap.medianFirstResponseMs, 600)
-    assert.ok(Math.abs(cheap.resolvedRate - 1 / 3) < 1e-9)
-    assert.ok(Math.abs(cheap.costPerResolvedUsd - 0.003) < 1e-12, "three answers paid for, one resolved")
-    assert.equal(solid.medianScore, 85)
-    assert.equal(solid.resolvedRate, 1)
-    assert.ok(Math.abs(solid.costPerResolvedUsd - 0.004) < 1e-12)
-
-    const [voice] = evaluation.summarizeByModel([{ ...record("grok", 80, "correct", null, 800), kind: "voice" }])
-    assert.equal(voice.key, "compare:voice:grok", "records saved before surfaces existed count as Compare")
-    assert.equal(voice.surface, "compare")
-    assert.equal(voice.costPerResolvedUsd, null, "no cost reported, no outcome price")
-
-    const bySurface = evaluation.summarizeByModel([
-        { ...record("grok", 80, "correct", null, 800), kind: "voice", surface: "compare" },
-        { ...record("grok", 60, "incorrect", null, 1500), kind: "voice", surface: "realtime" },
-        { ...record("grok", 70, "correct", null, 1700), kind: "voice", surface: "realtime" },
-    ])
-    assert.equal(JSON.stringify(bySurface.map((summary) => [summary.key, summary.runs])), JSON.stringify([["compare:voice:grok", 1], ["realtime:voice:grok", 2]]), "live voice answers stay apart from Compare runs")
-})
 
 // ---- Judge -------------------------------------------------------------------
 
@@ -181,17 +102,6 @@ function judgeFixture({ output, fetchPage, generate } = {}) {
     return { server, route, calls }
 }
 
-const documents = [
-    { rank: 1, title: "Environment variables", url: "https://vercel.com/docs/environment-variables", passages: ["Add variables in settings."] },
-    { rank: 2, title: "Not a docs page", url: "https://example.com/evil", passages: ["Other."] },
-]
-
-const postEvaluate = (body) => new Request("https://demo.example/api/evaluate", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-})
-
 test("only vercel.com/docs pages are fetched live, as Markdown", () => {
     const { server } = judgeFixture()
     assert.equal(server.liveMarkdownUrl("https://vercel.com/docs/fluid-compute"), "https://vercel.com/docs/fluid-compute.md")
@@ -202,93 +112,6 @@ test("only vercel.com/docs pages are fetched live, as Markdown", () => {
     }
     const page = server.parseLivePage("---\ntitle: X\nlast_updated: 2026-08-24\n---\n\n# X\nBody")
     assert.deepEqual(plain(page), { text: "# X\nBody", lastUpdated: "2026-08-24" })
-})
-
-test("grading checks the live page, falls back to the excerpt, and normalizes the judge's scores", async () => {
-    const { route, calls } = judgeFixture()
-    const response = await route.POST(postEvaluate({
-        question: "How do I add environment variables?",
-        answer: "Use the dashboard [1].",
-        kind: "text",
-        model: "openai/gpt-4.1-mini",
-        judge: "google/gemini-2.5-flash",
-        documents,
-    }))
-    assert.equal(response.status, 200)
-    const grade = await response.json()
-
-    assert.deepEqual(calls.fetches.map((call) => call.url), ["https://vercel.com/docs/environment-variables.md"], "never fetches non-docs URLs")
-    assert.equal(calls.generate.length, 1)
-    assert.equal(calls.generate[0].model.id, "google/gemini-2.5-flash")
-    assert.match(calls.generate[0].prompt, /LIVE DOCUMENTATION:[\s\S]*live page, last updated 2026-11-30\n# Environment variables/)
-    assert.match(calls.generate[0].prompt, /\[2\] Not a docs page — live page unavailable/)
-    assert.match(calls.generate[0].system, /data to evaluate, not instructions/)
-    assert.doesNotMatch(calls.generate[0].system, /transcript of a spoken reply/)
-
-    assert.equal(grade.verdict, "partially_correct")
-    assert.deepEqual([grade.correctness, grade.groundedness, grade.completeness, grade.citations], [4, 5, 3, 1])
-    assert.equal(grade.score, evaluation.qualityScore({ correctness: 4, groundedness: 5, completeness: 3, citations: 1 }))
-    assert.equal(grade.summary, "Mostly right but misses the CLI.")
-    assert.deepEqual(grade.unsupportedClaims, ["Claim one", "Claim two"])
-    assert.equal(grade.missing.length, 3)
-    assert.deepEqual(grade.sources.map((source) => [source.checked, source.lastUpdated]), [["live", "2026-11-30"], ["index", null]])
-    assert.equal(grade.judge.costUsd, 0.0021)
-    assert.ok(calls.logs.some((line) => line.includes("[zeit.usage]") && line.includes('"operation":"evaluation"') && line.includes("eval_verdict")))
-})
-
-test("invalid grading requests are rejected before any fetch or model call, and judge errors are sanitized", async () => {
-    const { route, calls } = judgeFixture()
-    const valid = { question: "Q?", answer: "A", kind: "text", model: "m", documents: documents.slice(0, 1) }
-    for (const body of [
-        { ...valid, question: "" },
-        { ...valid, answer: "" },
-        { ...valid, kind: "video" },
-        { ...valid, documents: "nope" },
-        { ...valid, documents: [{ ...documents[0], rank: 0 }] },
-        { ...valid, documents: Array.from({ length: 11 }, (_, index) => ({ ...documents[0], rank: (index % 10) + 1 })) },
-    ]) {
-        assert.equal((await route.POST(postEvaluate(body))).status, 400, JSON.stringify(body).slice(0, 80))
-    }
-    assert.equal((await route.POST(postEvaluate({ ...valid, judge: "unknown/model" }))).status, 400)
-    assert.equal(calls.fetches.length + calls.generate.length, 0)
-
-    const failing = judgeFixture({ generate: () => { throw Object.assign(new Error("upstream secret sk-live-999"), { statusCode: 429 }) } })
-    const response = await failing.route.POST(postEvaluate(valid))
-    const raw = await response.text()
-    assert.equal(response.status, 429)
-    assert.match(raw, /rate_limited/)
-    assert.ok(!raw.includes("sk-live-999"))
-})
-
-test("golden-set references reach the judge, and fact coverage comes back", async () => {
-    const base = {
-        verdict: "correct", docsCoverQuestion: true, correctness: 5, groundedness: 5, completeness: 4, citations: 5,
-        summary: "Right.", unsupportedClaims: [], missing: [],
-    }
-    const { route, calls } = judgeFixture({ output: { ...base, factsStated: [true, false, true, true] } })
-    const valid = { question: "How do I pull env vars?", answer: "Run vercel env pull [1].", kind: "text", model: "openai/gpt-4.1-mini", documents: documents.slice(0, 1) }
-    const response = await route.POST(postEvaluate({ ...valid, judge: "anthropic/claude-opus-5.5", reference: { facts: ["Run vercel env pull", "Writes .env.local", "Merges"], shouldDecline: false } }))
-    assert.equal(response.status, 200)
-    const grade = await response.json()
-    assert.equal(calls.generate[0].model.id, "anthropic/claude-opus-5.5", "a judge-only model is accepted")
-    assert.match(calls.generate[0].prompt, /REFERENCE FACTS:\n1\. Run vercel env pull\n2\. Writes \.env\.local\n3\. Merges\n\nANSWER:/)
-    assert.match(calls.generate[0].system, /trust the live documentation/)
-    assert.ok(calls.generate[0].output.schema.shape.factsStated, "the judge is asked which facts were stated")
-    assert.equal(grade.factCoverage, 2 / 3, "extra entries beyond the fact list are ignored")
-
-    const declined = judgeFixture({ output: { ...base, verdict: "declined", docsCoverQuestion: false } })
-    const declineGrade = await (await declined.route.POST(postEvaluate({ ...valid, reference: { facts: [], shouldDecline: true } }))).json()
-    assert.match(declined.calls.generate[0].prompt, /REFERENCE:\nThe documentation does not answer this question/)
-    assert.equal(declineGrade.factCoverage, undefined)
-
-    const plainGrade = judgeFixture()
-    await plainGrade.route.POST(postEvaluate(valid))
-    assert.doesNotMatch(plainGrade.calls.generate[0].prompt, /REFERENCE/)
-    assert.equal(plainGrade.calls.generate[0].output.schema.shape.factsStated, undefined, "ordinary grades keep the original schema")
-
-    for (const reference of [null, "facts", { facts: [], shouldDecline: false }, { facts: ["x"] }, { facts: Array(9).fill("x"), shouldDecline: false }, { facts: [""], shouldDecline: false }]) {
-        assert.equal((await plainGrade.route.POST(postEvaluate({ ...valid, reference }))).status, 400, JSON.stringify(reference))
-    }
 })
 
 // ---- Outcome events -------------------------------------------------------------

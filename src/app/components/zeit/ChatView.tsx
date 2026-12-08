@@ -34,6 +34,7 @@ import {
 import { sessionHistory, type SessionRecord } from "@/app/lib/client/history"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { useTaskResult } from "@/app/hooks/useTaskResult"
+import { stopSpeech } from "@/app/lib/client/speechPlayback"
 import { AnswerFeedbackButtons, EscalationCard, RatingBar } from "./SessionFeedback"
 import { TaskFeedback } from "./TaskFeedback"
 import {
@@ -44,6 +45,7 @@ import {
     RecordButton,
     SourcesPanel,
     SpeakButton,
+    SpeechControls,
     SpeechModelSelect,
     TranscriptionModelSelect,
     isBoolean,
@@ -147,6 +149,8 @@ export function ChatView() {
         const text = question.trim()
         const selected = getReasoningModel(model)
         if (!text || busy || (transcribing && !recordedTask) || !selected) return
+        // A new question replaces the reply that is still being spoken.
+        stopSpeech()
         const history: ChatTurnPayload[] = turns
             .filter((turn) => turn.status === "done" && turn.text)
             .flatMap((turn) => [
@@ -321,6 +325,7 @@ export function ChatView() {
     }
 
     function newConversation() {
+        stopSpeech()
         reportOutcome(record)
         taskResult.reset()
         setTurns([])
@@ -504,6 +509,7 @@ export function ChatView() {
                             </button>
                         )}
                     </div>
+                    <div className="composer-inner"><SpeechControls /></div>
                     {taskResult.prompt && !busy && !transcribing && <div className="composer-inner"><TaskFeedback tracker={taskResult} /></div>}
                     {turns.length > 0 && (
                         <div className="composer-inner composer-meta">

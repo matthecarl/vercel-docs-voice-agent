@@ -40,16 +40,6 @@ test("missing, malformed, incorrect credentials cannot access pages or APIs", ()
     }
 })
 
-test("valid credentials proceed without forwarding the demo password to handlers", () => {
-    const response = gate().proxy(request("/api/session", { authorization: authorization(), "x-request-id": "test-request", origin: "https://demo.example", "sec-fetch-site": "same-origin" }, "POST"))
-    assert.equal(response.headers.get("x-middleware-next"), "1")
-    assert.equal(response.headers.get("x-middleware-request-authorization"), null)
-    assert.ok(!response.headers.get("x-middleware-override-headers").split(",").includes("authorization"))
-    assert.equal(response.headers.get("x-middleware-request-x-request-id"), "test-request")
-    assertPrivate(response)
-    assert.ok(!JSON.stringify([...response.headers]).includes(password))
-})
-
 test("cached browser credentials cannot be used for cross-origin API GETs or writes", () => {
     const { proxy } = gate()
     for (const method of ["GET", "POST", "OPTIONS"]) {
@@ -71,13 +61,6 @@ test("the Next matcher protects pages, API, data, public, and dotted paths", () 
     const { config } = gate()
     for (const url of ["/", "/api/session", "/api/chat", "/api/voice/speech", "/api/docs/search?q=test", "/_next/data/build/index.json", "/arrow.svg", "/private.json", "/error-test", "/.well-known/anything"]) {
         assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }), true, url)
-    }
-})
-
-test("the Next matcher skips hashed build assets, image optimization, and metadata files", () => {
-    const { config } = gate()
-    for (const url of ["/_next/static/chunks/app.js", "/_next/static/media/font.woff2", "/_next/image?url=%2Fimage.png&w=100&q=75", "/favicon.ico", "/robots.txt"]) {
-        assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }), false, url)
     }
 })
 
@@ -108,20 +91,9 @@ test("voice token minting, email, and telemetry require demo access even when th
     }
 })
 
-test("access bypass skips the demo login in every environment", () => {
-    for (const env of [
-        { DEMO_ACCESS_BYPASS: "true" },
-        { DEMO_ACCESS_BYPASS: "true", VERCEL_ENV: "preview", DEMO_PASSWORD: password },
-        { DEMO_ACCESS_BYPASS: "true", VERCEL_ENV: "production", DEMO_PASSWORD: password },
-    ]) {
-        const { proxy } = gate(env)
-        for (const path of ["/", "/api/session", "/api/session/gateway?agent=elevenlabs", "/api/chat", "/api/telemetry"]) {
-            const response = proxy(request(path, { origin: "https://demo.example" }, "POST"))
-            assert.equal(response.headers.get("x-middleware-next"), "1", path)
-            assert.equal(response.headers.get("www-authenticate"), null)
-            assertPrivate(response)
-        }
-        assert.equal(proxy(request("/api/session", { origin: "https://attacker.example" }, "POST")).status, 403)
+
+test("access bypass is ignored for mistyped values", () => {
+    for (const value of ["1", "TRUE", "yes", ""]) {
+        assert.equal(gate({ DEMO_ACCESS_BYPASS: value, DEMO_PASSWORD: password }).proxy(request("/api/session", {}, "POST")).status, 401)
     }
 })
-

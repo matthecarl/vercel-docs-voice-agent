@@ -74,8 +74,8 @@ export function buildSearchRequest(query: string, size = RETRIEVAL_SIZE): estype
     // scripts/vercel-docs-index.mjs sends heading-aware chunks.
     // Scores are min-max normalized and weighted
     // 70/30 toward semantic, which beat RRF on scripts/vercel-docs-eval.mjs
-    // (linear_70 vs the previous RRF query, `production`: MRR 0.743 vs 0.636; right page
-    // in the top 10 for 94% vs 86%).
+    // (linear_70 vs the previous RRF query, `rrf_k1`: MRR 0.743 vs 0.660; right page
+    // in the top 10 for 94% vs 86%; src/evals/results/retrieval.json).
     return {
         index: VERCEL_DOCS_INDEX,
         size,

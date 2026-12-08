@@ -16,16 +16,13 @@ export interface TranscriptProps {
     onSendMessage: () => void
     canSend: boolean
     sessionStatus?: SessionStatus
-    prompts?: readonly { label: string; question: string }[]
 }
 
-function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStatus = "DISCONNECTED", prompts }: TranscriptProps) {
+function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStatus = "DISCONNECTED" }: TranscriptProps) {
     const { transcriptItems, toggleTranscriptItemExpand } = useTranscript()
     const transcriptRef = useRef<HTMLDivElement | null>(null)
     const [prevLogs, setPrevLogs] = useState<TranscriptItem[]>([])
     const [justCopied, setJustCopied] = useState(false)
-    const inputRef = useRef<HTMLInputElement | null>(null)
-    const hasCallerTurn = transcriptItems.some((item) => item.type === "MESSAGE" && item.role === "user" && !item.isHidden && item.status === "DONE")
 
     function scrollToBottom() {
         if (transcriptRef.current) {
@@ -127,7 +124,7 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                                     </div>
                                 </div>
                             )
-                        } else if (type === "BREADCRUMB") {
+                        } else {
                             return (
                                 <div
                                     key={itemId}
@@ -162,37 +159,13 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                                     )}
                                 </div>
                             )
-                        } else {
-                            // Fallback if type is neither MESSAGE nor BREADCRUMB
-                            return (
-                                <div
-                                    key={itemId}
-                                    className="flex justify-center font-mono text-sm italic text-[var(--ds-gray-900)]"
-                                >
-                                    Unknown item type: {type} <span className="ml-2 text-xs">{timestamp}</span>
-                                </div>
-                            )
                         }
                     })}
                 </div>
             </div>
 
-            {prompts && !hasCallerTurn && (
-                <div className="support-prompts" role="group" aria-label="Example support questions">
-                    <span className="text-xs font-semibold text-[var(--ds-gray-900)]">Try asking</span>
-                    {prompts.map(({ label, question }) => (
-                        <button key={question} type="button" className="btn btn-soft" aria-label={question} title={question} onClick={() => {
-                            setUserText(question)
-                            if (canSend) inputRef.current?.focus()
-                        }}>
-                            {label}
-                        </button>
-                    ))}
-                </div>
-            )}
             <div className="message-composer">
                 <input
-                    ref={inputRef}
                     type="text"
                     value={userText}
                     onChange={(e) => setUserText(e.target.value)}

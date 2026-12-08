@@ -15,7 +15,7 @@ interface MainProps {
     isEventsPaneExpanded: boolean
     sessionStatus: SessionStatus
     selectedAgentName: string
-    selectedAgentConfigSet: AgentConfig[] | null
+    selectedAgentConfigSet: AgentConfig[]
     onAgentChange: (agentName: string) => void
     agentSelectionDisabled: boolean
     onToggleConnection: () => void
@@ -55,30 +55,28 @@ export function Main({
                         <span className={`h-2 w-2 shrink-0 rounded-full ${statusDot}`} />
                         {sessionLabel}
                     </span>
-                    {selectedAgentConfigSet && (
-                        <select
-                            aria-label="Realtime voice model"
-                            className="select realtime-select"
-                            value={selectedAgentName}
-                            onChange={(event) => onAgentChange(event.target.value)}
-                            disabled={agentSelectionDisabled}
-                        >
-                            {selectedAgentConfigSet.map((agent) => {
-                                const option = getVoiceRoute(agent.name)
-                                return (
-                                    <option key={agent.name} value={agent.name}>
-                                        {option ? `${option.provider} · ${option.label}` : agent.name}
-                                    </option>
-                                )
-                            })}
-                        </select>
-                    )}
+                    <select
+                        aria-label="Realtime voice model"
+                        className="select realtime-select"
+                        value={selectedAgentName}
+                        onChange={(event) => onAgentChange(event.target.value)}
+                        disabled={agentSelectionDisabled}
+                    >
+                        {selectedAgentConfigSet.map((agent) => {
+                            const option = getVoiceRoute(agent.name)
+                            return (
+                                <option key={agent.name} value={agent.name}>
+                                    {option ? `${option.provider} · ${option.label}` : agent.name}
+                                </option>
+                            )
+                        })}
+                    </select>
                     {route && <span className="model-id">{route.model} · {route.transport === "gateway" ? "AI Gateway" : "direct WebRTC"}</span>}
                 </div>
-                <div className="handoff-actions" role="group" aria-label="Voice activity">
+                <div role="group" aria-label="Voice activity">
                     <div className="session-visual" aria-hidden="true">
                         <div className="session-glyph">
-                            <AudioDancerComponent localStream={localStream} remoteStream={remoteStream} isMobile={true} />
+                            <AudioDancerComponent localStream={localStream} remoteStream={remoteStream} />
                         </div>
                     </div>
                 </div>
@@ -102,7 +100,7 @@ export function Main({
                     canSend={canSend}
                     sessionStatus={sessionStatus}
                 />
-                {isEventsPaneExpanded && <Events isExpanded={true} />}
+                {isEventsPaneExpanded && <Events />}
             </div>
         </main>
     )

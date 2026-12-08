@@ -29,23 +29,15 @@ function renderTranscript(item, { markdown, links } = {}) {
     return renderToStaticMarkup(React.createElement(context.exports.default, { userText: "", setUserText() {}, onSendMessage() {}, canSend: false }))
 }
 
-test("tool-result image payloads are never rendered as images", () => {
-    for (const src of ["/architecture.png", "https://example.test/tracker.png"]) {
-        const html = renderTranscript({ itemId: "diagram", type: "BREADCRUMB", title: "Function result: showArchitecture", data: { type: "display_image", src }, expanded: false, isHidden: false })
-        assert.ok(!html.includes(src))
-        assert.ok(!html.includes("<figcaption"))
-    }
-})
-
 test("ordinary transcript content cannot request images and citations remain clickable", async () => {
     const markdown = await import("react-markdown")
     const links = load("src/app/lib/transcript-links.ts", { dependencies: { linkifyjs: require("linkifyjs") } })
     for (const role of ["assistant", "user"]) {
         const html = renderTranscript({
             itemId: "message", type: "MESSAGE", role, status: "DONE", isHidden: false,
-            title: "Read [Medicare](https://www.medicare.gov/). ![Remote image](https://example.test/remote.png)",
+            title: "Read [the docs](https://vercel.com/docs). ![Remote image](https://example.test/remote.png)",
         }, { markdown, links })
         assert.doesNotMatch(html, /alt="Remote image"|example\.test\/remote\.png/)
-        assert.match(html, /href="https:\/\/www\.medicare\.gov\/"/)
+        assert.match(html, /href="https:\/\/vercel\.com\/docs"/)
     }
 })

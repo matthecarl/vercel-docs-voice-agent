@@ -96,15 +96,11 @@ export function useHandleServerEvent({
             // Log the result to transcript
             addTranscriptBreadcrumb(`Function result: ${name}`, result)
 
-            // Record telemetry for tool call
-            const resultCount =
-                result?.result?.hits?.hits?.length || (Array.isArray(result?.result) ? result.result.length : undefined)
-
-            // Send telemetry
+            // The one place a tool call is recorded; the tool functions are not wrapped.
             recordToolCall(
                 name,
                 !result.error,
-                resultCount,
+                Array.isArray(result?.result?.results) ? result.result.results.length : undefined,
                 result.error
                     ? typeof result.error === "string"
                         ? result.error
@@ -129,7 +125,7 @@ export function useHandleServerEvent({
     }
 
     const resolveTransferDestinationAgent = (args: any) => {
-        const currentAgent = selectedAgentConfigSet?.find((agent) => agent.name === selectedAgentName)
+        const currentAgent = selectedAgentConfigSet.find((agent) => agent.name === selectedAgentName)
         const availableAgents = (currentAgent?.downstreamAgents ?? [])
             .filter((agent) => agent.name !== selectedAgentName)
             .map((agent) => agent.name)
@@ -170,7 +166,7 @@ export function useHandleServerEvent({
 
         // Find the requested agent config
         const newAgentConfig =
-            destinationAgent && selectedAgentConfigSet ? selectedAgentConfigSet.find((a) => a.name === destinationAgent) || null : null
+            destinationAgent ? selectedAgentConfigSet.find((a) => a.name === destinationAgent) || null : null
 
         // Perform the transfer if agent exists
         const transferSuccessful = !!newAgentConfig
@@ -286,7 +282,7 @@ export function useHandleServerEvent({
 
             // Step 2: Execute the appropriate function
             try {
-                const currentAgent = selectedAgentConfigSet?.find((a) => a.name === selectedAgentName)
+                const currentAgent = selectedAgentConfigSet.find((a) => a.name === selectedAgentName)
 
                 if (currentAgent?.toolLogic?.[name]) {
                     // Execute agent-specific tool

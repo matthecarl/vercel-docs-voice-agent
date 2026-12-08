@@ -8,13 +8,25 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 
 | View | What it does |
 | --- | --- |
-| **Chat** | Pick any registered reasoning model. Each question searches `vercel-docs` once, then the model streams an answer with `[n]` citations linked to the source pages. Every answer shows time to first token, total time, tokens, cost, retrieval time, and the provider that served it. Speak a question (record → speech-to-text → answer) and play answers through any speech model. |
+| **Chat** | Pick any registered reasoning model. Each question searches `vercel-docs` once, then the model streams an answer with `[n]` citations linked to the source pages. Every answer shows time to first token, total time, tokens, cost, retrieval time, and the provider that served it. Speak a question (record → speech-to-text → answer) and play answers through any speech model. While a reply is spoken, Pause, Stop, and Speed (0.75–2×) appear above the composer. Only one reply speaks at a time: asking or recording a new question stops it. |
 | **Compare** | Pick up to four models. Retrieval runs once and every model receives the identical system prompt, passages, and token limit, concurrently. Answers appear side by side with a summary table that highlights the best latency and cost. A spoken question is transcribed by every speech-to-text model, so you can compare transcripts of the same recording. Text answers are read by the same speech model and voice. Add up to four **voice models** (GPT Realtime, Gemini Live, Grok Voice, ElevenLabs via AI Gateway): each gets the same retrieved passages and answers in its own voice, with time to first audio, total time, and answer length. A spoken question is sent to every voice model as the same recording. |
 | **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. When it cannot answer, or a question stays unresolved, the voice agent offers a person and points to **Talk to a person** below the conversation. |
 | **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
 | **Evals** | The latest saved run of each offline suite: retrieval strategies (Recall@k, MRR), answer quality on the golden set (per model and judge, plus judge agreement), and speech-to-text word error rate. See [Offline evals](#offline-evals). |
+| **Dashboard** | Live operations over 7, 14, or 30 UTC days: retrieval p95, first-response p95, turn success, Gateway errors, session outcomes, and the pilot scorecard. See [Vercel custom metrics](#vercel-custom-metrics). |
+| **Task outcomes** | How often users say the assistant solved their task in chat and voice, over the last days in this deployment environment, with one row per task. |
 
 Realtime voice is the landing view. **Dashboard**, **Results**, **Compare**, **Evals**, and **Task outcomes** are grouped under **Admin**. Routes: `/realtime`, `/chat`, `/admin` (`/admin?view=dashboard|results|compare|evals|task-outcomes`). Older `/?view=` links redirect.
+
+### How a voice question is answered
+
+1. The browser asks the server for a credential that is valid for 60 seconds (`/api/session/gateway` for AI Gateway voices, `/api/session` for direct OpenAI).
+2. It connects straight to the voice model (WebSocket through AI Gateway, or WebRTC to OpenAI) and streams the microphone.
+3. When the caller asks something, the model calls the `searchVercelDocs` tool. The browser runs it against `/api/docs/search`, which runs one hybrid Elasticsearch query and returns the top 10 pages.
+4. The browser hands the pages back to the model, which speaks a grounded answer. The transcript shows the answer with links to the source pages.
+5. The browser reports timings, token counts, and tool names (never audio) to `/api/telemetry`.
+
+[docs/architecture.md](docs/architecture.md) has the sequence diagram, the code map, and the caching/ISR notes.
 
 ### Grading answers against the Vercel docs
 
@@ -73,6 +85,11 @@ Configure server-side variables in an untracked `.env.local`. Never put keys in 
 | `NEXT_PUBLIC_SUPPORT_URL` | Optional. HTTPS page for **Talk to a person**, default `https://vercel.com/help` |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | Optional. Recipient for **Send an email** (also copies the conversation to the clipboard in case no mail app opens); unset replaces it with **Copy conversation for support**, which copies the conversation and opens the support page |
 | `NEXT_PUBLIC_SUPPORT_PHONE` | Optional. When set, **Talk to a person** becomes a `tel:` link |
+| `TELEMETRY_CAPTURE_FULL_CONTENT` | Optional. `true` records prompts, transcripts, and spoken text on spans; off by default |
+| `ENABLE_OTEL` | Optional. `false` turns off the server OpenTelemetry SDK. It starts on Vercel, or locally when `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | Optional. Also send spans, metrics, and logs to an OTLP collector such as Elastic |
+| `TELEMETRY_SAMPLING_RATE` | Optional. Share of per-event browser telemetry turned into spans, default `1.0` |
+| `METRICS_EVAL_TOKEN` | Optional. Shared secret that lets eval scripts publish scores to `/api/telemetry` |
 
 ```sh
 npm run dev
@@ -91,8 +108,14 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 | `POST /api/session`, `POST /api/session/gateway?agent=` | Short-lived realtime credentials (direct OpenAI / AI Gateway) |
 | `POST /api/evaluate` | `{ question, answer, kind: "text" \| "voice", model, judge?, documents, reference? }` → grade: verdict, 1–5 scores, 0–100 quality, unsupported claims, missed points, and which sources were checked live. `judge` is any answering model or a judge-only model; `reference: { facts, shouldDecline }` (golden set) adds `factCoverage` |
 | `POST /api/outcomes` | `{ sessionId, surface, event: "rating" \| "answer_feedback" \| "escalation" \| "outcome", value, model, questions }` → 204; records a `zeit.outcome` span |
+| `POST /api/telemetry` | Browser telemetry: realtime turn traces, metric samples, and tool calls → spans and custom metrics. Also accepts eval scores with `METRICS_EVAL_TOKEN` |
+| `POST /api/task-results` | Saves one task snapshot (mode, model, outcome, timings; no conversation text) to `zeit-docs-task-results` → 204 |
+| `GET /api/admin/dashboard?days=7\|14\|30` | Aggregates for the Dashboard view from `zeit-docs-dashboard` |
+| `POST /api/admin/task-results` | Paged task report for the Task outcomes view |
 
-Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session; without it (for example the EDOT `--require` build), each turn is its own trace, correlated by `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
+Every response is `Cache-Control: private, no-store`. The demo login always guards the session, chat, voice, evaluate, outcomes, task-results, and telemetry routes. `/api/docs/search` and `/api/admin/*` are guarded only while `DEMO_PASSWORD_ENABLED` is not `false`.
+
+Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session. Each turn also carries `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
 
 ## Vercel custom metrics
 
@@ -123,7 +146,7 @@ Three suites with fixed inputs and known answers, for checking a retrieval, prom
 
 | Suite | Command | Measures |
 | --- | --- | --- |
-| Retrieval | `node --env-file=.env.local scripts/vercel-docs-eval.mjs --save` | Recall@1/5/10 and MRR for 10 search strategies over 50 labeled questions ([scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json)). Needs Elasticsearch credentials only. |
+| Retrieval | `node --env-file=.env.local scripts/vercel-docs-eval.mjs --save` | Recall@1/5/10 and MRR for 9 search strategies over 50 labeled questions ([scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json)). Needs Elasticsearch credentials only. |
 | Answer quality | `node --env-file=.env.local scripts/answer-golden-eval.mjs --models openai/gpt-4.1-mini,google/gemini-2.5-flash --save` | 25 golden questions ([scripts/answer-golden.json](scripts/answer-golden.json)) with reference facts taken from the live docs, a follow-up turn, and four questions the docs do not answer. Each answer is graded by every `--judges` model (default GPT-5 mini and Claude Opus 5.5) against the live pages and the reference facts: mean quality, correct rate, reference-fact coverage, declines when it should, false declines, retrieval hit rate, and judge agreement. |
 | Speech-to-text | `node --env-file=.env.local scripts/voice-wer-eval.mjs --synthesize --save` | Speaks each utterance in [scripts/voice-wer-references.json](scripts/voice-wer-references.json) with every `--voices` speech model, transcribes it with every `--stt` model, and reports WER, exact-match rate, and domain-term recall per model and voice. `--samples-out` keeps the labeled transcripts. Synthetic speech is clean, so its WER is a floor; add an `audio` path to a reference to use a real recording. |
 
@@ -143,7 +166,7 @@ node --test tests/*.test.cjs
 npm run build
 ```
 
-Unit tests mock AI Gateway and Elasticsearch. They cover retrieval request shape, retrieve-once fan-out, per-model error isolation, voice validation, realtime transport, answer grading, outcome and escalation rules, and access control. For live checks against a running server or deployment:
+Unit tests (`tests/*.test.cjs`, Node's built-in runner) mock AI Gateway, OpenAI, and Elasticsearch. They cover the demo access gate, credential minting for both voice routes, the realtime response coordinator (interruptions, parallel tool calls, one continuation per turn), the WebRTC microphone gate and playback drain, Gateway transport replay and errors, retrieval request shape and failures, per-model error isolation in chat, outcome and task-result rules, and telemetry redaction. For live checks against a running server or deployment:
 
 ```sh
 node --env-file=.env.local scripts/check-demo.mjs https://vercel-docs-voice-agent.vercel.app --models
@@ -157,10 +180,14 @@ Check every AI Gateway realtime voice model end to end (token → WebSocket → 
 node scripts/check-realtime.mjs https://vercel-docs-voice-agent.vercel.app
 ```
 
-Neither script uses a microphone. To check capture and playback, open **Realtime voice** in a browser, select **Connect**, and ask “How do I configure provider fallbacks in AI Gateway?”. Local Gateway realtime sessions need `AI_GATEWAY_REALTIME_API_KEY` (or `AI_GATEWAY_API_KEY`) in `.env.local`. Without one, `/api/session/gateway` returns 503 and only the direct OpenAI route connects.
+Neither script uses a microphone. To check capture and playback, open `/realtime` in a browser, select **Connect**, and ask “How do I configure provider fallbacks in AI Gateway?”. Local Gateway realtime sessions need `AI_GATEWAY_REALTIME_API_KEY` (or `AI_GATEWAY_API_KEY`) in `.env.local`. Without one, `/api/session/gateway` returns 503 and only the direct OpenAI route connects.
 
 ## Deployment
 
 The Vercel project `vercel-docs-voice-agent` deploys `main` to production at <https://vercel-docs-voice-agent.vercel.app>. Set the variables above per environment; `NEXT_PUBLIC_*` values need a rebuild. A Vercel **Ready** state means the build succeeded, not that model or Elasticsearch calls work. Run the live checker after each deploy.
 
-See [architecture](architecture.md) for the request flows.
+The `vercel-docs` index is built offline by `node --env-file=.env.local scripts/vercel-docs-index.mjs index` from Vercel's `llms-full.txt`; the app only reads it.
+
+**Caching and ISR:** `/realtime`, `/chat`, and `/admin` are static shells but served `private, no-store` so the demo login cannot be bypassed by a CDN copy; `/` only redirects, and every API response is per user or carries a 60-second credential. ISR would only regenerate identical HTML. Model providers already cache the repeated prompt prefix (`gen_ai.usage.cached_tokens`). The candidate is caching retrieval results with `use cache` + `cacheTag`; see [docs/architecture.md](docs/architecture.md#caching-and-isr).
+
+See [architecture](docs/architecture.md) for the request flows.

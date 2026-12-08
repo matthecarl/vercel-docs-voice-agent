@@ -34,8 +34,6 @@ export interface AgentConfig {
     downstreamAgents?: AgentConfig[] | { name: string; publicDescription: string }[]
 }
 
-export type AllAgentConfigsType = Record<string, AgentConfig[]>
-
 export interface TranscriptItem {
     itemId: string
     type: "MESSAGE" | "BREADCRUMB"
@@ -47,16 +45,6 @@ export interface TranscriptItem {
     createdAtMs: number
     status: "IN_PROGRESS" | "DONE"
     isHidden: boolean
-}
-
-export interface Log {
-    id: number
-    timestamp: string
-    direction: string
-    eventName: string
-    data: any
-    expanded: boolean
-    type: string
 }
 
 /**
@@ -129,8 +117,7 @@ export interface LoggedEvent {
 export interface UseRealtimeConnectionProps {
     selectedAgentName: string
     setSelectedAgentName: (name: string) => void
-    selectedAgentConfigSet: AgentConfig[] | null
-    autoConnect?: boolean
+    selectedAgentConfigSet: AgentConfig[]
     onTaskTurnStart?: (model: string, startedAt: number) => void
     onTaskTurnEnd?: (model: string, producedAnswer: boolean, completedAt?: number) => void
 }
@@ -139,9 +126,8 @@ export interface UseRealtimeConnectionProps {
  * Props for the useHandleServerEvent hook
  */
 export interface UseHandleServerEventParams {
-    setSessionStatus: (status: SessionStatus) => void
     selectedAgentName: string
-    selectedAgentConfigSet: AgentConfig[] | null
+    selectedAgentConfigSet: AgentConfig[]
     sendClientEvent: (eventObj: any, eventNameSuffix?: string) => void
     setSelectedAgentName: (name: string) => void
     switchVoiceAgent?: (name: string, context: VoiceHandoffContext) => boolean
@@ -176,7 +162,6 @@ export interface TokenUsage {
 export type AudioDancerComponentProps = {
     localStream: MediaStream | null
     remoteStream: MediaStream | null
-    isMobile?: boolean
 }
 
 export interface ClientTelemetryEnvelope {

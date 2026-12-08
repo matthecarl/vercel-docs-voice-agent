@@ -38,7 +38,6 @@ export function useRealtimeConnection({
     selectedAgentName,
     setSelectedAgentName,
     selectedAgentConfigSet,
-    autoConnect = true,
     onTaskTurnStart,
     onTaskTurnEnd,
 }: UseRealtimeConnectionProps) {
@@ -51,8 +50,6 @@ export function useRealtimeConnection({
     const initializedAgentRef = useRef<string | null>(null)
     const handoffConfiguredAgentRef = useRef<string | null>(null)
     const configuredPTTRef = useRef<boolean | null>(null)
-    const autoConnectAttemptedRef = useRef(false)
-    const deliberatelyDisconnectedRef = useRef(false)
     const responseCoordinatorRef = useRef<RealtimeResponseCoordinator | null>(null)
     const directPlaybackRef = useRef({
         active: new Set<string>(),
@@ -111,7 +108,6 @@ export function useRealtimeConnection({
 
     // Set up the server event handler
     const handleServerEventRef = useHandleServerEvent({
-        setSessionStatus,
         selectedAgentName,
         selectedAgentConfigSet,
         sendClientEvent,
@@ -191,7 +187,7 @@ export function useRealtimeConnection({
     }
 
     function selectVoiceAgent(agent: string) {
-        if (agent === selectedAgentName || !selectedAgentConfigSet?.some((candidate) => candidate.name === agent)) return
+        if (agent === selectedAgentName || !selectedAgentConfigSet.some((candidate) => candidate.name === agent)) return
         handoffRef.current = null
         queueVoiceSwitch(() => setSelectedAgentName(agent))
     }
@@ -380,7 +376,6 @@ export function useRealtimeConnection({
         traceRef.current = voiceTrace
         modelRef.current = route?.model
         if (handoffRef.current?.agent !== agentName) handoffRef.current = null
-        autoConnectAttemptedRef.current = true
         const controller = new AbortController()
         connectionAbortRef.current = controller
         let switchOutcome: "connected" | "failed" | undefined
@@ -562,7 +557,7 @@ export function useRealtimeConnection({
 
         try {
             if (route?.transport === "gateway") {
-                const agent = selectedAgentConfigSet?.find((candidate) => candidate.name === agentName)
+                const agent = selectedAgentConfigSet.find((candidate) => candidate.name === agentName)
                 if (!agent) throw new Error("Select a specialist and try again.")
                 reportStage("requesting_microphone")
                 const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -736,12 +731,10 @@ export function useRealtimeConnection({
     // Toggle connection function
     const onToggleConnection = () => {
         if (sessionStatus === "CONNECTED" || sessionStatus === "CONNECTING" || connectionAbortRef.current) {
-            deliberatelyDisconnectedRef.current = true
             handoffRef.current = null
             disconnectFromRealtime()
             setSessionStatus("DISCONNECTED")
         } else {
-            deliberatelyDisconnectedRef.current = false
             connectToRealtime()
         }
     }
@@ -800,10 +793,10 @@ export function useRealtimeConnection({
     const updateSession = (shouldTriggerResponse: boolean = false, agentName = selectedAgentName) => {
         console.log(`[SESSION] updateSession with agent: ${selectedAgentName}, trigger: ${shouldTriggerResponse}`)
 
-        const currentAgent = selectedAgentConfigSet?.find((a) => a.name === agentName)
+        const currentAgent = selectedAgentConfigSet.find((a) => a.name === agentName)
         if (!currentAgent) {
             console.error(`[SESSION] Cannot find agent config for ${selectedAgentName}`)
-            console.log(`[SESSION] Available agents: ${selectedAgentConfigSet?.map((a) => a.name).join(", ")}`)
+            console.log(`[SESSION] Available agents: ${selectedAgentConfigSet.map((a) => a.name).join(", ")}`)
             return
         }
 
@@ -1021,19 +1014,6 @@ export function useRealtimeConnection({
         }
     }, [isAudioPlaybackEnabled, remoteStream, sessionStatus])
 
-    // Defer until mount effects and agent settings settle. StrictMode
-    // cancels its first scheduled attempt before starting the replayed effect.
-    useEffect(() => {
-        if (!autoConnect) return
-        if (!selectedAgentConfigSet?.some((agent) => agent.name === selectedAgentName) || sessionStatus !== "DISCONNECTED") return
-        if (autoConnectAttemptedRef.current || deliberatelyDisconnectedRef.current) return
-        const timer = setTimeout(() => {
-            if (autoConnectAttemptedRef.current || deliberatelyDisconnectedRef.current || connectionAbortRef.current) return
-            void connectToRealtime()
-        }, 0)
-        return () => clearTimeout(timer)
-    }, [autoConnect, selectedAgentName, selectedAgentConfigSet, sessionStatus])
-
     // Release media on unmount; a cancelled startup never becomes a retry loop.
     useEffect(() => () => {
         if (pendingSwitchRef.current) clearTimeout(pendingSwitchRef.current.timer)
@@ -1066,7 +1046,7 @@ export function useRealtimeConnection({
 
     // Configure once per agent/PTT change. A handoff continues from the tool output instead of injecting "hi".
     useEffect(() => {
-        if (sessionStatus !== "CONNECTED" || !selectedAgentConfigSet || !selectedAgentName) return
+        if (sessionStatus !== "CONNECTED" || !selectedAgentName) return
         if (requiresNewVoiceConnection(selectedAgentName)) {
             if (handoffRef.current?.agent !== selectedAgentName) handoffRef.current = null
             const fromAgent = routeAgentRef.current

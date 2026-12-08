@@ -56,11 +56,7 @@ export const VOICE_ROUTES = {
 
 type DefinedRoute = (typeof VOICE_ROUTES)[keyof typeof VOICE_ROUTES]
 export type VoiceRoute = DefinedRoute & Pick<VoiceRouteConfig, "voice" | "turnDetection">
-export type GatewayVoiceRoute = Extract<VoiceRoute, { transport: "gateway" }>
 export type VoiceProfileId = keyof typeof VOICE_ROUTES
-
-export const DEFAULT_VOICE_PROFILE: VoiceProfileId = "openai"
-export const DIRECT_VOICE_PROFILE: VoiceProfileId = "openai-direct"
 
 export function getVoiceRoute(agent: string | null | undefined): VoiceRoute | undefined {
     if (!agent || !Object.hasOwn(VOICE_ROUTES, agent)) return undefined

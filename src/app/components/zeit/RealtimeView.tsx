@@ -253,7 +253,6 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
         selectedAgentName,
         setSelectedAgentName,
         selectedAgentConfigSet,
-        autoConnect: false,
         onTaskTurnStart: startTaskTurn,
         onTaskTurnEnd: endTaskTurn,
     })
