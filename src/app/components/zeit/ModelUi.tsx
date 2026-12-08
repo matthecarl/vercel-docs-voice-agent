@@ -373,6 +373,11 @@ export function SpeakButton({
         setError(null)
         try {
             const speech = await synthesizeSpeech(text, model, voice || undefined)
+            // A newer play() owns playback: drop this audio so it cannot replace what is playing.
+            if (playback.current && playback.current !== request) {
+                URL.revokeObjectURL(speech.url)
+                return
+            }
             if (playback.current === request) pendingPlay.current = playAudio
             setResult({ ...speech, key })
         } catch (failure) {
@@ -381,7 +386,8 @@ export function SpeakButton({
             releaseSpeech(owner)
             setError(failure instanceof Error ? failure.message : "Speech generation failed.")
         } finally {
-            setLoading(false)
+            // Leave the spinner to a newer request that is still generating.
+            if (!playback.current || playback.current === request) setLoading(false)
         }
     }
 
