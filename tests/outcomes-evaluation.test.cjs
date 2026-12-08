@@ -31,6 +31,15 @@ test("non-answers are detected from retrieval and the answer's opening only", ()
     assert.equal(looksUnanswered(late, 5), false, "a caveat after a real answer is not a non-answer")
 })
 
+test("spoken non-answers count a docs search that found nothing, not a turn without a search", () => {
+    const { looksUnansweredVoice } = outcomes
+    assert.equal(looksUnansweredVoice("You can set that in Project Settings.", 0), true, "search found nothing")
+    assert.equal(looksUnansweredVoice("I couldn't find that in the Vercel docs. Would you like to talk to a person?", 4), true)
+    assert.equal(looksUnansweredVoice("The docs don't cover SAML for Hobby teams.", null), true, "no new search, but says the docs miss it")
+    assert.equal(looksUnansweredVoice("Hi! What can I help you with on Vercel today?", null), false, "a greeting without a search")
+    assert.equal(looksUnansweredVoice("Add it under Project Settings, Environment Variables.", 3), false)
+})
+
 test("session outcomes rank escalation, then rating, then answer feedback", () => {
     const { sessionOutcome } = outcomes
     const ok = { unanswered: false }

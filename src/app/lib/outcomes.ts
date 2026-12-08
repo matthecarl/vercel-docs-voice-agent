@@ -85,6 +85,15 @@ export function looksUnanswered(answer: string, retrievedDocuments: number): boo
     return UNANSWERED_PATTERNS.some((pattern) => pattern.test(opening))
 }
 
+/**
+ * The same check for a spoken answer. `documents` is null when the voice model
+ * answered without a new docs search (a greeting, a follow-up on earlier
+ * results): then only its words count, not the missing search.
+ */
+export function looksUnansweredVoice(answer: string, documents: number | null): boolean {
+    return documents === 0 || looksUnanswered(answer, 1)
+}
+
 export interface TurnSignal {
     /** The answer failed, was empty, or said the docs do not answer the question. */
     unanswered: boolean
