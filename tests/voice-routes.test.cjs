@@ -73,3 +73,10 @@ test("invalid or mismatched token responses fail closed without exposing raw cre
     assert.equal(denied.status, 503)
     assert.doesNotMatch(await denied.text(), /synthetic server credential/)
 })
+
+test("the Realtime tab starts on the direct WebRTC route", () => {
+    const route = registry.getVoiceRoute(registry.DEFAULT_VOICE_PROFILE)
+    assert.equal(registry.DEFAULT_VOICE_PROFILE, "openai-direct")
+    assert.equal(route.transport, "direct")
+    assert.equal(route.label, "GPT Realtime 2.1 mini (direct WebRTC)")
+})
