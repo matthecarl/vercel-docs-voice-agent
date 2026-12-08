@@ -1,6 +1,16 @@
 "use client"
 
 import { startTurnMetrics } from "@/app/lib/client/turn-metrics"
+import {
+    PLAYBACK_RATES,
+    claimSpeech,
+    releaseSpeech,
+    setSpeechRate,
+    speechRate,
+    stopSpeech,
+    toggleSpeechPause,
+    useSpeechPlayback,
+} from "@/app/lib/client/speechPlayback"
 
 import React, { useEffect, useRef, useState } from "react"
 import ReactMarkdown from "react-markdown"
@@ -297,10 +307,13 @@ export function SpeakButton({
     const [loading, setLoading] = useState(false)
     const [result, setResult] = useState<(SpeechResult & { key: string }) | null>(null)
     const [error, setError] = useState<string | null>(null)
-    const [playing, setPlaying] = useState(false)
     const audioRef = useRef<HTMLAudioElement | null>(null)
     const autoPlayedRef = useRef(false)
     const playback = useRef<{ timer: ReturnType<typeof setTimeout>; metric: ReturnType<typeof startTurnMetrics> } | null>(null)
+    const [owner] = useState(() => Symbol("speech"))
+    // Set when new audio arrives; run once React has mounted its <audio> element.
+    const pendingPlay = useRef<(() => void) | null>(null)
+    const speaking = useSpeechPlayback().owner === owner
 
     function finishPlayback(outcome: Parameters<ReturnType<typeof startTurnMetrics>["finish"]>[0]) {
         if (!playback.current) return
@@ -309,28 +322,47 @@ export function SpeakButton({
         playback.current = null
     }
 
-    useEffect(() => () => finishPlayback("cancelled"), [])
+    /** Stop this answer now, including audio still being generated, and rewind for the next play. */
+    function stop() {
+        const audio = audioRef.current
+        if (audio) {
+            audio.pause()
+            audio.currentTime = 0
+        }
+        finishPlayback("cancelled")
+        releaseSpeech(owner)
+    }
+
+    useEffect(() => () => {
+        finishPlayback("cancelled")
+        releaseSpeech(owner)
+        // React's development remount runs this cleanup; let the remounted button autoplay again.
+        autoPlayedRef.current = false
+    }, [])
     // Audio is cached per model, voice and text; changing any of them generates new audio.
     const key = `${model}|${voice}|${text}`
     const current = result?.key === key ? result : null
 
     async function play(automatic = false) {
         finishPlayback("cancelled")
+        // Only one answer speaks at a time: this stops any other answer that is playing.
+        claimSpeech(owner, { stop, audio: () => audioRef.current })
         const mode = automatic ? (recordedAt === undefined ? "auto_tts" : "recorded_auto_tts") : "manual_tts"
         const metric = startTurnMetrics(model, surface, mode, automatic ? recordedAt : undefined)
         const request = { metric, timer: setTimeout(() => finishPlayback("timeout"), 120_000) }
         playback.current = request
+        const fail = () => {
+            if (playback.current !== request) return
+            finishPlayback("playback_error")
+            releaseSpeech(owner)
+        }
         const playAudio = () => {
             if (playback.current !== request) return
             const audio = audioRef.current
-            if (!audio) {
-                finishPlayback("playback_error")
-                return
-            }
+            if (!audio) return fail()
             audio.currentTime = 0
-            void audio.play().catch(() => {
-                if (playback.current === request) finishPlayback("playback_error")
-            })
+            audio.playbackRate = speechRate()
+            void audio.play().catch(fail)
         }
         if (current) {
             if (!audioRef.current?.paused) metric.firstResponse()
@@ -341,25 +373,16 @@ export function SpeakButton({
         setError(null)
         try {
             const speech = await synthesizeSpeech(text, model, voice || undefined)
+            if (playback.current === request) pendingPlay.current = playAudio
             setResult({ ...speech, key })
-            requestAnimationFrame(playAudio)
         } catch (failure) {
-            if (playback.current === request) finishPlayback("error")
+            if (playback.current !== request) return
+            finishPlayback("error")
+            releaseSpeech(owner)
             setError(failure instanceof Error ? failure.message : "Speech generation failed.")
         } finally {
             setLoading(false)
         }
-    }
-
-    /** Stop speaking now and rewind, so the next click plays from the start. */
-    function stop() {
-        const audio = audioRef.current
-        if (audio) {
-            audio.pause()
-            audio.currentTime = 0
-        }
-        setPlaying(false)
-        finishPlayback("cancelled")
     }
 
     useEffect(() => {
@@ -369,6 +392,12 @@ export function SpeakButton({
         }
     }, [autoPlay, text])
 
+    useEffect(() => {
+        const start = pendingPlay.current
+        pendingPlay.current = null
+        start?.()
+    }, [result])
+
     useEffect(() => () => {
         if (result) URL.revokeObjectURL(result.url)
     }, [result])
@@ -376,15 +405,14 @@ export function SpeakButton({
     const speech = getSpeechModel(model)
     return (
         <div className="voice-line">
-            {playing ? (
-                <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={stop}>
-                    Stop
-                </button>
-            ) : (
-                <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={() => void play()} disabled={loading || !text.trim()}>
-                    {loading ? "Generating audio…" : current ? "Play again" : "Listen"}
-                </button>
-            )}
+            <button
+                type="button"
+                className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs"
+                onClick={() => (speaking ? stop() : void play())}
+                disabled={(loading && !speaking) || !text.trim()}
+            >
+                {speaking ? (loading ? "Generating audio… · Stop" : "Stop") : loading ? "Generating audio…" : current ? "Play again" : "Listen"}
+            </button>
             <span>
                 {speech ? `${PROVIDERS[speech.provider].label} · ${speech.label}` : model}
                 {voice ? ` · ${speech?.voices.find((candidate) => candidate.id === voice)?.label ?? voice}` : ""}
@@ -395,18 +423,41 @@ export function SpeakButton({
                 ref={audioRef}
                 src={current.url}
                 className="hidden"
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
                 onPlaying={() => playback.current?.metric.firstResponse()}
                 onEnded={() => {
-                    setPlaying(false)
                     finishPlayback("success")
+                    releaseSpeech(owner)
                 }}
                 onError={() => {
-                    setPlaying(false)
                     finishPlayback("playback_error")
+                    releaseSpeech(owner)
                 }}
             />}
+        </div>
+    )
+}
+
+/** Pause, stop, and speed for whichever answer is speaking. Renders nothing while silent. */
+export function SpeechControls() {
+    const { owner, paused, rate } = useSpeechPlayback()
+    if (!owner) return null
+    return (
+        <div className="speech-controls" role="group" aria-label="Spoken reply">
+            <span className="speech-controls-label" role="status">{paused ? "Reply paused" : "Speaking reply"}</span>
+            <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={toggleSpeechPause}>
+                {paused ? "Resume" : "Pause"}
+            </button>
+            <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={stopSpeech}>
+                Stop
+            </button>
+            <label className="speech-controls-rate">
+                <span>Speed</span>
+                <select className="select !min-h-[30px] !py-0 text-xs" value={rate} onChange={(event) => setSpeechRate(Number(event.target.value))}>
+                    {PLAYBACK_RATES.map((value) => (
+                        <option key={value} value={value}>{value}×</option>
+                    ))}
+                </select>
+            </label>
         </div>
     )
 }
@@ -445,6 +496,8 @@ export function RecordButton({ onRecorded, disabled, label = "Speak" }: { onReco
         setError(null)
         if (state === "recording") return stop()
         if (state !== "idle") return
+        // A new spoken question replaces the reply being spoken, and the microphone must not hear it.
+        stopSpeech()
         try {
             const recorder = new UtteranceRecorder()
             recorderRef.current = recorder
