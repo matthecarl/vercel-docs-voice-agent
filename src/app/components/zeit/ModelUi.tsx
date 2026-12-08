@@ -138,13 +138,11 @@ export function SpeechModelSelect({
     model,
     voice,
     onChange,
-    disabled,
 }: {
     id: string
     model: string
     voice: string
     onChange: (model: string, voice: string) => void
-    disabled?: boolean
 }) {
     const selected = getSpeechModel(model)
     return (
@@ -153,7 +151,6 @@ export function SpeechModelSelect({
                 id={id}
                 className="select"
                 value={model}
-                disabled={disabled}
                 onChange={(event) => onChange(event.target.value, getSpeechModel(event.target.value)?.voices[0]?.id ?? "")}
             >
                 {SPEECH_MODELS.map((candidate) => (
@@ -167,7 +164,7 @@ export function SpeechModelSelect({
                 aria-label="Voice"
                 className="select"
                 value={voice}
-                disabled={disabled || !selected?.voices.length}
+                disabled={!selected?.voices.length}
                 onChange={(event) => onChange(model, event.target.value)}
             >
                 {selected?.voices.length ? (

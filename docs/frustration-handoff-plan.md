@@ -249,7 +249,7 @@ Extend the "Offer a person" rule: when the caller asks for a person, curses at t
   - A timeout falls back correctly.
   - Content is kept off telemetry unless opted in.
 - **`/api/outcomes`:** accepts `escalation_offer` and `feedback` with known values and rejects unknown ones.
-- **Tone fixture:** about 40 labeled lines, covering happy profanity, angry profanity, sarcasm with no curse words, polite but frustrated, and neutral questions. Unit tests check the local layer against it. A manual script, `scripts/eval-tone.mjs`, runs it against the real model (paid) and prints precision and recall for "escalate".
+- **Tone fixture:** about 40 labeled lines, covering happy profanity, angry profanity, sarcasm with no curse words, polite but frustrated, and neutral questions. Unit tests check the local layer against it. A manual script, `scripts/tone-eval.mjs`, runs it against the real model (paid) and prints precision and recall for "escalate".
 
 ## Build order
 
@@ -277,7 +277,7 @@ Extend the "Offer a person" rule: when the caller asks for a person, curses at t
 - `src/app/agentConfigs/zeitDocs.ts`: prompt line
 - `src/app/lib/client/zeit.ts` and `src/app/api/outcomes/route.ts`: new events
 - `tests/outcomes-evaluation.test.cjs` and a new `tests/tone-feedback.test.cjs`
-- `scripts/eval-tone.mjs` (new, manual and paid)
+- `scripts/tone-eval.mjs` (new, manual and paid)
 
 ## Validation
 

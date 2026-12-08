@@ -74,6 +74,11 @@ await check("homepage", "/", "GET", async (response) => {
     await response.body?.cancel()
 })
 
+await check("eve chat agent", "/eve/v1/health", "GET", async (response) => {
+    const data = await response.json()
+    if (data?.ok !== true || data.status !== "ready") throw new Error("Agent not ready")
+})
+
 await check("realtime session", "/api/session", "POST", async (response) => {
     const data = await response.json()
     if (

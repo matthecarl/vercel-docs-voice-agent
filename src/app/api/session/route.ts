@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server"
 import { context, trace, SpanKind, SpanStatusCode } from "@opentelemetry/api"
-// Define the attributes locally to avoid import issues
-const ATTR_GEN_AI_OPERATION_NAME = "gen_ai.operation.name"
-const ATTR_GEN_AI_SYSTEM = "gen_ai.system"
-const ATTR_GEN_AI_REQUEST_MODEL = "gen_ai.request.model"
+import { VOICE_ROUTES } from "@/app/lib/voice-routes"
+
 const unavailable = "OpenAI Realtime is temporarily unavailable."
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
 
@@ -11,7 +9,7 @@ const headers = { "Cache-Control": "private, no-store, max-age=0" }
 const tracer = trace.getTracer("openai-realtime-server")
 
 export async function POST(request: Request) {
-    const model = process.env.OPENAI_REALTIME_MODEL || "gpt-realtime-2.1-mini"
+    const model = process.env.OPENAI_REALTIME_MODEL || VOICE_ROUTES["openai-direct"].model
     if (!process.env.OPENAI_API_KEY) {
         return NextResponse.json({ error: "OpenAI Realtime is not configured." }, { status: 503, headers })
     }
@@ -19,9 +17,9 @@ export async function POST(request: Request) {
     const span = tracer.startSpan("openai.realtime.session.create", {
         kind: SpanKind.CLIENT,
         attributes: {
-            [ATTR_GEN_AI_OPERATION_NAME]: "session_create",
-            [ATTR_GEN_AI_SYSTEM]: "openai",
-            [ATTR_GEN_AI_REQUEST_MODEL]: model,
+            "gen_ai.operation.name": "session_create",
+            "gen_ai.system": "openai",
+            "gen_ai.request.model": model,
             "http.method": "POST",
             "http.url": "https://api.openai.com/v1/realtime/client_secrets",
         },

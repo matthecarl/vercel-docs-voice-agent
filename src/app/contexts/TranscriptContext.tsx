@@ -1,7 +1,6 @@
 "use client"
 
 import React, { createContext, useContext, useState, FC, PropsWithChildren } from "react"
-import { v4 as uuidv4 } from "uuid"
 import { TranscriptItem } from "@/app/types"
 
 type TranscriptContextValue = {
@@ -90,7 +89,7 @@ export const TranscriptProvider: FC<PropsWithChildren> = ({ children }) => {
         setTranscriptItems((prev) => [
             ...prev,
             {
-                itemId: `breadcrumb-${uuidv4()}`,
+                itemId: `breadcrumb-${crypto.randomUUID()}`,
                 type: "BREADCRUMB",
                 title,
                 data,

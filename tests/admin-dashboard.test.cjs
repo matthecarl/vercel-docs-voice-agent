@@ -32,16 +32,20 @@ function storageFixture(aggregations = {}, createIndex = async () => ({})) {
         search: async (request) => { calls.search.push(request); return { aggregations } },
         update: async (request) => { if (!untraced()) calls.traced.push("update"); calls.update.push(request) },
     }
+    const env = { ELASTICSEARCH_CAPSTONE_URL: "https://search.example", ELASTICSEARCH_CAPSTONE_API_KEY: "test-only", VERCEL_ENV: "preview" }
+    const console_ = { ...console, warn: (...args) => calls.warnings.push(args.join(" ")) }
+    const elasticsearch = { Client: class { constructor() { return client } }, errors: { ResponseError } }
     const store = load("src/app/lib/server/dashboard-store.ts", {
         dependencies: {
-            "@elastic/elasticsearch": { Client: class { constructor() { return client } }, errors: { ResponseError } },
+            "@elastic/elasticsearch": elasticsearch,
+            "./elasticsearch": load("src/app/lib/server/elasticsearch.ts", { env, dependencies: { "@elastic/elasticsearch": elasticsearch }, globals: { console: console_ } }),
             "@vercel/functions": { waitUntil: (work) => calls.waited.push(work) },
             "@opentelemetry/api": otel.api,
             "@opentelemetry/core": otel.core,
             "@/app/lib/dashboard": dashboard,
         },
-        env: { ELASTICSEARCH_CAPSTONE_URL: "https://search.example", ELASTICSEARCH_CAPSTONE_API_KEY: "test-only", VERCEL_ENV: "preview" },
-        globals: { console: { ...console, warn: (...args) => calls.warnings.push(args.join(" ")) } },
+        env,
+        globals: { console: console_ },
     })
     return { store, calls }
 }

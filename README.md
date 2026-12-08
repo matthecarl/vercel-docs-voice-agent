@@ -8,7 +8,7 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 
 | View | What it does |
 | --- | --- |
-| **Chat** | Pick any registered reasoning model. Each question searches `vercel-docs` once, then the model streams an answer with `[n]` citations linked to the source pages. Every answer shows time to first token, total time, tokens, cost, retrieval time, and the provider that served it. Speak a question (record → speech-to-text → answer) and play answers through any speech model. While a reply is spoken, Pause, Stop, and Speed (0.75–2×) appear above the composer. Only one reply speaks at a time: asking or recording a new question stops it. |
+| **Chat** | Pick any registered reasoning model. Chat runs on an [eve](https://eve.dev) agent: the model searches `vercel-docs` with its `search_docs` tool, then streams an answer with `[n]` citations linked to the source pages. Every answer shows time to first token, total time, tokens, cost, retrieval time, and the provider that served it. Speak a question (record → speech-to-text → answer) and play answers through any speech model. While a reply is spoken, Pause, Stop, and Speed (0.75–2×) appear above the composer. Only one reply speaks at a time: asking or recording a new question stops it. |
 | **Compare** | Pick up to four models. Retrieval runs once and every model receives the identical system prompt, passages, and token limit, concurrently. Answers appear side by side with a summary table that highlights the best latency and cost. A spoken question is transcribed by every speech-to-text model, so you can compare transcripts of the same recording. Text answers are read by the same speech model and voice. Add up to four **voice models** (GPT Realtime, Gemini Live, Grok Voice, ElevenLabs via AI Gateway): each gets the same retrieved passages and answers in its own voice, with time to first audio, total time, and answer length. A spoken question is sent to every voice model as the same recording. |
 | **Realtime voice** | Native speech-to-speech sessions (OpenAI, Gemini, Grok, ElevenLabs via AI Gateway, plus direct OpenAI WebRTC). Each realtime model calls the same `searchVercelDocs` tool against the same index. When it cannot answer, or a question stays unresolved, the voice agent offers a person and points to **Talk to a person** below the conversation. |
 | **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
@@ -25,6 +25,16 @@ Realtime voice is the landing view. **Dashboard**, **Results**, **Compare**, **E
 3. When the caller asks something, the model calls the `searchVercelDocs` tool. The browser runs it against `/api/docs/search`, which runs one hybrid Elasticsearch query and returns the top 10 pages.
 4. The browser hands the pages back to the model, which speaks a grounded answer. The transcript shows the answer with links to the source pages.
 5. The browser reports timings, token counts, and tool names (never audio) to `/api/telemetry`.
+
+### How a chat question is answered
+
+1. The browser sends the question to the eve agent at `/eve/v1` with `useEveAgent` from `eve/react`, passing the selected model as client context.
+2. The agent's channel (`agent/channels/eve.ts`) checks the demo login, validates the model against the registry, and pins it to the session. The model never sees the client context.
+3. The model calls `search_docs` (`agent/tools/search_docs.ts`), which runs the same hybrid query as `/api/docs/search` and returns numbered excerpts. It answers only from them, citing `[n]`.
+4. The conversation lives in the eve session, so follow-ups need no history from the browser. **New conversation** starts a new session. When a model call fails in a way that ends the session, or **Try another model** retries a question, Chat starts a new session that names the old one. The channel reads the old session on the server and seeds the new one with its answered questions, so the conversation carries on without the failed attempt.
+5. The `gateway-usage` hook records latency, outcome, tokens, and cost per model call (`[zeit.usage]` log lines, plus the same `gateway.*` Vercel custom metrics as `/api/chat`).
+
+Compare, the golden-set script, and `check-demo` still use `/api/chat`, which retrieves once and fans out to up to four models. Each model runs as an AI SDK `ToolLoopAgent` with the shared excerpts as its instructions, one step, a 1,500-token output cap, and a 90-second timeout. eve sessions cannot share one retrieval, which a fair comparison needs.
 
 [docs/architecture.md](docs/architecture.md) has the sequence diagram, the code map, and the caching/ISR notes.
 
@@ -72,7 +82,7 @@ Capabilities differ by provider: ElevenLabs has no reasoning model, and xAI spee
 
 ## Local setup
 
-Use Node.js 22 or newer.
+Use Node.js 24 or newer (eve requires it).
 
 ```sh
 npm ci
@@ -84,7 +94,7 @@ Configure server-side variables in an untracked `.env.local`. Never put keys in 
 | --- | --- |
 | `ELASTICSEARCH_CAPSTONE_URL` | Elasticsearch HTTPS endpoint that holds the `vercel-docs` index |
 | `ELASTICSEARCH_CAPSTONE_API_KEY` | API key that can read `vercel-docs` and use its `semantic_text` inference endpoint |
-| `AI_GATEWAY_API_KEY` | AI Gateway key for chat, compare, speech-to-text, and text-to-speech. If unset, `AI_GATEWAY_REALTIME_API_KEY` is used, then Vercel OIDC (`vercel env pull` / deployed functions) |
+| `AI_GATEWAY_API_KEY` | AI Gateway key for chat, compare, speech-to-text, and text-to-speech. If unset, `AI_GATEWAY_REALTIME_API_KEY` is used, then Vercel OIDC (`vercel env pull` / deployed functions). The eve chat agent uses only this key or OIDC |
 | `AI_GATEWAY_REALTIME_API_KEY` | AI Gateway key used to mint short-lived realtime voice tokens |
 | `OPENAI_API_KEY` | OpenAI key for the direct WebRTC realtime route |
 | `OPENAI_REALTIME_MODEL` | Optional. Direct realtime model, default `gpt-realtime-2.1-mini` |
@@ -99,21 +109,21 @@ Configure server-side variables in an untracked `.env.local`. Never put keys in 
 | `TONE_ANALYSIS` | Optional. `off` skips the tone model; the browser's word and pattern check decides instead |
 | `ENABLE_OTEL` | Optional. `false` turns off the server OpenTelemetry SDK. It starts on Vercel, or locally when `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | Optional. Also send spans, metrics, and logs to an OTLP collector such as Elastic |
-| `TELEMETRY_SAMPLING_RATE` | Optional. Share of per-event browser telemetry turned into spans, default `1.0` |
 | `METRICS_EVAL_TOKEN` | Optional. Shared secret that lets eval scripts publish scores to `/api/telemetry` |
 
 ```sh
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Microphone features need localhost or HTTPS.
+Open [http://localhost:3000](http://localhost:3000). Microphone features need localhost or HTTPS. `next dev` also starts the eve agent (`withEve` in `next.config.ts`) and forwards `/eve/v1/*` to it; `npx eve info` checks the agent's tools, channel, and hooks.
 
 ## API
 
 | Route | Purpose |
 | --- | --- |
 | `GET /api/docs/search?q=` | Hybrid search (semantic and BM25, weighted 70/30) of `vercel-docs`; returns ranked documents with titles, URLs, and passages |
-| `POST /api/chat` | `{ models: string[1..4], messages }` → NDJSON stream: `retrieval`, then per-model `start` / `delta` / `done` (metrics) / `error`, then `end` |
+| `/eve/v1/*` | The eve chat agent: sessions, messages, and the event stream used by the Chat view. The agent's own channel checks the demo login |
+| `POST /api/chat` | Compare and the eval scripts. `{ models: string[1..4], messages }` → NDJSON stream: `retrieval`, then per-model `start` / `delta` / `done` (metrics) / `error`, then `end` |
 | `POST /api/voice/transcribe` | Multipart `audio` + `model` → transcript with latency |
 | `POST /api/voice/speech` | `{ model, voice, text }` → MP3 with `X-Zeit-Model`, `X-Zeit-Voice`, and `X-Zeit-Latency-Ms` headers |
 | `POST /api/session`, `POST /api/session/gateway?agent=` | Short-lived realtime credentials (direct OpenAI / AI Gateway) |
@@ -159,8 +169,9 @@ Four suites with fixed inputs and known answers, for checking a retrieval, promp
 
 | Suite | Command | Measures |
 | --- | --- | --- |
+| Chat agent | `npm run eval` | [evals/chat-continuity.eval.ts](evals/chat-continuity.eval.ts) checks that a continued session starts from the earlier session's answered questions only (no model credentials needed). The same 25 golden questions run against the eve agent ([evals/golden.eval.ts](evals/golden.eval.ts)): the turn succeeds, `search_docs` is called, the expected page is retrieved (soft score), and an LLM judge checks the reference facts or the decline. `EVAL_MODEL=<model id>` picks the answering model. Needs AI Gateway and Elasticsearch credentials; `eve eval --strict` fails on judge scores under 0.7. |
 | Retrieval | `node --env-file=.env.local scripts/vercel-docs-eval.mjs --save` | Recall@1/5/10 and MRR for 9 search strategies over 50 labeled questions ([scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json)). Needs Elasticsearch credentials only. |
-| Answer quality | `node --env-file=.env.local scripts/answer-golden-eval.mjs --models openai/gpt-4.1-mini,google/gemini-2.5-flash --save` | 25 golden questions ([scripts/answer-golden.json](scripts/answer-golden.json)) with reference facts taken from the live docs, a follow-up turn, and four questions the docs do not answer. Each answer is graded by every `--judges` model (default GPT-5 mini and Claude Opus 5.5) against the live pages and the reference facts: mean quality, correct rate, reference-fact coverage, declines when it should, false declines, retrieval hit rate, and judge agreement. |
+| Answer quality | `node --env-file=.env.local scripts/answer-golden-eval.mjs --models openai/gpt-4.1-mini,google/gemini-2.5-flash --save` | 25 golden questions ([scripts/answer-golden.json](scripts/answer-golden.json)) with reference facts taken from the live docs, a follow-up turn, and four questions the docs do not answer. Each answer is graded by every `--judges` model (default GPT-5 mini and Claude Opus 5.5) against the live pages and the reference facts: mean quality, correct rate, reference-fact coverage, declines when it should, false declines, retrieval hit rate, and judge agreement. The saved run feeds the Evals tab and the admin **Cost per correct answer** KPI, which `npm run eval` does not produce: it gates one model per run instead of comparing models and judges. |
 | Speech-to-text | `node --env-file=.env.local scripts/voice-wer-eval.mjs --synthesize --save` | Speaks each utterance in [scripts/voice-wer-references.json](scripts/voice-wer-references.json) with every `--voices` speech model, transcribes it with every `--stt` model, and reports WER, exact-match rate, and domain-term recall per model and voice. `--samples-out` keeps the labeled transcripts. Synthetic speech is clean, so its WER is a floor; add an `audio` path to a reference to use a real recording. |
 | Tone | `node --env-file=.env.local scripts/tone-eval.mjs` | Sends 36 labeled questions and feedback messages ([scripts/tone-labels.json](scripts/tone-labels.json)) through `/api/tone` and `/api/feedback` on a running app and reports precision and recall for offering a person, and which layer decided each line. Paid: each feedback line and each question with a cue is one tone-model call. Prints only (no `--save`). |
 
@@ -173,20 +184,20 @@ npm run lint
 ```
 
 ```sh
-node --test tests/*.test.cjs
+npm test
 ```
 
 ```sh
 npm run build
 ```
 
-Unit tests (`tests/*.test.cjs`, Node's built-in runner) mock AI Gateway, OpenAI, and Elasticsearch. They cover the demo access gate, credential minting for both voice routes, the realtime response coordinator (interruptions, parallel tool calls, one continuation per turn), the WebRTC microphone gate and playback drain, Gateway transport replay and errors, retrieval request shape and failures, per-model error isolation in chat, outcome and task-result rules, and telemetry redaction. For live checks against a running server or deployment:
+Unit tests (`tests/*.test.cjs`, Node's built-in runner) mock AI Gateway, OpenAI, and Elasticsearch. They cover the demo access gate, credential minting for both voice routes, the realtime response coordinator (interruptions, parallel tool calls, one continuation per turn), the WebRTC microphone gate and playback drain, Gateway transport replay and errors, retrieval request shape and failures, per-model error isolation in chat, eve chat event handling (turn usage, cost, error classification, citations), outcome and task-result rules, and telemetry redaction. For live checks against a running server or deployment:
 
 ```sh
 node --env-file=.env.local scripts/check-demo.mjs https://vercel-docs-voice-agent.vercel.app --models
 ```
 
-The checker covers the homepage, a realtime token, two `vercel-docs` searches, and, with `--models`, every registered chat, speech, and transcription model. Models marked `requiresCredits` that return `plan_restricted` are reported as `GATED` rather than failures.
+The checker covers the homepage, the eve agent's `/eve/v1/health`, a realtime token, two `vercel-docs` searches, and, with `--models`, every registered chat, speech, and transcription model. Models marked `requiresCredits` that return `plan_restricted` are reported as `GATED` rather than failures.
 
 Check every AI Gateway realtime voice model end to end (token → WebSocket → typed question → `searchVercelDocs` tool call → spoken answer with transcript):
 

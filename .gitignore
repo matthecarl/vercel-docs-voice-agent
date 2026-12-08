@@ -20,6 +20,10 @@
 # production
 /build
 
+# eve agent build output, local traces, and session data
+/.eve/
+/.output/
+
 # misc
 .DS_Store
 *.pem

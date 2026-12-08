@@ -4,19 +4,17 @@ const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
 function fixture(toolLogic = {}) {
-    const sent = [], breadcrumbs = []
-    const telemetry = Object.fromEntries(["recordServerEvent", "recordTokenUsage", "recordToolCall", "recordResponseDoneDetails", "recordFullTranscript", "recordUserTranscript"].map(name => [name, () => {}]))
+    const sent = [], breadcrumbs = [], switches = []
     const api = load("src/app/hooks/useHandleServerEvent.ts", {
         dependencies: {
             react: { useRef: current => ({ current }), useLayoutEffect: (effect) => effect() },
             "@/app/contexts/TranscriptContext": { useTranscript: () => ({ transcriptItems: [], addTranscriptBreadcrumb: (...args) => breadcrumbs.push(args), addTranscriptMessage() {}, updateTranscriptMessage() {}, updateTranscriptItemStatus() {} }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logServerEvent() {} }) },
-            "@/app/lib/client-telemetry": telemetry,
         },
-        globals: { window: {}, localStorage: { getItem: () => "test-user" }, console: { log() {}, warn() {}, error() {} } },
+        globals: { window: {}, console: { log() {}, warn() {}, error() {} } },
     })
-    const handle = api.useHandleServerEvent({ selectedAgentName: "openai", selectedAgentConfigSet: [{ name: "openai", toolLogic, downstreamAgents: [{ name: "gemini" }] }, { name: "gemini" }], sendClientEvent: event => sent.push(event), setSelectedAgentName() {} }).current
-    return { handle, sent, breadcrumbs }
+    const handle = api.useHandleServerEvent({ selectedAgentName: "openai", selectedAgentConfigSet: [{ name: "openai", toolLogic, downstreamAgents: [{ name: "gemini" }] }, { name: "gemini" }], sendClientEvent: event => sent.push(event), switchVoiceAgent: (...args) => switches.push(args) }).current
+    return { handle, sent, breadcrumbs, switches }
 }
 function deferred() {
     let resolve, reject
@@ -69,15 +67,13 @@ for (const boundary of ["session.created", "session.disconnected"]) {
     })
 }
 
-test("handoff still skips siblings and creates its confirmation-only introduction once", async () => {
+test("handoff skips siblings and reconnects through switchVoiceAgent with the caller's question", async () => {
     let searches = 0
-    const { handle, sent } = fixture({ search: () => { searches++; return {} } })
+    const { handle, sent, switches } = fixture({ search: () => { searches++; return {} } })
     handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"gemini","user_question":"How do I roll back a deployment?"}')]))
     await flush()
     assert.equal(searches, 0)
+    assert.equal(sent.length, 1, "only the skipped sibling output is sent; the new connection owns the introduction")
     assert.equal(JSON.parse(sent[0].item.output).skipped, true)
-    const responses = sent.filter(event => event.type === "response.create")
-    assert.equal(responses.length, 1)
-    assert.equal(responses[0].response.tool_choice, "none")
-    assert.match(responses[0].response.instructions, /receiving gemini specialist/)
+    assert.deepEqual(JSON.parse(JSON.stringify(switches)), [["gemini", { user_question: "How do I roll back a deployment?", conversation_context: "" }]])
 })

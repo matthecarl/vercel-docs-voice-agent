@@ -273,8 +273,8 @@ export async function synthesizeSpeech(text: string, model: string, voice: strin
 const TARGET_SAMPLE_RATE = 16_000
 export const MAX_RECORDING_MS = 60_000
 
-/** Re-encode any browser recording as 16 kHz mono 16-bit WAV, which every STT model accepts. */
-export async function toWav(recording: Blob): Promise<Blob> {
+/** Decode any browser recording and resample it to mono 16-bit PCM at `rate`. */
+export async function decodePcm16(recording: Blob, rate: number): Promise<Int16Array<ArrayBuffer>> {
     const AudioContextClass = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     const context = new AudioContextClass()
     let decoded: AudioBuffer
@@ -283,37 +283,44 @@ export async function toWav(recording: Blob): Promise<Blob> {
     } finally {
         void context.close()
     }
-    const length = Math.max(1, Math.ceil(decoded.duration * TARGET_SAMPLE_RATE))
-    const offline = new OfflineAudioContext(1, length, TARGET_SAMPLE_RATE)
+    const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * rate)), rate)
     const source = offline.createBufferSource()
     source.buffer = decoded
     source.connect(offline.destination)
     source.start()
     const samples = (await offline.startRendering()).getChannelData(0)
+    return Int16Array.from(samples, (value) => {
+        const sample = Math.max(-1, Math.min(1, value))
+        return sample < 0 ? sample * 0x8000 : sample * 0x7fff
+    })
+}
 
-    const buffer = new ArrayBuffer(44 + samples.length * 2)
-    const view = new DataView(buffer)
+/** Wrap mono little-endian 16-bit PCM in a WAV header. */
+export function pcmWav(parts: ArrayBufferView<ArrayBuffer>[], rate: number): Blob {
+    const length = parts.reduce((sum, part) => sum + part.byteLength, 0)
+    const view = new DataView(new ArrayBuffer(44))
     const writeString = (offset: number, value: string) => {
         for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i))
     }
     writeString(0, "RIFF")
-    view.setUint32(4, 36 + samples.length * 2, true)
+    view.setUint32(4, 36 + length, true)
     writeString(8, "WAVE")
     writeString(12, "fmt ")
     view.setUint32(16, 16, true)
     view.setUint16(20, 1, true)
     view.setUint16(22, 1, true)
-    view.setUint32(24, TARGET_SAMPLE_RATE, true)
-    view.setUint32(28, TARGET_SAMPLE_RATE * 2, true)
+    view.setUint32(24, rate, true)
+    view.setUint32(28, rate * 2, true)
     view.setUint16(32, 2, true)
     view.setUint16(34, 16, true)
     writeString(36, "data")
-    view.setUint32(40, samples.length * 2, true)
-    for (let i = 0; i < samples.length; i += 1) {
-        const sample = Math.max(-1, Math.min(1, samples[i]))
-        view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
-    }
-    return new Blob([buffer], { type: "audio/wav" })
+    view.setUint32(40, length, true)
+    return new Blob([view.buffer, ...parts], { type: "audio/wav" })
+}
+
+/** Re-encode any browser recording as 16 kHz mono 16-bit WAV, which every STT model accepts. */
+export async function toWav(recording: Blob): Promise<Blob> {
+    return pcmWav([await decodePcm16(recording, TARGET_SAMPLE_RATE)], TARGET_SAMPLE_RATE)
 }
 
 export class UtteranceRecorder {

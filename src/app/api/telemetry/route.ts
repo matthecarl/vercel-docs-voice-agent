@@ -12,107 +12,14 @@ import { emitMetric, type EmitMetric } from "@/app/lib/server/metrics"
 import { createHash, timingSafeEqual } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import {
-    trace,
-    context,
-    propagation,
-    SpanKind,
-    SpanStatusCode,
-    Attributes,
-    Span,
-    SpanAttributeValue,
-    type Context,
-    metrics,
-} from "@opentelemetry/api"
-import {
-    ATTR_GEN_AI_OPERATION_NAME,
-    ATTR_GEN_AI_SYSTEM,
-    ATTR_GEN_AI_USAGE_INPUT_TOKENS,
-    ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
-    ATTR_GEN_AI_TOKEN_TYPE,
-    ATTR_GEN_AI_RESPONSE_MODEL,
-    ATTR_GEN_AI_TOOL_CALLED,
-    ATTR_GEN_AI_TOOL_NAME,
-    ATTR_GEN_AI_TOTAL_TOKENS,
-    ATTR_GEN_AI_INPUT_TEXT_TOKENS,
-    ATTR_GEN_AI_INPUT_AUDIO_TOKENS,
-    ATTR_GEN_AI_OUTPUT_TEXT_TOKENS,
-    ATTR_GEN_AI_OUTPUT_AUDIO_TOKENS,
-    ATTR_GEN_AI_CACHED_TOKENS,
-    ATTR_GEN_AI_CACHED_TEXT_TOKENS,
-    ATTR_GEN_AI_CACHED_AUDIO_TOKENS,
-    ATTR_GEN_AI_CONVERSATION_ID,
-    ATTR_GEN_AI_TRANSCRIPT_ROLE,
-    METRIC_GEN_AI_CLIENT_TOKEN_USAGE,
-    METRIC_GEN_AI_CLIENT_OPERATION_DURATION,
-    ATTR_GEN_AI_TRANSCRIPT_SOURCE,
-    ATTR_GEN_AI_CONTENT_INDEX,
-    ATTR_GEN_AI_CONTENT_TYPES,
-    ATTR_GEN_AI_EVENT_ID,
-    ATTR_GEN_AI_HAS_AUDIO_CONTENT,
-    ATTR_GEN_AI_HAS_TRANSCRIPT,
-    ATTR_GEN_AI_ITEM_ID,
-    ATTR_GEN_AI_MAX_OUTPUT_TOKENS,
-    ATTR_GEN_AI_MODALITIES,
-    ATTR_GEN_AI_OUTPUT_AUDIO_FORMAT,
-    ATTR_GEN_AI_OUTPUT_ITEM_ID,
-    ATTR_GEN_AI_OUTPUT_ITEM_ROLE,
-    ATTR_GEN_AI_OUTPUT_ITEM_STATUS,
-    ATTR_GEN_AI_OUTPUT_ITEM_TYPE,
-    ATTR_GEN_AI_RESPONSE_ID,
-    ATTR_GEN_AI_RESPONSE_STATUS,
-    ATTR_GEN_AI_TEMPERATURE,
-    ATTR_GEN_AI_TOOL_RESULT_COUNT,
-    ATTR_GEN_AI_TOOL_SUCCESS,
-    ATTR_GEN_AI_TRANSCRIPT_FULL,
-    ATTR_GEN_AI_TRANSCRIPT_LENGTH,
-    ATTR_GEN_AI_TRANSCRIPT_PREVIEW,
-    ATTR_GEN_AI_TRANSCRIPT_TIMESTAMP,
-    ATTR_GEN_AI_VOICE,
-} from "@/app/lib/semconv"
+import { trace } from "@opentelemetry/api"
 
-// Debug mode configuration
-const DEBUG_MODE = process.env.DEBUG_TELEMETRY === "true"
 const CAPTURE_FULL_CONTENT = process.env.TELEMETRY_CAPTURE_FULL_CONTENT === "true"
-const MAX_TOKEN_COUNT = 67_108_864
 const VOICE_SWITCH_EVENT = "voice_model_switch"
-const REALTIME_EVENTS = new Set([...REALTIME_TRACE_EVENTS, VOICE_SWITCH_EVENT, APP_METRICS_EVENT])
-const EVENT_TYPES = new Set([
-    "token_usage", "tool_call", "realtime_fetch", "response_details", "full_transcript", "user_transcript",
-    "response.done", "session.created", "conversation.item.input_audio_transcription.completed", "error",
-    "conversation.item.create", "response.cancel", "session.update", "session.update.after.transfer",
-    ...REALTIME_EVENTS,
-])
+const EVENT_TYPES = new Set([...REALTIME_TRACE_EVENTS, VOICE_SWITCH_EVENT, APP_METRICS_EVENT])
 
-// Debug logger implementation
-function debug(...args: any[]) {
-    if (DEBUG_MODE) {
-        console.log("[telemetry-debug]", ...args)
-    }
-}
-
-// Sampling configuration (process a percentage of events)
-const SAMPLING_RATE = parseFloat(process.env.TELEMETRY_SAMPLING_RATE || "1.0") // Default to 100%
-
-const voiceProviders = new Map<string, string>(
-    Object.values(VOICE_ROUTES).map(({ model, provider }) => [model, provider.toLowerCase()]),
-)
 const directModel = process.env.OPENAI_REALTIME_MODEL || VOICE_ROUTES["openai-direct"].model
-if (!voiceProviders.has(directModel)) voiceProviders.set(directModel, "openai")
 
-function voiceAttributes(eventData: Record<string, unknown>): Attributes {
-    // Caller data is untrusted. Use the configured model registry for both
-    // provider and model labels, even if the caller supplies a provider label.
-    const model = typeof eventData.model === "string" ? eventData.model : ""
-    const provider = voiceProviders.get(model)
-    return {
-        [ATTR_GEN_AI_SYSTEM]: provider ?? "openai",
-        ...(provider && { [ATTR_GEN_AI_RESPONSE_MODEL]: model }),
-    }
-}
-
-// Get a tracer instance
-const tracer = trace.getTracer("gen_ai-realtime-server")
 // Same instrumentation scope as @ai-sdk/otel, whose span shapes these follow.
 const realtimeTracer = trace.getTracer("gen_ai")
 
@@ -137,8 +44,8 @@ const switchModel = (agent: VoiceProfileId) => {
     return route.transport === "direct" ? directModel : route.model
 }
 
-/** Realtime spans and handoff metrics arrive with their own timing and bypass event sampling. */
-function recordRealtimeEvent(eventType: string, eventData: unknown, metric: EmitMetric): void {
+/** Realtime spans and handoff metrics arrive with their own timing. */
+function recordEvent(eventType: string, eventData: unknown, metric: EmitMetric): void {
     if (eventType === APP_METRICS_EVENT) {
         recordAppMetrics(appMetricsSchema.parse(eventData), metric, directModel)
         return
@@ -175,379 +82,20 @@ function recordRealtimeEvent(eventType: string, eventData: unknown, metric: Emit
     else if ("session" in parsed) recordRealtimeSession(parsed.session, deps)
 }
 
-// Create a meter instance for metrics
-const meter = metrics.getMeter("gen_ai-realtime-server")
-
-// Create histogram metrics
-const genAiTokenUsage = meter.createHistogram(METRIC_GEN_AI_CLIENT_TOKEN_USAGE, {
-    description: "Measures number of input and output tokens used",
-    unit: "{token}",
-    advice: {
-        explicitBucketBoundaries: [
-            1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864,
-        ],
-    },
-})
-
-const genAiOperationDuration = meter.createHistogram(METRIC_GEN_AI_CLIENT_OPERATION_DURATION, {
-    description: "GenAI operation duration",
-    unit: "s",
-    advice: {
-        explicitBucketBoundaries: [
-            0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92,
-        ],
-    },
-})
-
-/**
- * Helper function to safely set span attributes based on eventData
- */
-function setAttributeIfExists(span: Span, attributeName: string, value: unknown): void {
-    if (value !== undefined && value !== null) {
-        span.setAttribute(attributeName, value as SpanAttributeValue)
-    }
-}
-
-/**
- * Helper function to handle array attributes
- */
-function setArrayAttribute(span: Span, attributeName: string, value: unknown): void {
-    if (!value) return
-
-    if (Array.isArray(value)) {
-        span.setAttribute(attributeName, value.join(","))
-    } else {
-        span.setAttribute(attributeName, String(value))
-    }
-}
-
-/**
- * Process token usage data
- */
-function processTokenUsage(span: Span, eventData: Record<string, any>): void {
-    debug("Processing token usage")
-
-    // Basic token counts
-    setAttributeIfExists(span, ATTR_GEN_AI_TOTAL_TOKENS, eventData.totalTokens)
-    setAttributeIfExists(span, ATTR_GEN_AI_USAGE_INPUT_TOKENS, eventData.inputTokens)
-    setAttributeIfExists(span, ATTR_GEN_AI_USAGE_OUTPUT_TOKENS, eventData.outputTokens)
-
-    // The client sends the provider's snake_case usage details (recordTokenUsage).
-    const inputDetails = eventData.input_token_details
-    setAttributeIfExists(span, ATTR_GEN_AI_INPUT_TEXT_TOKENS, inputDetails?.text_tokens)
-    setAttributeIfExists(span, ATTR_GEN_AI_INPUT_AUDIO_TOKENS, inputDetails?.audio_tokens)
-    if (inputDetails?.cached_tokens) {
-        setAttributeIfExists(span, ATTR_GEN_AI_CACHED_TOKENS, inputDetails.cached_tokens)
-        setAttributeIfExists(span, ATTR_GEN_AI_CACHED_TEXT_TOKENS, inputDetails.cached_tokens_details?.text_tokens)
-        setAttributeIfExists(span, ATTR_GEN_AI_CACHED_AUDIO_TOKENS, inputDetails.cached_tokens_details?.audio_tokens)
-    }
-    const outputDetails = eventData.output_token_details
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_TEXT_TOKENS, outputDetails?.text_tokens)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_AUDIO_TOKENS, outputDetails?.audio_tokens)
-
-    // Record token usage metrics
-    const commonAttrs: Attributes = {
-        ...voiceAttributes(eventData),
-        [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-        "telemetry.source": "client",
-    }
-
-    // Record input tokens
-    if (eventData.inputTokens) {
-        genAiTokenUsage.record(eventData.inputTokens, {
-            ...commonAttrs,
-            [ATTR_GEN_AI_TOKEN_TYPE]: "input",
-        })
-    }
-
-    // Record output tokens
-    if (eventData.outputTokens) {
-        genAiTokenUsage.record(eventData.outputTokens, {
-            ...commonAttrs,
-            [ATTR_GEN_AI_TOKEN_TYPE]: "output",
-        })
-    }
-
-    // Record total tokens
-    if (eventData.totalTokens) {
-        genAiTokenUsage.record(eventData.totalTokens, {
-            ...commonAttrs,
-            [ATTR_GEN_AI_TOKEN_TYPE]: "total",
-        })
-    }
-
-    // Record cached tokens if available
-    if (inputDetails?.cached_tokens) {
-        genAiTokenUsage.record(inputDetails.cached_tokens, {
-            ...commonAttrs,
-            [ATTR_GEN_AI_TOKEN_TYPE]: "cached",
-        })
-    }
-}
-
-/**
- * Process tool call data
- */
-function processToolCall(span: Span, eventData: Record<string, any>): void {
-    span.setAttribute(ATTR_GEN_AI_TOOL_CALLED, true)
-    setAttributeIfExists(span, ATTR_GEN_AI_TOOL_NAME, eventData.toolName)
-    setAttributeIfExists(span, ATTR_GEN_AI_TOOL_SUCCESS, eventData.success)
-    setAttributeIfExists(span, ATTR_GEN_AI_TOOL_RESULT_COUNT, eventData.resultCount)
-
-    if (eventData.error) {
-        span.setStatus({
-            code: SpanStatusCode.ERROR,
-            message: eventData.error,
-        })
-    }
-}
-
-/**
- * Process API fetch data
- */
-function processRealtimeFetch(span: Span, eventData: Record<string, any>): void {
-    setAttributeIfExists(span, "http.url", eventData.url)
-    setAttributeIfExists(span, "http.method", eventData.method)
-    setAttributeIfExists(span, "http.status_code", eventData.statusCode)
-
-    if (eventData.error) {
-        span.setStatus({
-            code: SpanStatusCode.ERROR,
-            message: eventData.error,
-        })
-    }
-}
-
-/**
- * Process response details data
- */
-function processResponseDetails(span: Span, eventData: Record<string, any>): void {
-    // Response metadata
-    setAttributeIfExists(span, ATTR_GEN_AI_RESPONSE_ID, eventData.responseId)
-    setAttributeIfExists(span, ATTR_GEN_AI_RESPONSE_STATUS, eventData.responseStatus)
-    setAttributeIfExists(span, ATTR_GEN_AI_CONVERSATION_ID, eventData.conversationId)
-    setAttributeIfExists(span, ATTR_GEN_AI_VOICE, eventData.voice)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_AUDIO_FORMAT, eventData.outputAudioFormat)
-    setAttributeIfExists(span, ATTR_GEN_AI_TEMPERATURE, eventData.temperature)
-    setAttributeIfExists(span, ATTR_GEN_AI_MAX_OUTPUT_TOKENS, eventData.maxOutputTokens)
-    setArrayAttribute(span, ATTR_GEN_AI_MODALITIES, eventData.modalities)
-
-    // Output item details
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_ITEM_ID, eventData.outputItemId)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_ITEM_TYPE, eventData.outputItemType)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_ITEM_STATUS, eventData.outputItemStatus)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_ITEM_ROLE, eventData.outputItemRole)
-
-    // Content details
-    setAttributeIfExists(span, ATTR_GEN_AI_HAS_AUDIO_CONTENT, eventData.hasAudioContent)
-    setArrayAttribute(span, ATTR_GEN_AI_CONTENT_TYPES, eventData.contentTypes)
-
-    // Transcript information
-    setAttributeIfExists(span, ATTR_GEN_AI_HAS_TRANSCRIPT, eventData.hasTranscript)
-    setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_LENGTH, eventData.transcriptLength)
-    if (CAPTURE_FULL_CONTENT) {
-        setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_PREVIEW, eventData.transcriptPreview)
-    }
-}
-
-/**
- * Process full transcript data
- */
-function processFullTranscript(span: Span, eventData: Record<string, any>): void {
-    setAttributeIfExists(span, ATTR_GEN_AI_RESPONSE_ID, eventData.responseId)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_ITEM_ID, eventData.outputItemId)
-    setAttributeIfExists(span, ATTR_GEN_AI_OUTPUT_ITEM_ROLE, eventData.role)
-    setAttributeIfExists(span, ATTR_GEN_AI_RESPONSE_STATUS, eventData.status)
-    setAttributeIfExists(span, ATTR_GEN_AI_CONVERSATION_ID, eventData.conversationId)
-    if (CAPTURE_FULL_CONTENT) {
-        setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_FULL, eventData.transcript)
-    }
-    setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_TIMESTAMP, eventData.timestamp)
-    setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_SOURCE, eventData.transcriptSource)
-    setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_ROLE, eventData.role)
-}
-
-/**
- * Process user transcript data
- */
-function processUserTranscript(span: Span, eventData: Record<string, any>): void {
-    setAttributeIfExists(span, ATTR_GEN_AI_EVENT_ID, eventData.eventId)
-    setAttributeIfExists(span, ATTR_GEN_AI_ITEM_ID, eventData.itemId)
-    setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_TIMESTAMP, eventData.timestamp)
-    setAttributeIfExists(span, ATTR_GEN_AI_CONTENT_INDEX, eventData.contentIndex)
-    if (CAPTURE_FULL_CONTENT) {
-        setAttributeIfExists(span, ATTR_GEN_AI_TRANSCRIPT_FULL, eventData.transcript)
-    }
-
-    // Always mark these as from user
-    span.setAttribute(ATTR_GEN_AI_TRANSCRIPT_SOURCE, "user")
-    span.setAttribute(ATTR_GEN_AI_TRANSCRIPT_ROLE, "user")
-}
-
-function processEventByType(span: Span, eventType: string, eventData: Record<string, any>): void {
-    switch (eventType) {
-        case "token_usage":
-            processTokenUsage(span, eventData)
-            break
-
-        case "tool_call":
-            processToolCall(span, eventData)
-            break
-
-        case "realtime_fetch":
-            processRealtimeFetch(span, eventData)
-            break
-
-        case "response_details":
-            processResponseDetails(span, eventData)
-            break
-
-        case "full_transcript":
-            processFullTranscript(span, eventData)
-            break
-
-        case "user_transcript":
-            processUserTranscript(span, eventData)
-            break
-
-        case "response.done":
-            processTokenUsage(span, eventData)
-            processResponseDetails(span, eventData)
-            break
-
-        default:
-            debug(`Unknown event type: ${eventType}`)
-    }
-}
-
-/** One span (and duration metric) per legacy browser event, sampled by TELEMETRY_SAMPLING_RATE. */
-function recordClientEvent(eventType: string, eventData: Record<string, any>, parentContext: Context): void {
-    if (Math.random() > SAMPLING_RATE) {
-        debug(`Sampling out event: ${eventType}`)
-        return
-    }
-    const started = performance.now()
-    const span = tracer.startSpan(
-        `gen_ai.realtime.${eventType}`,
-        {
-            kind: SpanKind.SERVER,
-            attributes: { ...voiceAttributes(eventData), [ATTR_GEN_AI_OPERATION_NAME]: "realtime", "telemetry.source": "client" },
-        },
-        parentContext,
-    )
-    context.with(trace.setSpan(context.active(), span), () => {
-        processEventByType(span, eventType, eventData)
-        span.setAttribute("processing.duration_ms", performance.now() - started)
-    })
-    genAiOperationDuration.record((performance.now() - started) / 1000, {
-        ...voiceAttributes(eventData),
-        [ATTR_GEN_AI_OPERATION_NAME]: "realtime",
-        event_type: eventType,
-    })
-    span.end()
-}
-
-/**
- * Validate required fields in event data
- */
-function validateEventData(eventType: string, eventData: any): string | null {
-    if (!eventData || typeof eventData !== "object" || Array.isArray(eventData)) {
-        return "eventData must be an object"
-    }
+function validateEventData(eventType: string, eventData: unknown): string | null {
     if (eventType === APP_METRICS_EVENT) {
         return appMetricsSchema.safeParse(eventData).success ? null : "Invalid app metrics event."
     }
     if (eventType === VOICE_SWITCH_EVENT) {
         return voiceSwitchSchema.safeParse(eventData).success ? null : "Invalid voice model switch event."
     }
-    if (REALTIME_TRACE_EVENTS.has(eventType)) {
-        const parsed = parseRealtimeTrace(eventType, eventData)
-        return "error" in parsed ? parsed.error : null
-    }
-
-    switch (eventType) {
-        case "token_usage":
-            if (!eventData.totalTokens && !eventData.inputTokens && !eventData.outputTokens) {
-                return "Token usage events require at least one token count"
-            }
-            break
-
-        case "tool_call":
-            if (!eventData.toolName) {
-                return "Tool call events require toolName"
-            }
-            break
-
-        case "realtime_fetch":
-            if (!eventData.url) {
-                return "Realtime fetch events require url"
-            }
-            break
-
-        case "full_transcript":
-        case "user_transcript":
-            if (CAPTURE_FULL_CONTENT && typeof eventData.transcript !== "string") {
-                return "Transcript events require transcript content"
-            }
-            break
-
-        case "response.done":
-            if (!eventData.responseId) {
-                return "response.done events require responseId"
-            }
-            break
-    }
-
-    if (eventType === "token_usage" || eventType === "response.done") {
-        const input = eventData.input_token_details
-        const output = eventData.output_token_details
-        const cached = input?.cached_tokens_details
-        const counts = [
-            eventData.inputTokens, eventData.outputTokens, eventData.totalTokens,
-            input?.text_tokens, input?.audio_tokens, input?.cached_tokens, cached?.text_tokens, cached?.audio_tokens,
-            output?.text_tokens, output?.audio_tokens,
-        ]
-        if (counts.some((count) => count != null && (
-            !Number.isSafeInteger(count) || count < 0 || count > MAX_TOKEN_COUNT
-        ))) return "Token counts must be bounded non-negative integers"
-    }
-    return null
+    const parsed = parseRealtimeTrace(eventType, eventData)
+    return "error" in parsed ? parsed.error : null
 }
 
-/**
- * Extract distributed tracing context from headers
- */
-function extractTraceContext(req: NextRequest): Context {
-    const carrier: Record<string, string> = {}
-
-    // Extract tracing headers
-    req.headers.forEach((value, key) => {
-        if (
-            key.toLowerCase().startsWith("traceparent") ||
-            key.toLowerCase().startsWith("tracestate") ||
-            key.toLowerCase().startsWith("baggage")
-        ) {
-            carrier[key] = value
-        }
-    })
-
-    // Extract the context
-    return propagation.extract(context.active(), carrier)
-}
-
-/**
- * API endpoint to record OpenAI realtime telemetry from client-side events
- * This allows us to leverage server-side OpenTelemetry instrumentation
- * for events that occur in the browser
- */
+/** Records browser realtime traces and app metrics through server-side OpenTelemetry. */
 export async function POST(req: NextRequest) {
-    const startTime = performance.now()
-
     try {
-        // Extract distributed tracing context if available
-        const parentContext = extractTraceContext(req)
-
-        // Parse the request body
         let data: any
         try {
             const raw = await req.text()
@@ -599,51 +147,16 @@ export async function POST(req: NextRequest) {
 
         // Browsers post one envelope; scripts/publish-eval-metrics.mjs posts an array of app_metrics.
         for (const { eventType, eventData } of Array.isArray(data) ? data : [data]) {
-            if (REALTIME_EVENTS.has(eventType)) recordRealtimeEvent(eventType, eventData, metric)
-            else recordClientEvent(eventType, eventData, parentContext)
+            recordEvent(eventType, eventData, metric)
         }
         return NextResponse.json({ success: true })
     } catch (error) {
-        debug("Error processing telemetry:", error)
-
-        const endTime = performance.now()
-        const durationSec = (endTime - startTime) / 1000
-
-        // Create error span if needed
-        const errorSpan = tracer.startSpan("gen_ai.realtime.error", {
-            kind: SpanKind.SERVER,
-            attributes: {
-                [ATTR_GEN_AI_OPERATION_NAME]: "realtime_error",
-                [ATTR_GEN_AI_SYSTEM]: "openai",
-                "error.type": error instanceof Error ? error.constructor.name : "UnknownError",
-                "error.message": error instanceof Error ? error.message : String(error),
-                "processing.duration_ms": endTime - startTime,
-            },
-        })
-
-        errorSpan.setStatus({
-            code: SpanStatusCode.ERROR,
-            message: error instanceof Error ? error.message : "Unknown error",
-        })
-
-        // Record error in metrics
-        genAiOperationDuration.record(durationSec, {
-            [ATTR_GEN_AI_OPERATION_NAME]: "realtime_error",
-            [ATTR_GEN_AI_SYSTEM]: "openai",
-            "error.type": error instanceof Error ? error.constructor.name : "UnknownError",
-        })
-
-        // Log the error using the logger API (similar to instrumentation.ts)
-        const errorType = error instanceof Error ? error.constructor.name : "UnknownError"
-
-        // End the span
-        errorSpan.end()
-
+        console.error("Telemetry processing failed:", error)
         return NextResponse.json(
             {
                 success: false,
                 error: "Telemetry processing failed.",
-                errorType,
+                errorType: error instanceof Error ? error.constructor.name : "UnknownError",
             },
             { status: 500 },
         )

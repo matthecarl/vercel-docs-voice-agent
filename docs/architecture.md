@@ -2,7 +2,7 @@
 
 One knowledge source, many models. Retrieval is fixed: the `vercel-docs` Elasticsearch index, queried with one hybrid (semantic + BM25) search. Only the model layer changes. Models are listed in a registry and called through Vercel AI Gateway, except the direct OpenAI WebRTC voice route.
 
-Next.js 16 App Router on Vercel Functions (Node.js runtime). `/realtime`, `/chat`, and `/admin` share one layout (`src/app/(views)/layout.tsx`) that renders the client app (`src/app/App.tsx`); `/` redirects to `/realtime`, and older `/?view=` links redirect to the matching route. Everything server-side is a route handler under `src/app/api`.
+Next.js 16 App Router on Vercel Functions (Node.js runtime). `/realtime`, `/chat`, and `/admin` share one layout (`src/app/(views)/layout.tsx`) that renders the client app (`src/app/App.tsx`); `/` redirects to `/realtime`, and older `/?view=` links redirect to the matching route. Server-side code is route handlers under `src/app/api`, plus one [eve](https://eve.dev) agent under `agent/` for text chat. `withEve` in `next.config.ts` builds the agent as its own service and forwards `/eve/v1/*` to it.
 
 ## Realtime voice (the landing view)
 
@@ -46,11 +46,45 @@ How one turn works in code:
 
 Leaving `/realtime` unmounts the view and closes the session. The demo password gate always applies to `/api/session*` and `/api/telemetry`, even when the rest of the app is public.
 
-## Grounded chat and comparison (Admin)
+## Text chat (eve agent)
+
+The Chat view talks to a durable eve agent instead of a route handler. The agent owns the conversation, so the browser sends only the new question.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (ChatView, useEveAgent)
+  participant C as eve channel (agent/channels/eve.ts)
+  participant A as eve agent (model from the registry)
+  participant T as search_docs tool
+  participant E as Elasticsearch vercel-docs
+  B->>C: POST /eve/v1 message, clientContext { model }
+  C->>C: demo login, validate model, pin it to the session
+  C->>A: turn (client context dropped)
+  A->>T: search_docs(query)
+  T->>E: hybrid linear retriever, top 10
+  E-->>T: ranked pages + passages
+  T-->>A: numbered excerpts
+  A-->>B: streamed answer with [n] citations, usage and cost events
+```
+
+| Piece | File | What it does |
+| --- | --- | --- |
+| Agent | `agent/agent.ts` | `defineDynamic` reads the session's pinned model and returns its id and provider options from `src/app/lib/models.ts`. eve's default tools and its built-in `tool` capability are off, so the only capability is `search_docs`. |
+| Instructions | `agent/instructions.ts` | Persona and grounding rules shared with `/api/chat` (`src/app/lib/docs-instructions.ts`), plus when to search. |
+| Tool | `agent/tools/search_docs.ts` | Calls `retrieveVercelDocs`, keeps the full documents for the browser's source list, and gives the model only the numbered excerpts (`toModelOutput`). |
+| Channel | `agent/channels/eve.ts` | The same demo Basic-auth check as `src/proxy.ts` (`src/app/lib/demo-access.ts`), cross-origin rejection against the forwarded host, `localDev()` for `eve eval`, and model validation. The proxy skips `/eve/` so the agent sees the `Authorization` header. |
+| Continuity | `agent/lib/prior-history.ts` | A new session's first message may name the session it continues (`continueFrom`). The channel reads that session with `sessions.attach()` and `transcriptOf()`, checks that the same principal started it, and seeds the answered questions and replies as `history`. Chat uses it after a failed model call ends a session and for **Try another model**, so the failed attempt is not in the model's history. |
+| Hook | `agent/hooks/gateway-usage.ts` | Per model call: `gateway.*` custom metrics and `[zeit.usage]` log lines with latency, tokens, and cost. |
+| Browser | `src/app/components/zeit/ChatView.tsx`, `src/app/lib/client/eve-chat.ts` | `useEveAgent` streams messages. A small reducer maps eve events (delivery → turn, usage, settled outcome) to the per-answer metrics, sources, and error messages the view already showed. |
+| Evals | `evals/golden.eval.ts`, `evals/chat-continuity.eval.ts` | The golden set run through the agent with `eve eval`, and the seeded-history check. |
+
+All demo users share one eve principal, so anyone with the demo password can open a session whose id they know. Session ids are random and only held by the browser that made them.
+
+## Grounded comparison (Admin)
 
 ```mermaid
 flowchart LR
-  Browser[Browser: Chat / Compare]
+  Browser[Browser: Compare]
   subgraph Vercel Functions
     Chat["/api/chat"]
     Retrieval[retrieveVercelDocs]
@@ -67,21 +101,24 @@ flowchart LR
 ```
 
 - Retrieval (`src/app/lib/server/retrieval.ts`) runs once per request: an Elasticsearch `linear` retriever over a `semantic` query (weight 0.7) and a `multi_match` BM25 query (weight 0.3), each min-max normalized, `rank_window_size` 50, top 10 documents (`RETRIEVAL_SIZE`) with highlighted passages. Short follow-ups reuse the previous question's topic. The same numbered excerpts go into every model's system prompt (`src/app/lib/server/grounding.ts`), so a comparison varies only the model.
+- Each model is an AI SDK `ToolLoopAgent` (`answerAgent` in `src/app/api/chat/route.ts`): the shared excerpts as instructions, no tools, `stopWhen: isStepCount(1)`, `maxOutputTokens: 1500`, and `timeout: { totalMs: 90_000 }`. Grading and tone are one structured call each, so they stay on `generateText` with `Output.object`.
 - Each model streams independently. One model's failure (for example `plan_restricted` on a team without AI Gateway credits) is reported in its own card and does not stop the others.
-- Pipeline voice in Chat and Compare: browser recording → 16 kHz WAV → `/api/voice/transcribe` (Gateway STT) → grounded chat → `/api/voice/speech` (Gateway TTS).
+- Pipeline voice in Chat and Compare: browser recording → 16 kHz WAV → `/api/voice/transcribe` (Gateway STT) → grounded answer (the eve agent in Chat, `/api/chat` in Compare) → `/api/voice/speech` (Gateway TTS).
 - Grading (`/api/evaluate`, `src/app/lib/server/evaluation.ts`): a judge model scores each answer against the passages and the live `vercel.com/docs/<page>.md`.
 
 ## Measurement
 
 | Signal | Written by | Stored in |
 | --- | --- | --- |
-| GenAI spans for chat, STT, TTS, grading | AI SDK `@ai-sdk/otel`, registered in `src/instrumentation.ts` | Vercel tracing; OTLP endpoint if `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`src/instrumentation.node.ts`) |
+| GenAI spans for Compare chat, STT, TTS, grading | AI SDK `@ai-sdk/otel`, registered in `src/instrumentation.ts` | Vercel tracing; OTLP endpoint if `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`src/instrumentation.node.ts`) |
+| eve chat spans (`invoke_agent` > `chat` > `execute_tool`) | eve runtime | Vercel tracing |
 | Realtime voice spans | Browser → `/api/telemetry` → `src/app/lib/server/realtime-trace.ts` | Same |
 | `[zeit.usage]` log lines, `zeit.*` spans | `src/app/lib/server/gateway.ts` | Vercel logs and tracing |
 | Custom metrics (`gateway.*`, `retrieval.*`, `voice.*`, `turn.*`) | `src/app/lib/server/metrics.ts`, browser samples via `/api/telemetry` | Vercel Observability → Custom Metrics |
 | Dashboard series and session outcomes | `src/app/lib/server/dashboard-store.ts` | Elasticsearch `zeit-docs-dashboard`, read by `/api/admin/dashboard` |
 | Task outcomes (did the user say it solved their task) | Browser → `/api/task-results` | Elasticsearch `zeit-docs-task-results`, read by `/api/admin/task-results` |
 | Session outcome events | Browser → `/api/outcomes` | `zeit.outcome` spans and log lines |
+| Chat agent evals | `npm run eval` (`eve eval`) | `.eve/` run artifacts (untracked) |
 | Offline eval snapshots | `scripts/*-eval.mjs --save` | `src/evals/results/*.json` (committed), rendered by the Evals view |
 
 Telemetry never carries audio. Prompts, transcripts and spoken text are recorded only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`; credentials are redacted (`src/app/lib/telemetry-safety.ts`).
@@ -114,13 +151,14 @@ Options, in order of value:
 | Realtime voice engine | `src/app/hooks/useRealtimeConnection.ts`, `src/app/hooks/useHandleServerEvent.ts`, `src/app/hooks/gatewayRealtimeTransport.ts`, `src/app/lib/realtimeConnection.ts`, `src/app/lib/webrtcMicrophoneGate.ts`, `src/app/lib/realtimeResponseCoordinator.ts` |
 | Voice agent instructions and tool | `src/app/agentConfigs/zeitDocs.ts`, `src/app/agentConfigs/utility.ts` |
 | Model registry | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |
-| Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search` |
+| Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search`, `src/app/lib/server/elasticsearch.ts` (one cached client for retrieval, dashboards and task results) |
 | Gateway client, error mapping, usage logging | `src/app/lib/server/gateway.ts` |
-| Grounding prompt and chat validation | `src/app/lib/server/grounding.ts` |
+| Chat agent | `agent/` (agent, instructions, `search_docs` tool, channel, usage hook), `evals/` |
+| Grounding prompt and chat validation | `src/app/lib/docs-instructions.ts` (shared rules), `src/app/lib/server/grounding.ts` |
 | Model routes | `src/app/api/chat`, `src/app/api/voice/{transcribe,speech}`, `src/app/api/session`, `src/app/api/session/gateway`, `src/app/api/evaluate` |
 | Telemetry | `src/instrumentation.ts`, `src/instrumentation.node.ts`, `src/app/api/telemetry`, `src/app/lib/realtimeTrace.ts`, `src/app/lib/client-telemetry.ts`, `src/app/lib/server/{realtime-trace,metrics,client-metrics}.ts` |
-| Outcomes and dashboards | `src/app/api/{outcomes,task-results}`, `src/app/api/admin/{dashboard,task-results}`, `src/app/lib/server/{dashboard-store,task-results}.ts` |
-| Access control | `src/proxy.ts` (demo Basic auth) |
+| Outcomes and dashboards | `src/app/hooks/useSessionOutcome.ts` (session history and outcome events for Chat and Realtime), `src/app/api/{outcomes,task-results}`, `src/app/api/admin/{dashboard,task-results}`, `src/app/lib/server/{dashboard-store,task-results}.ts` |
+| Access control | `src/proxy.ts` and `agent/channels/eve.ts`, both through `src/app/lib/demo-access.ts` (demo Basic auth) |
 | Indexer and evals | `scripts/vercel-docs-index.mjs`, `scripts/*-eval.mjs`, `scripts/check-*.mjs` |
 
 ## Constraints and known gaps

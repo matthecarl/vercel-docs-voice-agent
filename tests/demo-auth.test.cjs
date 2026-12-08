@@ -10,8 +10,9 @@ const password = "test-only-strong-password:with-colon"
 const authorization = (value = `demo:${password}`) => `Basic ${Buffer.from(value).toString("base64")}`
 const request = (path = "/", headers = {}, method = "GET") =>
     new next.NextRequest(`https://demo.example${path}`, { headers, method })
+const access = (env) => load("src/app/lib/demo-access.ts", { env, dependencies: { "node:crypto": crypto }, globals: { Buffer } })
 const gate = (env = { DEMO_PASSWORD: password }) =>
-    load("src/proxy.ts", { env, dependencies: { "node:crypto": crypto, "next/server": next } })
+    load("src/proxy.ts", { env, dependencies: { "next/server": next, "@/app/lib/demo-access": access(env) } })
 
 function assertPrivate(response) {
     assert.match(response.headers.get("cache-control"), /private.*no-store/)
@@ -61,6 +62,10 @@ test("the Next matcher protects pages, API, data, public, and dotted paths", () 
     const { config } = gate()
     for (const url of ["/", "/api/session", "/api/chat", "/api/voice/speech", "/api/docs/search?q=test", "/_next/data/build/index.json", "/arrow.svg", "/private.json", "/error-test", "/.well-known/anything"]) {
         assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }), true, url)
+    }
+    // The eve agent's routes check demo access in agent/channels/eve.ts with the same helper.
+    for (const url of ["/eve/v1/session", "/eve/v1/health"]) {
+        assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }), false, url)
     }
 })
 
