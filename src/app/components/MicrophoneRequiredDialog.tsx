@@ -28,9 +28,9 @@ export default function MicrophoneRequiredDialog({ onRetry, onDismiss }: { onRet
             aria-modal="true"
             aria-labelledby="microphone-required-title"
             aria-describedby="microphone-required-description"
-            className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl border border-red-200 bg-white p-6 text-slate-900 shadow-2xl backdrop:bg-slate-950/80 backdrop:backdrop-blur-sm sm:p-10"
+            className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-[var(--ds-red-400)] bg-white p-6 text-[var(--ds-gray-1000)] shadow-[var(--ds-shadow-modal)] backdrop:bg-slate-950/80 backdrop:backdrop-blur-sm sm:p-10"
         >
-            <p className="text-sm font-bold uppercase tracking-widest text-red-700">Microphone access required</p>
+            <p className="text-sm font-bold uppercase tracking-widest text-[var(--ds-red-900)]">Microphone access required</p>
             <h1 id="microphone-required-title" className="mt-3 text-3xl font-bold leading-tight sm:text-4xl">
                 Enable your microphone for realtime voice.
             </h1>
@@ -42,7 +42,7 @@ export default function MicrophoneRequiredDialog({ onRetry, onDismiss }: { onRet
                 <li>If you blocked access, open this site&apos;s permissions in your browser and set <strong>Microphone</strong> to <strong>Allow</strong>. Also allow microphone access for your browser in your device settings.</li>
                 <li>Reconnect below, then allow microphone access when asked.</li>
             </ol>
-            <p className="mt-5 text-sm text-slate-600">Refreshing alone does not clear a saved denial. If access is already allowed, check that a microphone is connected and available.</p>
+            <p className="mt-5 text-sm text-[var(--ds-gray-900)]">Refreshing alone does not clear a saved denial. If access is already allowed, check that a microphone is connected and available.</p>
             <div className="mt-8 flex flex-col gap-3">
                 <button className="btn btn-primary w-full justify-center" onClick={onRetry}>
                     I&apos;ve enabled my microphone — reconnect

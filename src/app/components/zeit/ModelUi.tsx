@@ -301,6 +301,7 @@ export function SpeakButton({
     const [loading, setLoading] = useState(false)
     const [result, setResult] = useState<(SpeechResult & { key: string }) | null>(null)
     const [error, setError] = useState<string | null>(null)
+    const [playing, setPlaying] = useState(false)
     const audioRef = useRef<HTMLAudioElement | null>(null)
     const autoPlayedRef = useRef(false)
     const playback = useRef<{ timer: ReturnType<typeof setTimeout>; metric: ReturnType<typeof startTurnMetrics> } | null>(null)
@@ -354,6 +355,17 @@ export function SpeakButton({
         }
     }
 
+    /** Stop speaking now and rewind, so the next click plays from the start. */
+    function stop() {
+        const audio = audioRef.current
+        if (audio) {
+            audio.pause()
+            audio.currentTime = 0
+        }
+        setPlaying(false)
+        finishPlayback("cancelled")
+    }
+
     useEffect(() => {
         if (autoPlay && !disabled && !autoPlayedRef.current && text.trim()) {
             autoPlayedRef.current = true
@@ -368,9 +380,15 @@ export function SpeakButton({
     const speech = getSpeechModel(model)
     return (
         <div className="voice-line">
-            <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={() => void play()} disabled={disabled || loading || !text.trim()}>
-                {loading ? "Generating audio…" : current ? "Play again" : "Listen"}
-            </button>
+            {playing ? (
+                <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={stop}>
+                    Stop
+                </button>
+            ) : (
+                <button type="button" className="btn btn-soft !min-h-[30px] !px-2.5 !py-1 text-xs" onClick={() => void play()} disabled={disabled || loading || !text.trim()}>
+                    {loading ? "Generating audio…" : current ? "Play again" : "Listen"}
+                </button>
+            )}
             <span>
                 {speech ? `${PROVIDERS[speech.provider].label} · ${speech.label}` : model}
                 {voice ? ` · ${speech?.voices.find((candidate) => candidate.id === voice)?.label ?? voice}` : ""}
@@ -381,9 +399,17 @@ export function SpeakButton({
                 ref={audioRef}
                 src={current.url}
                 className="hidden"
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
                 onPlaying={() => playback.current?.metric.firstResponse()}
-                onEnded={() => finishPlayback("success")}
-                onError={() => finishPlayback("playback_error")}
+                onEnded={() => {
+                    setPlaying(false)
+                    finishPlayback("success")
+                }}
+                onError={() => {
+                    setPlaying(false)
+                    finishPlayback("playback_error")
+                }}
             />}
         </div>
     )

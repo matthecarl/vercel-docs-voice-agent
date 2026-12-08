@@ -43,12 +43,12 @@ function Events({ isExpanded }: EventsProps) {
 
   return (
     <div className="events-panel card-solid">
-      <div className="border-b border-slate-200 bg-white/70 px-4 py-3 backdrop-blur">
-        <div className="text-sm font-semibold text-slate-900">Logs</div>
-        <div className="mt-0.5 text-xs text-slate-600">
+      <div className="border-b border-[var(--ds-gray-alpha-400)] bg-white/70 px-4 py-3 backdrop-blur">
+        <div className="text-sm font-semibold text-[var(--ds-gray-1000)]">Logs</div>
+        <div className="mt-0.5 text-xs text-[var(--ds-gray-900)]">
           Protocol events sent between client and server.
         </div>
-        <p className="mt-1 text-xs text-slate-500 min-[1100px]:hidden">Turn off Logs below to return to the conversation.</p>
+        <p className="mt-1 text-xs text-[var(--ds-gray-900)] min-[1100px]:hidden">Turn off Logs below to return to the conversation.</p>
       </div>
 
       <div className="events-scroll" ref={eventLogsContainerRef}>
@@ -61,7 +61,7 @@ function Events({ isExpanded }: EventsProps) {
               log.eventData?.response?.status_details?.error != null;
 
             return (
-              <div key={log.id} className="border-t border-slate-200 px-4 py-2 font-mono">
+              <div key={log.id} className="border-t border-[var(--ds-gray-alpha-400)] px-4 py-2 font-mono">
                 <button
                   type="button"
                   onClick={() => toggleExpand(log.id)}
@@ -72,18 +72,18 @@ function Events({ isExpanded }: EventsProps) {
                       {arrowInfo.symbol}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className={"truncate text-sm " + (isError ? "text-red-600" : "text-slate-900")}>
+                      <div className={"truncate text-sm " + (isError ? "text-[var(--ds-red-900)]" : "text-[var(--ds-gray-1000)]")}>
                         {log.eventName}
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-500">{log.timestamp}</div>
+                      <div className="mt-0.5 text-xs text-[var(--ds-gray-900)]">{log.timestamp}</div>
                     </div>
                   </div>
-                  <div className="shrink-0 text-xs text-slate-500">{log.expanded ? "Hide" : "Show"}</div>
+                  <div className="shrink-0 text-xs text-[var(--ds-gray-900)]">{log.expanded ? "Hide" : "Show"}</div>
                 </button>
 
                 {log.expanded && log.eventData && (
-                  <div className="mt-2 text-left text-slate-900">
-                    <pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs">
+                  <div className="mt-2 text-left text-[var(--ds-gray-1000)]">
+                    <pre className="whitespace-pre-wrap break-words rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-3 font-mono text-xs">
                       {JSON.stringify(log.eventData, redactEventData, 2)}
                     </pre>
                   </div>

@@ -62,8 +62,8 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
         <div className="conversation-panel">
             <div className="conversation-heading">
                 <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900">Conversation</div>
-                    <div className="mt-0.5 text-xs text-slate-600">Your questions, answers, and retrieved sources.</div>
+                    <div className="text-sm font-semibold text-[var(--ds-gray-1000)]">Conversation</div>
+                    <div className="mt-0.5 text-xs text-[var(--ds-gray-900)]">Your questions, answers, and retrieved sources.</div>
                 </div>
                 <button onClick={handleCopyTranscript} className="btn btn-soft shrink-0" aria-live="polite">
                     {justCopied ? "Copied" : "Copy"}
@@ -90,10 +90,10 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                             const isUser = role === "user"
                             const containerClasses = `flex flex-col ${isUser ? "items-end" : "items-start"}`
                             const bubbleBase = isUser
-                                ? "message-bubble rounded-2xl bg-slate-900 px-4 py-3 text-slate-50 shadow-sm"
-                                : "message-bubble rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-900 shadow-sm"
+                                ? "message-bubble rounded-xl bg-[var(--ds-gray-1000)] px-4 py-3 text-[var(--ds-background-100)] shadow-sm"
+                                : "message-bubble rounded-xl border border-[var(--ds-gray-alpha-400)] bg-white px-4 py-3 text-[var(--ds-gray-1000)] shadow-sm"
                             const isBracketedMessage = title.startsWith("[") && title.endsWith("]")
-                            const messageStyle = isBracketedMessage ? "italic text-gray-400" : ""
+                            const messageStyle = isBracketedMessage ? "italic text-[var(--ds-gray-700)]" : ""
                             const displayTitle = isBracketedMessage ? title.slice(1, -1) : title
 
                             return (
@@ -101,7 +101,7 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                                     <div className={bubbleBase}>
                                         <div
                                             className={`text-[11px] font-mono ${
-                                                isUser ? "text-slate-300" : "text-slate-500"
+                                                isUser ? "text-[var(--ds-gray-500)]" : "text-[var(--ds-gray-900)]"
                                             }`}
                                         >
                                             {timestamp}
@@ -131,20 +131,20 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                             return (
                                 <div
                                     key={itemId}
-                                    className="flex flex-col items-start justify-start text-sm text-slate-600"
+                                    className="flex flex-col items-start justify-start text-sm text-[var(--ds-gray-900)]"
                                 >
-                                    <span className="text-[11px] font-mono text-slate-500">
+                                    <span className="text-[11px] font-mono text-[var(--ds-gray-900)]">
                                         {timestamp}
                                     </span>
                                     <div
-                                        className={`mt-1 flex items-center whitespace-pre-wrap rounded-xl border border-transparent px-2 py-1 font-mono text-sm text-slate-900 ${
+                                        className={`mt-1 flex items-center whitespace-pre-wrap rounded-xl border border-transparent px-2 py-1 font-mono text-sm text-[var(--ds-gray-1000)] ${
                                             data ? "cursor-pointer" : ""
                                         }`}
                                         onClick={() => data && toggleTranscriptItemExpand(itemId)}
                                     >
                                         {data && (
                                             <span
-                                                className={`mr-2 select-none font-mono text-slate-400 transition-transform duration-200 ${
+                                                className={`mr-2 select-none font-mono text-[var(--ds-gray-700)] transition-transform duration-200 ${
                                                     expanded ? "rotate-90" : "rotate-0"
                                                 }`}
                                             >
@@ -154,8 +154,8 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                                         {title}
                                     </div>
                                     {expanded && data && (
-                                        <div className="mt-2 min-w-0 w-full text-left text-slate-900">
-                                            <pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs">
+                                        <div className="mt-2 min-w-0 w-full text-left text-[var(--ds-gray-1000)]">
+                                            <pre className="whitespace-pre-wrap break-words rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-3 font-mono text-xs">
                                                 {JSON.stringify(data, redactEventData, 2)}
                                             </pre>
                                         </div>
@@ -167,7 +167,7 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
                             return (
                                 <div
                                     key={itemId}
-                                    className="flex justify-center font-mono text-sm italic text-slate-500"
+                                    className="flex justify-center font-mono text-sm italic text-[var(--ds-gray-900)]"
                                 >
                                     Unknown item type: {type} <span className="ml-2 text-xs">{timestamp}</span>
                                 </div>
@@ -179,7 +179,7 @@ function Transcript({ userText, setUserText, onSendMessage, canSend, sessionStat
 
             {prompts && !hasCallerTurn && (
                 <div className="support-prompts" role="group" aria-label="Example support questions">
-                    <span className="text-xs font-semibold text-slate-600">Try asking</span>
+                    <span className="text-xs font-semibold text-[var(--ds-gray-900)]">Try asking</span>
                     {prompts.map(({ label, question }) => (
                         <button key={question} type="button" className="btn btn-soft" aria-label={question} title={question} onClick={() => {
                             setUserText(question)
