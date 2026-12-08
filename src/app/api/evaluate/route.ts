@@ -81,11 +81,12 @@ export async function POST(request: Request) {
         })
         return Response.json(grade, { headers })
     } catch (error) {
-        const failure = describeModelError(error, `Judge ${judge.label}`)
+        const failure = describeModelError(error, `Judge ${judge.label}`, request.signal)
         recordModelUsage({
             operation: "evaluation",
             model: judge.id,
             ok: false,
+            cancelled: request.signal.aborted,
             latencyMs: Math.round(performance.now() - started),
             attributes: { evaluated_model: model, error_code: failure.code },
         })

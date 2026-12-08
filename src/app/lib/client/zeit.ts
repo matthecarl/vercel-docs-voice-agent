@@ -96,7 +96,7 @@ export async function streamChat(
         } else if (event.type === "error") {
             const affected = turn ? [turn] : turns.values()
             for (const item of affected) {
-                settle(item, event.scope === "retrieval" ? "retrieval_error" : event.code === "timeout" ? "timeout" :
+                settle(item, event.scope === "retrieval" ? "retrieval_error" : event.code === "timeout" ? "timeout" : event.code === "cancelled" ? "cancelled" :
                     event.code === "empty_output" ? "empty_output" : item.started || event.partial ? "partial_output" : "error")
             }
         }
