@@ -3,7 +3,7 @@
 // the `zeit.evaluation` and `zeit.outcome` spans and log lines on the server.
 import { useSyncExternalStore } from "react"
 import type { EvalRecord } from "@/app/lib/evaluation"
-import type { EscalationChannel, OutcomeSurface, SessionOutcome, SessionRating } from "@/app/lib/outcomes"
+import type { EscalationChannel, EscalationReason, OutcomeSurface, SessionOutcome, SessionRating, ToneAction, ToneResult } from "@/app/lib/outcomes"
 
 export interface SessionRecord {
     id: string
@@ -20,6 +20,18 @@ export interface SessionRecord {
     rating: SessionRating | null
     escalation: EscalationChannel | null
     outcome: SessionOutcome
+    /** Handoff offers shown, by reason (each once). Missing on records saved before offers were kept. */
+    offers?: EscalationReason[]
+    /** "Tell us more" messages, oldest first. Kept only in this browser. */
+    feedback?: FeedbackEntry[]
+}
+
+export interface FeedbackEntry {
+    at: string
+    rating: SessionRating
+    text: string
+    action: ToneAction
+    tone: ToneResult | null
 }
 
 const EMPTY: never[] = []

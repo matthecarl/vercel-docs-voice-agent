@@ -1,7 +1,7 @@
 import { trace } from "@opentelemetry/api"
 import type { Attributes } from "@opentelemetry/api"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
-import { isAnswerFeedback, isEscalationChannel, isOutcomeSurface, isSessionOutcome, isSessionRating } from "@/app/lib/outcomes"
+import { isAnswerFeedback, isEscalationChannel, isEscalationReason, isOutcomeSurface, isSessionOutcome, isSessionRating, isToneAction } from "@/app/lib/outcomes"
 import { collectSessionOutcome } from "@/app/lib/server/dashboard-store"
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
@@ -11,11 +11,15 @@ const VALUE_CHECKS: Record<string, (value: unknown) => boolean> = {
     rating: isSessionRating,
     answer_feedback: isAnswerFeedback,
     escalation: isEscalationChannel,
+    // A handoff offer shown to the user, by reason; with escalation events this gives an acceptance rate per reason.
+    escalation_offer: isEscalationReason,
+    // The reply chosen for "Tell us more" feedback (the text itself goes to /api/feedback, never here).
+    feedback: isToneAction,
     outcome: isSessionOutcome,
 }
 
 // POST /api/outcomes
-// { sessionId, surface: "chat" | "realtime" | "compare", event: "rating" | "answer_feedback" | "escalation" | "outcome", value, model, questions }
+// { sessionId, surface: "chat" | "realtime" | "compare", event: "rating" | "answer_feedback" | "escalation" | "escalation_offer" | "feedback" | "outcome", value, model, questions }
 // Records one session outcome signal as a `zeit.outcome` span and a
 // `[zeit.outcome]` log line, so resolution, escalation, and rating rates can be
 // charted per model alongside cost and latency. No question or answer text is accepted.

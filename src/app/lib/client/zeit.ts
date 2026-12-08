@@ -2,7 +2,7 @@
 // transcription, and speech playback. All model calls go through server routes;
 // no credentials reach the browser.
 import type { AnswerGrade, AnswerKind } from "@/app/lib/evaluation"
-import type { OutcomeSurface } from "@/app/lib/outcomes"
+import type { OutcomeSurface, SessionRating, ToneAction, ToneEscalation, ToneResult } from "@/app/lib/outcomes"
 import { startTurnMetrics, type TurnOutcome } from "./turn-metrics"
 
 export interface RetrievedDocument {
@@ -157,7 +157,7 @@ export async function evaluateAnswer(
 export interface OutcomeEvent {
     sessionId: string
     surface: OutcomeSurface
-    event: "rating" | "answer_feedback" | "escalation" | "outcome"
+    event: "rating" | "answer_feedback" | "escalation" | "escalation_offer" | "feedback" | "outcome"
     value: string
     model: string | null
     questions: number
@@ -172,6 +172,50 @@ export function sendOutcomeEvent(event: OutcomeEvent): void {
         keepalive: true,
         cache: "no-store",
     }).catch(() => undefined)
+}
+
+export interface ToneCheck {
+    action: ToneAction
+    reason: ToneEscalation | null
+    tone: ToneResult | null
+    source: "local" | "model" | "fallback" | "off"
+}
+
+/** Read one question's tone on the server. Returns null on any failure: a tone check must never interrupt the conversation. */
+export async function checkTone(request: { text: string; previous: string[]; voice: boolean }, signal?: AbortSignal): Promise<ToneCheck | null> {
+    try {
+        const response = await fetch("/api/tone", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: request.text.slice(0, 2000), previous: request.previous.slice(-2).map((question) => question.slice(0, 500)), voice: request.voice }),
+            signal,
+            cache: "no-store",
+        })
+        return response.ok ? ((await response.json()) as ToneCheck) : null
+    } catch {
+        return null
+    }
+}
+
+export interface FeedbackResult extends ToneCheck {
+    reply: { title: string; text: string }
+}
+
+/** Send "Tell us more" feedback; the reply depends on its tone. */
+export async function sendFeedback(
+    request: { sessionId: string; surface: "chat" | "realtime"; rating: SessionRating; text: string; recentQuestions: string[] },
+    signal?: AbortSignal,
+): Promise<FeedbackResult> {
+    const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...request, recentQuestions: request.recentQuestions.slice(-3).map((question) => question.slice(0, 500)) }),
+        signal,
+        cache: "no-store",
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data?.reply) throw new Error(typeof data?.error === "string" ? data.error : "Feedback could not be sent.")
+    return data as FeedbackResult
 }
 
 export interface TranscriptionResult {

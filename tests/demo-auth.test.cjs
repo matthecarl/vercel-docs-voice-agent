@@ -80,7 +80,7 @@ test("only an explicit false disables the gate; absent or mistyped flags stay pr
 test("voice token minting, email, and telemetry require demo access even when the general gate is disabled", () => {
     const { proxy } = gate({ DEMO_PASSWORD: password, DEMO_PASSWORD_ENABLED: "false" })
     const unconfigured = gate({ DEMO_PASSWORD_ENABLED: "false" }).proxy
-    for (const path of ["/api/session", "/api/session/", "/api/session/gateway?agent=elevenlabs", "/api/chat", "/api/chat/", "/api/evaluate", "/api/outcomes", "/api/voice/transcribe", "/api/voice/speech", "/api/telemetry", "/api/telemetry/"]) {
+    for (const path of ["/api/session", "/api/session/", "/api/session/gateway?agent=elevenlabs", "/api/chat", "/api/chat/", "/api/evaluate", "/api/outcomes", "/api/feedback", "/api/tone", "/api/voice/transcribe", "/api/voice/speech", "/api/telemetry", "/api/telemetry/"]) {
         assert.equal(unconfigured(request(path, {}, "POST")).status, 503)
         assert.equal(proxy(request(path, {}, "POST")).status, 401)
         assert.equal(proxy(request(path, { authorization: authorization(), origin: "https://other.example" }, "POST")).status, 403)
