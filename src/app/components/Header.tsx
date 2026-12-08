@@ -5,39 +5,28 @@ import { VercelMark } from "./zeit/ModelUi"
 export type AppView = "chat" | "realtime" | "results" | "compare" | "evals"
 export type AdminView = Extract<AppView, "results" | "compare" | "evals">
 
-/** Tools for evaluating models, grouped under Admin. Their ?view= links keep working. */
+/** Tools for evaluating models, grouped under Admin at /admin?view=. */
 export const ADMIN_VIEWS: { id: AdminView; label: string }[] = [
     { id: "results", label: "Results" },
     { id: "compare", label: "Compare" },
     { id: "evals", label: "Evals" },
 ]
 
-const PRIMARY_VIEWS: { id: Exclude<AppView, AdminView>; label: string }[] = [
-    { id: "chat", label: "Chat" },
-    { id: "realtime", label: "Realtime voice" },
+const PRIMARY_VIEWS: { id: Exclude<AppView, AdminView>; label: string; href: string }[] = [
+    { id: "chat", label: "Chat", href: "/chat" },
+    { id: "realtime", label: "Realtime voice", href: "/realtime" },
 ]
 
 export function isAdminView(value: unknown): value is AdminView {
     return ADMIN_VIEWS.some((view) => view.id === value)
 }
 
-export function isAppView(value: unknown): value is AppView {
-    return isAdminView(value) || PRIMARY_VIEWS.some((view) => view.id === value)
-}
-
-interface HeaderProps {
-    view: AppView
-    onViewChange: (view: AppView) => void
-    /** Where the Admin tab opens: the admin view used last. */
-    adminView: AdminView
-}
-
-export function Header({ view, onViewChange, adminView }: HeaderProps) {
+export function Header({ view }: { view: AppView }) {
     const admin = isAdminView(view)
     return (
         <header className="app-header">
             <div className="app-container header-inner">
-                <Link href="/" className="brand" aria-label="Zeit Docs home" onClick={() => onViewChange("chat")}>
+                <Link href="/chat" className="brand" aria-label="Zeit Docs home">
                     <span className="brand-mark">
                         <VercelMark size={20} />
                     </span>
@@ -46,30 +35,28 @@ export function Header({ view, onViewChange, adminView }: HeaderProps) {
                 </Link>
                 <nav className="tabs" role="tablist" aria-label="Views">
                     {PRIMARY_VIEWS.map((tab) => (
-                        <button
+                        <Link
                             key={tab.id}
-                            type="button"
+                            href={tab.href}
                             role="tab"
                             id={`tab-${tab.id}`}
                             aria-controls={`view-${tab.id}`}
                             aria-selected={view === tab.id}
                             className="tab"
-                            onClick={() => onViewChange(tab.id)}
                         >
                             {tab.label}
-                        </button>
+                        </Link>
                     ))}
-                    <button
-                        type="button"
+                    <Link
+                        href="/admin"
                         role="tab"
                         id="tab-admin"
                         aria-controls="view-admin"
                         aria-selected={admin}
                         className="tab"
-                        onClick={() => onViewChange(admin ? view : adminView)}
                     >
                         Admin
-                    </button>
+                    </Link>
                 </nav>
                 <div className="header-meta">
                     <span className="kb-pill" title="Every model answers from the same Vercel documentation index">
@@ -83,23 +70,22 @@ export function Header({ view, onViewChange, adminView }: HeaderProps) {
 }
 
 /** Second-level tabs inside Admin. */
-export function AdminNav({ view, onViewChange }: { view: AdminView; onViewChange: (view: AdminView) => void }) {
+export function AdminNav({ view }: { view: AdminView }) {
     return (
         <div className="subnav">
             <nav className="app-container tabs" role="tablist" aria-label="Admin views">
                 {ADMIN_VIEWS.map((tab) => (
-                    <button
+                    <Link
                         key={tab.id}
-                        type="button"
+                        href={`/admin?view=${tab.id}`}
                         role="tab"
                         id={`tab-${tab.id}`}
                         aria-controls={`view-${tab.id}`}
                         aria-selected={view === tab.id}
                         className="tab"
-                        onClick={() => onViewChange(tab.id)}
                     >
                         {tab.label}
-                    </button>
+                    </Link>
                 ))}
             </nav>
         </div>

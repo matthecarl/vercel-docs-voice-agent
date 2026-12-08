@@ -3,7 +3,6 @@ import { SessionStatus } from "@/app/types"
 
 interface BottomToolbarProps {
     sessionStatus: SessionStatus
-    onToggleConnection: () => void
     supportsPushToTalk: boolean
     isPTTActive: boolean
     setIsPTTActive: (val: boolean) => void
@@ -51,7 +50,6 @@ function Switch({
 
 function BottomToolbar({
     sessionStatus,
-    onToggleConnection,
     supportsPushToTalk,
     isPTTActive,
     setIsPTTActive,
@@ -64,25 +62,13 @@ function BottomToolbar({
     setIsAudioPlaybackEnabled,
 }: BottomToolbarProps) {
     const isConnected = sessionStatus === "CONNECTED"
-    const isConnecting = sessionStatus === "CONNECTING"
-
-    const connectionLabel = isConnected ? "Disconnect" : isConnecting ? "Cancel connection" : "Connect"
-    const connectionClasses = isConnected ? "btn btn-danger" : isConnecting ? "btn btn-neutral" : "btn btn-primary"
     const talkLabel = isPTTUserSpeaking ? "Listening..." : "Hold to talk"
 
     return (
         <footer className="app-toolbar">
             <div className="app-container toolbar-inner">
                 <div className="toolbar-layout">
-                    <div className="flex items-center gap-3">
-                        <button
-                            onClick={onToggleConnection}
-                            className={connectionClasses}
-                        >
-                            {connectionLabel}
-                        </button>
-                        <span className="toolbar-hint">{isConnected ? "Microphone connected" : isConnecting ? "Opening voice connection" : "Microphone off"}</span>
-                    </div>
+                    <span className="toolbar-hint">{isConnected ? "Microphone connected" : sessionStatus === "CONNECTING" ? "Opening voice connection" : "Microphone off"}</span>
 
                     <div className="toolbar-options">
                         {supportsPushToTalk && <Switch

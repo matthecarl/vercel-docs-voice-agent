@@ -283,6 +283,7 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
                 selectedAgentConfigSet={selectedAgentConfigSet}
                 onAgentChange={selectVoiceAgent}
                 agentSelectionDisabled={sessionStatus === "CONNECTING"}
+                onToggleConnection={onToggleConnection}
             />
 
             <RealtimeFeedback model={selectedAgentName} />
@@ -290,7 +291,6 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
 
             <BottomToolbar
                 sessionStatus={sessionStatus}
-                onToggleConnection={onToggleConnection}
                 supportsPushToTalk={supportsPushToTalk}
                 isPTTActive={isPTTActive}
                 setIsPTTActive={setIsPTTActive}

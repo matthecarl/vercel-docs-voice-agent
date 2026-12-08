@@ -36,8 +36,8 @@ Retrieval runs once per question and every selected model answers from that one 
 
 1. Open <https://vercel-docs-voice-agent.vercel.app> and sign in as `demo` with the separately provided password.
 2. **Realtime voice** is the landing view. Select **Connect**, grant microphone access, and ask "How do I configure provider fallbacks in AI Gateway?" The model searches the docs and names the page it used.
-3. Open **Admin → Compare** (`/?view=compare`), pick two to four models, and ask the same question. Answers appear side by side with time to first token, total time, tokens, and cost. Turn **Grading** on to add a quality score and verdict per answer.
-4. Open **Admin → Evals** (`/?view=evals`) for the saved offline runs summarized below.
+3. Open **Admin → Compare** (`/admin?view=compare`), pick two to four models, and ask the same question. Answers appear side by side with time to first token, total time, tokens, and cost. Turn **Grading** on to add a quality score and verdict per answer.
+4. Open **Admin → Evals** (`/admin?view=evals`) for the saved offline runs summarized below.
 
 ## Evaluation
 

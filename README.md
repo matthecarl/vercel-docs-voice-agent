@@ -14,7 +14,7 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 | **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
 | **Evals** | The latest saved run of each offline suite: retrieval strategies (Recall@k, MRR), answer quality on the golden set (per model and judge, plus judge agreement), and speech-to-text word error rate. See [Offline evals](#offline-evals). |
 
-Realtime voice is the landing view. **Results**, **Compare**, and **Evals** are grouped under **Admin**. Deep links: `/?view=chat`, `/?view=compare`, `/?view=results`, `/?view=evals`.
+Realtime voice is the landing view. **Results**, **Compare**, and **Evals** are grouped under **Admin**. Routes: `/realtime`, `/chat`, `/admin` (`/admin?view=compare`, `/admin?view=evals`). Older `/?view=` links redirect.
 
 ### Grading answers against the Vercel docs
 
