@@ -88,3 +88,61 @@ Signals from live traffic that sit between the two, for telling a retrieval prob
 ### Known gap
 
 Only `retrieval.hit_at_10` and `retrieval.mrr_at_10` are published as live metrics. Recall@5 is in the script output and the saved JSON but is not published. Publish it if voice is ever trimmed to 5 documents.
+
+## Rebuild the docs index on an eve schedule, as a workflow (2026-12-08)
+
+**Decision:** rebuild `vercel-docs` every week with an eve schedule (`agent/schedules/rebuild-docs-index.ts`) that starts a Workflow run (`agent/lib/rebuild-docs-index.ts`). Each run builds a new index and then points the `vercel-docs` alias at it. The manual script stays for one-off runs, the first migration and `--context` builds. It uses the same code (`agent/lib/vercel-docs-index.ts`) and the same build-then-swap steps.
+
+### The problem
+
+`node --env-file=.env.local scripts/vercel-docs-index.mjs index` was the only way to refresh the index.
+
+- **Manual:** the index is only as fresh as the last time someone ran the script.
+- **One long run, no retries:** it downloads 13 MB, chunks about 2,100 pages, and embeds every changed page in a single process. A dropped connection or timeout means starting again by hand.
+- **In place:** it upserted changed pages into the live `vercel-docs` index. A run that stopped halfway left some pages new and some old, and it deleted removed pages before the run was known to be complete.
+
+### Options considered
+
+| | Plain Vercel cron | eve schedule that starts a workflow |
+| --- | --- | --- |
+| Trigger | `vercel.json` cron hits a Next.js route; needs `CRON_SECRET` | `defineSchedule` in `agent/`; Vercel runs it as a private function, so no secret is needed |
+| Duration | One function invocation must download, chunk, embed and swap the whole corpus | Each step is its own invocation: one download and check, one batch of 100 pages, one promote |
+| Failure | Failed cron invocations are not retried; the next run is a week away | A failed step is retried (Workflow default: 3 retries), and the run resumes after the last finished batch |
+| New dependencies | The `workflow` package and `withWorkflow` in Next.js if we want steps, beside eve's bundled copy | None: eve already bundles Workflow and runs Chat sessions on it |
+| Observability | Function logs | `vercel schedules executions list <eve.… name>`, plus the workflow run and its steps |
+
+### Why eve
+
+- **Steps fit the work.** Batches of pages are independent and idempotent (the document id is the page URL), so a retried batch rewrites the same documents in the new index.
+- **No second Workflow SDK.** eve forbids bare `workflow` imports in agent code and ships its own copy. Adding `withWorkflow` to Next.js for a cron route would bring a second copy.
+- **Checked, not assumed:** the docs say to call `start()` from routes or steps, not from a schedule. A throwaway schedule that called `start(workflow)` ran its step under `eve build && eve start`. The same call through `eve dev`'s `POST /eve/v1/dev/schedules/:id` route fails with `'start' received an invalid workflow function`: the dev server doesn't compile the schedule module for workflows. To test locally, run the script, or build and start the app.
+- **End-to-end run:** the real schedule, built with its cron set to every minute and run with `VERCEL_ENV=production`, started the workflow under `eve start`. Its prepare step stopped with a `FatalError` naming the migration command, before downloading or writing anything, and was not retried. The `vercel-docs*` index list and document counts were the same afterwards.
+- **A build rule to keep:** the workflow body is bundled without Node.js. The bundler drops an import that only `"use step"` bodies use, but keeps one that any other function in the module uses. A shared `client()` helper pulled `@elastic/elasticsearch` and `node:crypto` into the body bundle, and `eve build` failed. So every step creates its own client, and the body imports only `eve/workflow` and the steps.
+
+### How a run stays safe
+
+- **Build, then swap.** Each run writes to `vercel-docs-build-<UTC timestamp>`. One `_aliases` call removes the alias from the old index and adds it to the new one, so searches see either the old index or the complete new one.
+- **Checks before the swap.** The new index must hold one document per page. It must not be more than 10% smaller than the index it replaces, which catches a truncated `llms-full.txt`.
+- **One snapshot.** Every batch downloads `llms-full.txt` again, so step inputs stay small, and checks its SHA-256 against the first download. If Vercel publishes new docs mid-run, the run stops rather than mixing two versions. The next run picks the new version up.
+- **Cleanup.** A failed run deletes its own build index. After a swap, the previous index is kept for rollback, and older `vercel-docs-build-*` indices more than a day old are deleted. Nothing outside that prefix is ever deleted, such as `vercel-docs-context-cache` or `vercel-docs-v2`.
+- **Production only.** Preview deployments share the cluster, so the schedule does nothing unless `VERCEL_ENV` is `production`.
+
+### What it costs
+
+- **Every run embeds every chunk.** The old script skipped unchanged pages by hash, but a new index starts empty. The 2026-12-08 `dry-run` counted 2,141 pages and 18,487 chunks, all embedded with `.jina-embeddings-v5-text-small` on every run. That is why the schedule is weekly rather than daily.
+- **No context sentences on scheduled builds.** `--context` needs the whole corpus in memory to prune its cache, so it stays a script option. The live index was not built with it: on 2026-12-08 `vercel-docs-context-cache` held 113 sentences, about what one `--limit` test run writes.
+
+### One-time migration
+
+On 2026-12-08, `vercel-docs` is a concrete index (19,794 Lucene documents, including the semantic chunks, created 2026-12-02), not an alias. An alias can't take a name an index already holds, so the schedule refuses to run until someone migrates. The migration command:
+
+```bash
+node --env-file=.env.local scripts/vercel-docs-index.mjs index --replace-index
+```
+
+It builds `vercel-docs-build-<timestamp>`, checks it, then in one `_aliases` call deletes the `vercel-docs` index and adds the alias. The deleted index can't be restored. Rollback means rebuilding, or pointing the alias at `vercel-docs-v2` (created 2026-12-04, still on the cluster).
+
+### Revisit when
+
+- **Embedding cost:** if it matters, copy unchanged pages from the live index with `_reindex`. This only helps if ES 9.5 keeps the stored embeddings of `semantic_text` fields, which is untested.
+- **Indexer key:** the app's runtime key can create, delete and manage `vercel-docs*` indices, and the schedule uses it. Give the indexer its own key, and take those rights off the app's key.
