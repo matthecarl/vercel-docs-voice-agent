@@ -152,6 +152,17 @@ function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOver
     return { handler, sent, updates, messages, statuses }
 }
 
+test("typed user messages are marked typed, so tone checks keep their capitals and punctuation", () => {
+    const { handler, messages, statuses } = eventFixture()
+    handler({ type: "conversation.item.added", item: { id: "typed-1", role: "user", content: [{ type: "input_text", text: "WHY IS MY DEPLOY FAILING???" }] } })
+    handler({ type: "conversation.item.added", item: { id: "spoken-1", role: "user", content: [{ type: "input_audio", transcript: null }] } })
+    assert.deepEqual(messages.map(([id, role, text, hidden, typed]) => ({ id, role, text, hidden, typed })), [
+        { id: "typed-1", role: "user", text: "WHY IS MY DEPLOY FAILING???", hidden: false, typed: true },
+        { id: "spoken-1", role: "user", text: "[Transcribing...]", hidden: false, typed: false },
+    ])
+    assert.deepEqual(statuses, [["typed-1", "DONE"]], "speech is done only when its transcript arrives")
+})
+
 test("an older transfer cannot take the caller away during a newer spoken turn", () => {
     const { handler, sent } = eventFixture({}, [], {
         deferAgentTransfer() { assert.fail("The newer utterance superseded this transfer") },

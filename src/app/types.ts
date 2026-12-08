@@ -45,6 +45,8 @@ export interface TranscriptItem {
     createdAtMs: number
     status: "IN_PROGRESS" | "DONE"
     isHidden: boolean
+    /** A user message typed into a live voice session (input_text) rather than spoken; its capitals and punctuation are the user's own. */
+    typed?: boolean
 }
 
 /**

@@ -23,7 +23,7 @@ import { TaskFeedback } from "./TaskFeedback"
 /** After a frustration offer is dismissed, skip frustration offers for this many questions. */
 const FRUSTRATION_SNOOZE = 2
 
-const isSpokenQuestion = (item: TranscriptItem) =>
+const isCallerQuestion = (item: TranscriptItem) =>
     item.type === "MESSAGE" && item.role === "user" && !item.isHidden && item.status === "DONE" && !!item.title?.trim() && !/^\[(Transcribing\.\.\.|inaudible)\]$/.test(item.title)
 
 /**
@@ -116,25 +116,27 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
         offerRef.current = offerPerson
     })
     useEffect(() => {
-        const spoken = transcriptItems.filter(isSpokenQuestion)
+        const asked = transcriptItems.filter(isCallerQuestion)
         // Questions already on screen when this mounted were handled before.
         if (!checkedRef.current) {
-            checkedRef.current = new Set(spoken.map((item) => item.itemId))
+            checkedRef.current = new Set(asked.map((item) => item.itemId))
             return
         }
         const checked = checkedRef.current
-        spoken.forEach((item, index) => {
+        asked.forEach((item, index) => {
             if (checked.has(item.itemId)) return
             checked.add(item.itemId)
             const text = item.title!.trim()
-            const previous = spoken.slice(Math.max(0, index - 2), index).map((earlier) => earlier.title!.trim())
-            const cues = scanTone(text, { previous, voice: true })
+            const previous = asked.slice(Math.max(0, index - 2), index).map((earlier) => earlier.title!.trim())
+            // Only speech-to-text output loses emphasis cues; typed messages keep their capitals and ?!.
+            const voice = !item.typed
+            const cues = scanTone(text, { previous, voice })
             if (cues.personRequest) {
                 offerRef.current(["asked_for_person"])
                 return
             }
             if (!hasToneCues(cues)) return
-            void checkTone({ text, previous, voice: true }).then((check) => {
+            void checkTone({ text, previous, voice }).then((check) => {
                 if (check?.action !== "escalate" || !check.reason) return
                 const snoozed = check.reason === "frustration" && snoozeRef.current !== null && questionsRef.current <= snoozeRef.current
                 if (!snoozed) offerRef.current([check.reason])
