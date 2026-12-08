@@ -159,11 +159,11 @@ Options, in order of value:
 | Telemetry | `src/instrumentation.ts`, `src/instrumentation.node.ts`, `src/app/api/telemetry`, `src/app/lib/realtimeTrace.ts`, `src/app/lib/client-telemetry.ts`, `src/app/lib/server/{realtime-trace,metrics,client-metrics}.ts` |
 | Outcomes and dashboards | `src/app/hooks/useSessionOutcome.ts` (session history and outcome events for Chat and Realtime), `src/app/api/{outcomes,task-results}`, `src/app/api/admin/{dashboard,task-results}`, `src/app/lib/server/{dashboard-store,task-results}.ts` |
 | Access control | `src/proxy.ts` and `agent/channels/eve.ts`, both through `src/app/lib/demo-access.ts` (demo Basic auth) |
-| Indexer and evals | `scripts/vercel-docs-index.mjs`, `scripts/*-eval.mjs`, `scripts/check-*.mjs` |
+| Indexer and evals | `agent/lib/vercel-docs-index.ts` (shared indexer), `agent/schedules/rebuild-docs-index.ts` and `agent/lib/rebuild-docs-index.ts` (weekly rebuild workflow), `scripts/vercel-docs-index.mjs`, `scripts/*-eval.mjs`, `scripts/check-*.mjs` |
 
 ## Constraints and known gaps
 
-- The app reads `vercel-docs`; it does not write it. `scripts/vercel-docs-index.mjs` builds the index offline from Vercel's `llms-full.txt` (chunks with title and heading context, `semantic_text` embeddings).
+- The app reads `vercel-docs`; it does not write it. A weekly eve schedule, or `scripts/vercel-docs-index.mjs` by hand, builds a new `vercel-docs-build-<timestamp>` index from Vercel's `llms-full.txt` (chunks with title and heading context, `semantic_text` embeddings). It then moves the `vercel-docs` alias to the new index in one atomic call. See [design decisions](design-decisions.md#rebuild-the-docs-index-on-an-eve-schedule-as-a-workflow-2026-12-08).
 - API keys stay server-side. The browser receives only 60-second realtime credentials.
 - With `DEMO_PASSWORD_ENABLED=false`, `/api/docs/search` and `/api/admin/*` are public; only paid model routes, credentials, outcomes, task results and telemetry stay gated.
 - Source pages can be stale. Answers cite the retrieved pages so reviewers can check them.
