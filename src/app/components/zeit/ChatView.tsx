@@ -2,6 +2,7 @@
 
 import { startTurnMetrics } from "@/app/lib/client/turn-metrics"
 import React, { useEffect, useRef, useState } from "react"
+import { useEveAgent } from "eve/react"
 import {
     DEFAULT_REASONING_MODEL,
     DEFAULT_SPEECH_MODEL,
@@ -19,12 +20,11 @@ import {
     citedRanks,
     formatMs,
     sendOutcomeEvent,
-    streamChat,
     transcribeRecording,
     type AnswerMetrics,
-    type ChatTurnPayload,
     type RetrievalPayload,
 } from "@/app/lib/client/zeit"
+import { emptyEveChatLog, reduceEveEvent, turnAnswer, turnMetrics, type ChatError, type EveTurnInfo, type TurnAnswer } from "@/app/lib/client/eve-chat"
 import {
     escalationReasons,
     hasToneCues,
@@ -74,13 +74,14 @@ export const EXAMPLE_QUESTIONS = [
     "What does Fluid compute change for functions?",
 ]
 
-export interface VoiceInput {
+interface VoiceInput {
     model: string
     latencyMs: number
     costUsd: number | null
 }
 
-interface ChatTurn {
+/** One question in Chat. The answer itself lives in the eve session; see ChatTurnView. */
+interface ChatRecord {
     id: string
     question: string
     voice?: VoiceInput
@@ -88,11 +89,15 @@ interface ChatTurn {
     model: string
     provider: ProviderId
     label: string
-    retrieval: RetrievalPayload | null
-    text: string
-    status: "pending" | "streaming" | "done" | "error"
-    metrics?: AnswerMetrics
-    error?: { code?: string; message: string }
+    /** The eve delivery that carried the question, once the agent accepted it. */
+    deliveryId?: string
+    /** Sending failed or was stopped before the agent accepted the question. */
+    sendError?: ChatError
+    /** The answer as it stood when its eve session ended, kept once a new session takes over. */
+    archived?: { info?: EveTurnInfo; answer: TurnAnswer }
+    /** Milliseconds from sending to the first visible answer text, and to the end of the turn. */
+    firstTokenMs?: number
+    totalMs?: number
     /** Set when the question asked for a person or its tone called for one. */
     tone?: ToneEscalation | null
     feedback?: AnswerFeedback
@@ -105,6 +110,16 @@ interface ChatTurn {
     docsCoverQuestion?: boolean
     /** Set on a retry of the previous question with another model. */
     switchedFrom?: { model: string; reason: EscalationReason; at: string }
+}
+
+/** A question joined with its answer from the eve session. */
+interface ChatTurn extends ChatRecord {
+    retrieval: RetrievalPayload | null
+    searching: boolean
+    text: string
+    status: "pending" | "streaming" | "done" | "error"
+    metrics?: AnswerMetrics
+    error?: ChatError
 }
 
 interface SwitchRetry {
@@ -161,14 +176,27 @@ export function ChatView() {
     const [speakReplies, setSpeakReplies] = usePersistentState("zeit.chat.speak", false, isBoolean)
     const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
 
-    const [turns, setTurns] = useState<ChatTurn[]>([])
+    const [records, setRecords] = useState<ChatRecord[]>([])
+    const [log, setLog] = useState(emptyEveChatLog)
     const [input, setInput] = useState("")
-    const [busy, setBusy] = useState(false)
+    const [sending, setSending] = useState(false)
     const [transcribing, setTranscribing] = useState(false)
     const [voiceError, setVoiceError] = useState<string | null>(null)
-    const abortRef = useRef<AbortController | null>(null)
     const scrollRef = useRef<HTMLDivElement>(null)
     const taskResult = useTaskResult()
+    // Per-question measurements that do not render: turn metrics, the task, and send time.
+    const pendingRef = useRef(new Map<string, { metric: ReturnType<typeof startTurnMetrics>; task: ReturnType<typeof taskResult.begin>; sentAt: number }>())
+    const labelRef = useRef("The model")
+    // The eve Chat agent (agent/): it keeps the conversation, searches the docs with
+    // search_docs, and answers with the model each question names in clientContext.
+    // eve ends a session when a model call fails, and an ended session takes no more messages.
+    const sessionEndedRef = useRef(false)
+    const agent = useEveAgent({
+        onEvent: (event) => {
+            if (event.type === "session.ended") sessionEndedRef.current = true
+            setLog((current) => reduceEveEvent(current, event, labelRef.current))
+        },
+    })
 
     // Session outcome signals: a session rating, per-answer feedback, and any human handoff.
     const [sessionId, setSessionId] = useState(newId)
@@ -189,35 +217,124 @@ export function ChatView() {
     const speech = getSpeechModel(ttsModel)
     const voice = speech?.voices.some((candidate) => candidate.id === ttsVoice) ? ttsVoice : (speech?.voices[0]?.id ?? "")
 
+    // Join each question with its answer in the eve session.
+    const turns: ChatTurn[] = records.map((record) => {
+        const { info, answer } = record.archived ?? liveAnswer(record)
+        let status: ChatTurn["status"] = answer.text ? "streaming" : "pending"
+        let error: ChatError | undefined
+        if (record.sendError) {
+            status = "error"
+            error = record.sendError
+        } else if (info?.outcome === "completed") status = "done"
+        else if (info?.outcome === "failed") {
+            status = "error"
+            error = info.error ?? undefined
+        } else if (info?.outcome === "cancelled") {
+            status = answer.text ? "done" : "error"
+            if (!answer.text) error = { code: "stopped", message: "Stopped." }
+        }
+        const metrics = status === "done" && record.totalMs !== undefined
+            ? turnMetrics(info, answer, { firstTokenMs: record.firstTokenMs ?? null, totalMs: record.totalMs })
+            : undefined
+        return { ...record, ...answer, status, error, metrics }
+    })
+    function liveAnswer(record: ChatRecord) {
+        const turnId = record.deliveryId ? log.turnByDelivery[record.deliveryId] : undefined
+        return { info: turnId ? log.turns[turnId] : undefined, answer: turnAnswer(agent.messages, turnId) }
+    }
+
+    // Keep the answers on screen, then continue in a new session (without the old history).
+    function replaceEndedSession() {
+        setRecords((current) => current.map((record) => (record.archived || !record.deliveryId ? record : { ...record, archived: liveAnswer(record) })))
+        agent.newSession()
+        setLog(emptyEveChatLog())
+        sessionEndedRef.current = false
+    }
+    const busy = sending || turns.some((turn) => turn.status === "pending" || turn.status === "streaming")
+
     useEffect(() => {
         const scroller = scrollRef.current
         if (scroller) scroller.scrollTop = scroller.scrollHeight
-    }, [turns])
+    }, [records, agent.messages])
 
-    useEffect(() => () => abortRef.current?.abort(), [])
+    function updateTurn(id: string, patch: (turn: ChatRecord) => Partial<ChatRecord>) {
+        setRecords((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch(turn) } : turn)))
+    }
 
-    function updateTurn(id: string, patch: (turn: ChatTurn) => Partial<ChatTurn>) {
-        setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch(turn) } : turn)))
+    // Time the first visible answer text and the end of each turn, then record the
+    // finished answer once: task result, browser turn metrics, Results history, and grading.
+    const settledKey = turns.map((turn) => `${turn.id}:${turn.status}:${turn.text ? 1 : 0}:${turn.totalMs ?? ""}`).join("|")
+    useEffect(() => {
+        for (const turn of turns) {
+            const pending = pendingRef.current.get(turn.id)
+            if (!pending) continue
+            const elapsed = Math.round(performance.now() - pending.sentAt)
+            if (turn.text && turn.firstTokenMs === undefined) {
+                pending.metric.firstResponse()
+                updateTurn(turn.id, () => ({ firstTokenMs: elapsed }))
+            }
+            if (turn.status !== "done" && turn.status !== "error") continue
+            if (turn.totalMs === undefined) {
+                // Record the end time first; metrics derive from it on the next render.
+                updateTurn(turn.id, () => ({ totalMs: elapsed }))
+                continue
+            }
+            pendingRef.current.delete(turn.id)
+            finishTurn(turn, pending)
+        }
+    }, [settledKey])
+
+    function finishTurn(turn: ChatTurn, pending: { metric: ReturnType<typeof startTurnMetrics>; task: ReturnType<typeof taskResult.begin> }) {
+        const finishReason = turn.metrics?.finishReason
+        pending.metric.finish(
+            turn.status === "done"
+                ? !turn.text.trim() ? "empty_output" : finishReason === "length" || finishReason === "content-filter" ? "partial_output" : "success"
+                : turn.error?.code === "stopped" ? "cancelled" : turn.error?.code === "timeout" ? "timeout" : turn.text ? "partial_output" : "error",
+        )
+        const costUsd = turn.metrics?.costUsd ?? null
+        const completed = turn.status === "done"
+        taskResult.finish(pending.task, {
+            model: turn.metrics?.responseModel || turn.model,
+            costUsd: costUsd == null && turn.voice?.costUsd == null ? null : (costUsd ?? 0) + (turn.voice?.costUsd ?? 0),
+            partialCost: costUsd == null || (!!turn.voice && turn.voice.costUsd == null) || (completed && speakReplies),
+            additionalModels: [...(turn.voice ? [turn.voice.model] : []), ...(completed && speakReplies ? [ttsModel] : [])],
+            producedAnswer: !!turn.text.trim(),
+        })
+        if (!completed || !turn.metrics) return
+        recordAnswer(
+            {
+                surface: "chat",
+                question: turn.question,
+                documents: turn.retrieval?.documents ?? [],
+                judge: storedJudge(),
+                onGrade: (state) => {
+                    if (state.status === "done") updateTurn(turn.id, () => ({ verdict: state.grade.verdict, docsCoverQuestion: state.grade.docsCoverQuestion }))
+                },
+            },
+            {
+                kind: "text",
+                model: turn.model,
+                label: turn.label,
+                answer: turn.text,
+                firstResponseMs: turn.metrics.timeToFirstTokenMs,
+                totalMs: turn.metrics.totalMs,
+                costUsd: turn.metrics.costUsd,
+                outputTokens: turn.metrics.outputTokens,
+            },
+        )
     }
 
     async function send(question: string, voiceInput?: VoiceInput, recordedAt?: number, recordedTask?: ReturnType<typeof taskResult.begin>, retry?: SwitchRetry) {
         const text = question.trim()
         const selected = getReasoningModel(retry?.model ?? model)
-        if (!text || busy || (transcribing && !recordedTask) || !selected) return
+        if (!text || busy || agent.status === "resuming" || (transcribing && !recordedTask) || !selected) return
         // A new question replaces the reply that is still being spoken.
         stopSpeech()
-        // A retry leaves out the answer that missed, so the new model starts fresh on the question.
-        const history: ChatTurnPayload[] = (retry ? turns.slice(0, -1) : turns)
-            .filter((turn) => turn.status === "done" && turn.text)
-            .flatMap((turn) => [
-                { role: "user" as const, content: turn.question },
-                { role: "assistant" as const, content: turn.text },
-            ])
         const id = newId()
         const task = recordedTask ?? taskResult.begin("chat", selected.id)
         // Read the question's tone alongside the answer. Most questions have no cue and cost nothing.
         // A switch retry repeats the question on purpose, so it is not read for tone.
-        const previous = turns.map((turn) => turn.question).slice(-2)
+        const previous = records.map((turn) => turn.question).slice(-2)
         const voiceText = !!voiceInput
         const cues = retry ? null : scanTone(text, { previous, voice: voiceText })
         const askedForPerson = !!cues?.personRequest
@@ -228,81 +345,33 @@ export function ChatView() {
             })
         }
         if (!startedAt) setStartedAt(new Date().toISOString())
-        setTurns((current) => [
+        setRecords((current) => [
             ...current,
-            { id, question: text, voice: voiceInput, recordedAt, model: selected.id, provider: selected.provider, label: selected.label, retrieval: null, text: "", status: "pending", tone: askedForPerson ? "asked_for_person" : null,
+            { id, question: text, voice: voiceInput, recordedAt, model: selected.id, provider: selected.provider, label: selected.label, tone: askedForPerson ? "asked_for_person" : null,
               rephrased: !!cues?.rephrase, ...(retry && { switchedFrom: { model: retry.from, reason: retry.reason, at: new Date().toISOString() } }) },
         ])
         setInput("")
-        setBusy(true)
-        const controller = new AbortController()
-        abortRef.current = controller
-        // Kept beside the turn state so the finished answer can be saved to Results.
-        let answer = ""
-        let costUsd: number | null = null
-        let answerModel = selected.id as string
-        let completed = false
-        let retrieval: RetrievalPayload | null = null
+        setSending(true)
+        labelRef.current = selected.label
+        pendingRef.current.set(id, {
+            metric: startTurnMetrics(selected.id, "chat", recordedAt === undefined ? "text" : "recorded_text", recordedAt),
+            task,
+            sentAt: recordedAt ?? performance.now(),
+        })
         try {
-            await streamChat(
-                [selected.id],
-                [...history, { role: "user", content: text }],
-                (event) => {
-                    if (event.type === "retrieval") {
-                        retrieval = event
-                        updateTurn(id, () => ({ retrieval: event }))
-                    } else if (event.type === "delta") {
-                        answer += event.text
-                        updateTurn(id, (turn) => ({ status: "streaming", text: turn.text + event.text }))
-                    } else if (event.type === "done") {
-                        costUsd = event.metrics.costUsd
-                        answerModel = event.metrics.responseModel || selected.id
-                        completed = true
-                        updateTurn(id, () => ({ status: "done", metrics: event.metrics }))
-                        recordAnswer(
-                            {
-                                surface: "chat",
-                                question: text,
-                                documents: (retrieval as RetrievalPayload | null)?.documents ?? [],
-                                judge: storedJudge(),
-                                onGrade: (state) => {
-                                    if (state.status === "done") updateTurn(id, () => ({ verdict: state.grade.verdict, docsCoverQuestion: state.grade.docsCoverQuestion }))
-                                },
-                            },
-                            {
-                                kind: "text",
-                                model: selected.id,
-                                label: selected.label,
-                                answer,
-                                firstResponseMs: event.metrics.timeToFirstTokenMs,
-                                totalMs: event.metrics.totalMs,
-                                costUsd: event.metrics.costUsd,
-                                outputTokens: event.metrics.outputTokens,
-                            },
-                        )
-                    } else if (event.type === "error") updateTurn(id, () => ({ status: "error", error: { code: event.code, message: event.message } }))
-                },
-                controller.signal,
-                { surface: "chat", recordedAt },
-            )
-            updateTurn(id, (turn) => (turn.status === "pending" || turn.status === "streaming" ? { status: "error", error: { message: "The answer ended unexpectedly." } } : {}))
+            if (sessionEndedRef.current) replaceEndedSession()
+            // The agent keeps the conversation; each question names its model.
+            const delivery = await agent.send(text, { clientContext: { model: selected.id } })
+            updateTurn(id, () => ({ deliveryId: delivery.deliveryId }))
         } catch (failure) {
-            const aborted = controller.signal.aborted
-            updateTurn(id, (turn) => ({
-                status: aborted && turn.text ? "done" : "error",
-                error: aborted ? (turn.text ? undefined : { code: "stopped", message: "Stopped." }) : { message: failure instanceof Error ? failure.message : "The request failed." },
-            }))
+            updateTurn(id, () => ({ sendError: { message: failure instanceof Error && failure.message ? failure.message : "The request failed." } }))
         } finally {
-            taskResult.finish(task, {
-                model: answerModel,
-                costUsd: costUsd == null && voiceInput?.costUsd == null ? null : (costUsd ?? 0) + (voiceInput?.costUsd ?? 0),
-                partialCost: costUsd == null || (!!voiceInput && voiceInput.costUsd == null) || (completed && speakReplies),
-                additionalModels: [...(voiceInput ? [voiceInput.model] : []), ...(completed && speakReplies ? [ttsModel] : [])],
-                producedAnswer: !!answer.trim(),
-            })
-            if (abortRef.current === controller) abortRef.current = null
-            setBusy(false)
+            setSending(false)
         }
+    }
+
+    function stop() {
+        void agent.cancel().catch(() => undefined)
     }
 
     async function onRecorded(wav: Blob, recordedAt: number) {
@@ -464,7 +533,12 @@ export function ChatView() {
         stopSpeech()
         reportOutcome(record)
         taskResult.reset()
-        setTurns([])
+        // Start a new eve session; the old one keeps its history on the server.
+        agent.newSession()
+        sessionEndedRef.current = false
+        setLog(emptyEveChatLog())
+        pendingRef.current.clear()
+        setRecords([])
         setSessionId(newId())
         setStartedAt(null)
         setRating(null)
@@ -502,7 +576,7 @@ export function ChatView() {
                             {getReasoningModel(model)?.requiresCredits && (
                                 <p className="field-hint">This model needs AI Gateway credits on the team. Without them it returns a plan error.</p>
                             )}
-                            <p className="field-hint">Every model answers from the same retrieved Vercel docs passages.</p>
+                            <p className="field-hint">Every model searches the same vercel-docs index and answers from its passages.</p>
                         </div>
                     </section>
                     <section className="sidebar-section">
@@ -540,8 +614,8 @@ export function ChatView() {
                             <div className="empty-state">
                                 <h1>Ask the Vercel docs.</h1>
                                 <p>
-                                    Choose any model in the model settings. Each question searches the shared vercel-docs index once, and the model answers
-                                    from those passages with numbered citations, latency, token and cost metrics.
+                                    Choose any model in the model settings, and switch between questions. The agent searches the shared vercel-docs index for
+                                    each question and answers from those passages with numbered citations, latency, token and cost metrics.
                                 </p>
                                 <div className="prompt-chips">
                                     {EXAMPLE_QUESTIONS.map((example) => (
@@ -574,7 +648,7 @@ export function ChatView() {
                                             <span className="text-sm font-medium">{turn.label}</span>
                                             <span className="model-id">{turn.metrics?.responseModel ?? turn.model}</span>
                                         </div>
-                                        {turn.status === "pending" && <span className="tag">{turn.retrieval ? "Thinking…" : "Searching docs…"}</span>}
+                                        {turn.status === "pending" && <span className="tag">{turn.searching ? "Searching docs…" : "Thinking…"}</span>}
                                         {turn.status === "streaming" && <span className="tag tag-blue">Streaming</span>}
                                         {turn.status === "error" && <span className="tag tag-amber">{turn.error?.code === "stopped" ? "Stopped" : "Error"}</span>}
                                     </div>
@@ -649,7 +723,7 @@ export function ChatView() {
                             }}
                         />
                         {busy ? (
-                            <button type="button" className="btn btn-soft" onClick={() => abortRef.current?.abort()}>
+                            <button type="button" className="btn btn-soft" onClick={stop}>
                                 Stop
                             </button>
                         ) : (
