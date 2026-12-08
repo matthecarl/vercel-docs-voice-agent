@@ -151,13 +151,13 @@ Options, in order of value:
 | Realtime voice engine | `src/app/hooks/useRealtimeConnection.ts`, `src/app/hooks/useHandleServerEvent.ts`, `src/app/hooks/gatewayRealtimeTransport.ts`, `src/app/lib/realtimeConnection.ts`, `src/app/lib/webrtcMicrophoneGate.ts`, `src/app/lib/realtimeResponseCoordinator.ts` |
 | Voice agent instructions and tool | `src/app/agentConfigs/zeitDocs.ts`, `src/app/agentConfigs/utility.ts` |
 | Model registry | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |
-| Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search` |
+| Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search`, `src/app/lib/server/elasticsearch.ts` (one cached client for retrieval, dashboards and task results) |
 | Gateway client, error mapping, usage logging | `src/app/lib/server/gateway.ts` |
 | Chat agent | `agent/` (agent, instructions, `search_docs` tool, channel, usage hook), `evals/` |
 | Grounding prompt and chat validation | `src/app/lib/docs-instructions.ts` (shared rules), `src/app/lib/server/grounding.ts` |
 | Model routes | `src/app/api/chat`, `src/app/api/voice/{transcribe,speech}`, `src/app/api/session`, `src/app/api/session/gateway`, `src/app/api/evaluate` |
 | Telemetry | `src/instrumentation.ts`, `src/instrumentation.node.ts`, `src/app/api/telemetry`, `src/app/lib/realtimeTrace.ts`, `src/app/lib/client-telemetry.ts`, `src/app/lib/server/{realtime-trace,metrics,client-metrics}.ts` |
-| Outcomes and dashboards | `src/app/api/{outcomes,task-results}`, `src/app/api/admin/{dashboard,task-results}`, `src/app/lib/server/{dashboard-store,task-results}.ts` |
+| Outcomes and dashboards | `src/app/hooks/useSessionOutcome.ts` (session history and outcome events for Chat and Realtime), `src/app/api/{outcomes,task-results}`, `src/app/api/admin/{dashboard,task-results}`, `src/app/lib/server/{dashboard-store,task-results}.ts` |
 | Access control | `src/proxy.ts` and `agent/channels/eve.ts`, both through `src/app/lib/demo-access.ts` (demo Basic auth) |
 | Indexer and evals | `scripts/vercel-docs-index.mjs`, `scripts/*-eval.mjs`, `scripts/check-*.mjs` |
 
