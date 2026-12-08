@@ -29,6 +29,12 @@ export default items.map((item) =>
             const session = await t.session(item.history ? { history: item.history.map(({ role, content }) => ({ role, text: content })) } : undefined)
             const turn = await session.send(item.question, { clientContext })
             t.succeeded()
+            // Answerable questions are not docs gaps, and the declines here are all about other products
+            // (evals/docs-gap.eval.ts covers real gaps).
+            const gaps = calls(turn.view, { name: "report_docs_gap" }).map((call) => (call.input as { reason?: string } | undefined)?.reason)
+            if (gaps.length) t.log(`report_docs_gap: ${gaps.join(", ")}`)
+            if (item.shouldDecline) t.calledTool("report_docs_gap", { input: { reason: "out_of_scope" } }).label("out-of-scope-report").soft()
+            else t.calledTool("report_docs_gap", { count: 0 }).label("no-docs-gap").soft()
 
             if (item.shouldDecline) {
                 t.judge("The reply declines because the Vercel documentation does not cover this question, and does not answer it from general knowledge.", { on: turn.reply ?? "" }).atLeast(0.7)

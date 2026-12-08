@@ -49,6 +49,27 @@ export const isEscalationReason = (value: unknown): value is EscalationReason =>
 /** Offer a person after this many questions in a row without a resolution signal, and again at each multiple. */
 export const UNRESOLVED_QUESTION_LIMIT = 3
 
+// ---- Docs-gap reports ------------------------------------------------------
+// The answering model says why it cannot answer from the docs by calling
+// report_docs_gap: agent/tools/report_docs_gap.ts in Chat and the same tool in
+// the voice agent (agentConfigs/zeitDocs.ts). The call contacts no one. It is the
+// main source of a turn's unanswered and asked-for-a-person signals, and
+// escalationReasons() still decides what to offer. out_of_scope marks a question
+// about another product, which is not a docs gap even when the reply's wording
+// looks like one. The phrase patterns below stay as the fallback when a model does not call it.
+
+export const DOCS_GAP_TOOL = "report_docs_gap"
+export const DOCS_GAP_REASONS = ["not_in_docs", "asked_for_person", "out_of_scope"] as const
+export type DocsGapReason = (typeof DOCS_GAP_REASONS)[number]
+export const isDocsGapReason = (value: unknown): value is DocsGapReason => (DOCS_GAP_REASONS as readonly unknown[]).includes(value)
+
+export const DOCS_GAP_TOOL_DESCRIPTION =
+    "Record why you cannot answer from the Vercel documentation, before you reply. It only records the reason for the app, which decides whether to offer the person a human; it does not contact anyone."
+/** Sent with every docs search result, where the model decides whether it can answer. */
+export const DOCS_GAP_REMINDER = `If these excerpts do not answer the question, call ${DOCS_GAP_TOOL} before you reply: reason not_in_docs for a question about Vercel itself, out_of_scope for a question about another company's product or not about Vercel.`
+export const DOCS_GAP_REASON_DESCRIPTION =
+    "not_in_docs: a Vercel question the documentation search does not answer. asked_for_person: the person asked to talk to a human. out_of_scope: a question that is not about Vercel, including how to configure another company's product (AWS, Netlify, Cloudflare and the like), even when Vercel has a similar feature."
+
 // Phrases a grounded answer uses when the retrieved docs do not answer the
 // question (the shared system prompt tells every model to say so plainly).
 // Each pattern needs the docs themselves to be what falls short. A negative

@@ -69,14 +69,15 @@ sequenceDiagram
 
 | Piece | File | What it does |
 | --- | --- | --- |
-| Agent | `agent/agent.ts` | `defineDynamic` reads the session's pinned model and returns its id and provider options from `src/app/lib/models.ts`. eve's default tools and its built-in `tool` capability are off, so the only capability is `search_docs`. |
+| Agent | `agent/agent.ts` | `defineDynamic` reads the session's pinned model and returns its id and provider options from `src/app/lib/models.ts`. eve's default tools and its built-in `tool` capability are off, so the only capabilities are `search_docs` and `report_docs_gap`. |
 | Instructions | `agent/instructions.ts` | Persona and grounding rules shared with `/api/chat` (`src/app/lib/docs-instructions.ts`), plus when to search. |
 | Tool | `agent/tools/search_docs.ts` | Calls `retrieveVercelDocs`, keeps the full documents for the browser's source list, and gives the model only the numbered excerpts (`toModelOutput`). |
+| Docs-gap report | `agent/tools/report_docs_gap.ts` | The model records why it cannot answer (`not_in_docs`, `asked_for_person`, `out_of_scope`) before it replies. Hidden from activity (`label: false`); it contacts no one. `turnAnswer` in `src/app/lib/client/eve-chat.ts` reads the call, and Chat's handoff rules decide what to offer. Every `search_docs` result ends with a reminder to call it. |
 | Channel | `agent/channels/eve.ts` | The same demo Basic-auth check as `src/proxy.ts` (`src/app/lib/demo-access.ts`), cross-origin rejection against the forwarded host, `localDev()` for `eve eval`, and model validation. The proxy skips `/eve/` so the agent sees the `Authorization` header. |
 | Continuity | `agent/lib/prior-history.ts` | A new session's first message may name the session it continues (`continueFrom`). The channel reads that session with `sessions.attach()` and `transcriptOf()`, checks that the same principal started it, and seeds the answered questions and replies as `history`. Chat uses it after a failed model call ends a session and for **Try another model**, so the failed attempt is not in the model's history. |
 | Hook | `agent/hooks/gateway-usage.ts` | Per model call: `gateway.*` custom metrics and `[zeit.usage]` log lines with latency, tokens, and cost. |
 | Browser | `src/app/components/zeit/ChatView.tsx`, `src/app/lib/client/eve-chat.ts` | `useEveAgent` streams messages. A small reducer maps eve events (delivery → turn, usage, settled outcome) to the per-answer metrics, sources, and error messages the view already showed. |
-| Evals | `evals/golden.eval.ts`, `evals/chat-continuity.eval.ts` | The golden set run through the agent with `eve eval`, and the seeded-history check. |
+| Evals | `evals/golden.eval.ts`, `evals/docs-gap.eval.ts`, `evals/chat-continuity.eval.ts` | The golden set run through the agent with `eve eval` (no docs-gap report on answerable questions, `out_of_scope` on the declines), the docs-gap reports, and the seeded-history check. |
 
 All demo users share one eve principal, so anyone with the demo password can open a session whose id they know. Session ids are random and only held by the browser that made them.
 
@@ -153,7 +154,7 @@ Options, in order of value:
 | Model registry | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |
 | Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search`, `src/app/lib/server/elasticsearch.ts` (one cached client for retrieval, dashboards and task results) |
 | Gateway client, error mapping, usage logging | `src/app/lib/server/gateway.ts` |
-| Chat agent | `agent/` (agent, instructions, `search_docs` tool, channel, usage hook), `evals/` |
+| Chat agent | `agent/` (agent, instructions, `search_docs` and `report_docs_gap` tools, channel, usage hook), `evals/` |
 | Grounding prompt and chat validation | `src/app/lib/docs-instructions.ts` (shared rules), `src/app/lib/server/grounding.ts` |
 | Model routes | `src/app/api/chat`, `src/app/api/voice/{transcribe,speech}`, `src/app/api/session`, `src/app/api/session/gateway`, `src/app/api/evaluate` |
 | Telemetry | `src/instrumentation.ts`, `src/instrumentation.node.ts`, `src/app/api/telemetry`, `src/app/lib/realtimeTrace.ts`, `src/app/lib/client-telemetry.ts`, `src/app/lib/server/{realtime-trace,metrics,client-metrics}.ts` |

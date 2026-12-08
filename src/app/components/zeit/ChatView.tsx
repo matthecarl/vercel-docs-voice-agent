@@ -22,7 +22,6 @@ import {
     sendOutcomeEvent,
     transcribeRecording,
     type AnswerMetrics,
-    type RetrievalPayload,
 } from "@/app/lib/client/zeit"
 import { emptyEveChatLog, reduceEveEvent, turnAnswer, turnMetrics, type ChatError, type EveTurnInfo, type TurnAnswer } from "@/app/lib/client/eve-chat"
 import {
@@ -114,10 +113,7 @@ interface ChatRecord {
 }
 
 /** A question joined with its answer from the eve session. */
-interface ChatTurn extends ChatRecord {
-    retrieval: RetrievalPayload | null
-    searching: boolean
-    text: string
+interface ChatTurn extends ChatRecord, TurnAnswer {
     status: "pending" | "streaming" | "done" | "error"
     metrics?: AnswerMetrics
     error?: ChatError
@@ -134,7 +130,10 @@ const newId = () => Math.random().toString(36).slice(2, 10)
 /** A finished answer: done, or failed for a reason other than the user pressing Stop. */
 const isFinished = (turn: ChatTurn) => turn.status === "done" || (turn.status === "error" && turn.error?.code !== "stopped")
 
-const isUnanswered = (turn: ChatTurn) => turn.status === "error" || looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0)
+/** Failed, or reported by the model as not in the docs; without a report, worded like a non-answer. An out-of-scope question is not a docs gap. */
+const isUnanswered = (turn: ChatTurn) =>
+    turn.status === "error" ||
+    (!turn.docsGaps.includes("out_of_scope") && (turn.docsGaps.includes("not_in_docs") || looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0)))
 
 /** Graded incorrect or partly correct although the docs cover the question: a model miss, not a retrieval gap. */
 const gradedWrong = (turn: ChatTurn) => turn.docsCoverQuestion === true && (turn.verdict === "incorrect" || turn.verdict === "partially_correct")
@@ -142,7 +141,7 @@ const gradedWrong = (turn: ChatTurn) => turn.docsCoverQuestion === true && (turn
 const toSignal = (turn: ChatTurn): TurnSignal => ({
     unanswered: isUnanswered(turn),
     feedback: turn.feedback,
-    tone: turn.tone,
+    tone: turn.tone ?? (turn.docsGaps.includes("asked_for_person") ? "asked_for_person" : null),
     gradedWrong: gradedWrong(turn),
     rephrased: turn.rephrased,
     mildFrustration: turn.mildFrustration,

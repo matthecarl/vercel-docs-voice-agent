@@ -3,7 +3,8 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
-const chat = load("src/app/lib/client/eve-chat.ts")
+const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
+const chat = load("src/app/lib/client/eve-chat.ts", { dependencies: { "../outcomes": outcomes } })
 // Values from the loader's sandbox have its prototypes; compare plain copies.
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
@@ -77,14 +78,38 @@ test("the answer is the turn's assistant text, and sources are the latest comple
     assert.equal(answer.searching, false)
     assert.equal(answer.retrieval.index, "vercel-docs")
     assert.deepEqual(plain(answer.retrieval.documents), documents)
-    assert.deepEqual(plain(chat.turnAnswer(messages, undefined)), { text: "", retrieval: null, searching: false })
+    assert.deepEqual(plain(chat.turnAnswer(messages, undefined)), { text: "", retrieval: null, searching: false, docsGaps: [] })
 })
 
 test("a running search shows as searching, and a failed search leaves no sources", () => {
     const running = [{ id: "a1", role: "assistant", metadata: { turnId: "t1" }, parts: [{ type: "tool", callId: "c1", name: "search_docs", kind: "tool", state: "running" }] }]
     assert.equal(chat.turnAnswer(running, "t1").searching, true)
     const failed = [{ id: "a1", role: "assistant", metadata: { turnId: "t1" }, parts: [{ type: "tool", callId: "c1", name: "search_docs", kind: "tool", state: "failed", error: { message: "down" } }] }]
-    assert.deepEqual(plain(chat.turnAnswer(failed, "t1")), { text: "", retrieval: null, searching: false })
+    assert.deepEqual(plain(chat.turnAnswer(failed, "t1")), { text: "", retrieval: null, searching: false, docsGaps: [] })
+})
+
+test("report_docs_gap calls give the turn their reasons once each; unfinished or invalid calls do not count", () => {
+    const gap = (callId, state, reason) => ({ type: "tool", callId, name: "report_docs_gap", kind: "tool", hidden: true, state, input: { reason } })
+    const messages = [
+        {
+            id: "a1",
+            role: "assistant",
+            metadata: { turnId: "t1" },
+            parts: [
+                gap("c1", "completed", "not_in_docs"),
+                gap("c2", "completed", "not_in_docs"),
+                gap("c3", "completed", "asked_for_person"),
+                gap("c4", "completed", "escalate_now"),
+                gap("c5", "failed", "asked_for_person"),
+                { type: "text", text: "The Vercel docs do not list an office address in Tokyo." },
+            ],
+        },
+        { id: "a2", role: "assistant", metadata: { turnId: "t2" }, parts: [gap("c6", "running", "not_in_docs"), { type: "text", text: "Add it under Settings [1]." }] },
+        { id: "a3", role: "assistant", metadata: { turnId: "t3" }, parts: [gap("c7", "completed", "out_of_scope"), { type: "text", text: "I answer questions about the Vercel docs." }] },
+    ]
+    assert.deepEqual(plain(chat.turnAnswer(messages, "t1").docsGaps), ["not_in_docs", "asked_for_person"])
+    assert.deepEqual(plain(chat.turnAnswer(messages, "t2").docsGaps), [], "a call that has not completed is not a report yet")
+    assert.deepEqual(plain(chat.turnAnswer(messages, "t3").docsGaps), ["out_of_scope"])
 })
 
 test("answer metrics keep Chat's shape with browser latency and eve usage", () => {

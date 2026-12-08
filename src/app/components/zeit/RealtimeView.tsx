@@ -27,7 +27,7 @@ import { checkTone } from "@/app/lib/client/zeit"
 import { evalHistory, newRecordId, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
 import { summarizeByModel, type AnswerGrade } from "@/app/lib/evaluation"
 import { resolvedRates, suggestSwitch } from "@/app/lib/model-switch"
-import { voiceAnswerChecks } from "@/app/lib/voice-docs-gap"
+import { voiceAnswerChecks, voiceDocsGaps } from "@/app/lib/voice-docs-gap"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { onRealtimeTurn, type RealtimeTurnMetric } from "@/app/lib/client/realtimeTurns"
 import type { RetrievedDocument } from "@/app/lib/client/zeit"
@@ -161,7 +161,9 @@ function RealtimeFeedback({
         setOfferReasons((current) => (merge ? [...current, ...reasons.filter((reason) => !current.includes(reason))] : reasons))
         setOfferFor(questionId)
         setOfferOpen(true)
-        reasons.forEach(recordOffer)
+        // A reason already on this question's card (the caller's words and the model's report can both ask for a person) is reported once.
+        const fresh = merge ? reasons.filter((reason) => !offerReasons.includes(reason)) : reasons
+        fresh.forEach(recordOffer)
     }
 
     /** Hand the caller's latest question to the suggested voice model, the same way a spoken "switch to Gemini" does. */
@@ -228,6 +230,30 @@ function RealtimeFeedback({
             gapsRef.current.add(check.questionId)
             setUnanswered((count) => count + 1)
             offerRef.current(["unknown_answer"], check.questionId)
+        }
+    }, [transcriptItems])
+    // The voice model's own report_docs_gap call: the main docs-gap signal, ahead of
+    // the reply-wording check above. Each question counts as unanswered once, whichever
+    // comes first; an out-of-scope report settles its question so the wording check skips it.
+    const reportsSeenRef = useRef<Set<string> | null>(null)
+    useEffect(() => {
+        const gaps = voiceDocsGaps(transcriptItems, isCallerQuestion)
+        if (!reportsSeenRef.current) {
+            reportsSeenRef.current = new Set(gaps.map((gap) => gap.reportId))
+            return
+        }
+        for (const gap of gaps) {
+            if (reportsSeenRef.current.has(gap.reportId)) continue
+            reportsSeenRef.current.add(gap.reportId)
+            if (gap.reason === "asked_for_person") {
+                offerRef.current(["asked_for_person"], gap.questionId)
+                continue
+            }
+            if (gapsRef.current.has(gap.questionId)) continue
+            gapsRef.current.add(gap.questionId)
+            if (gap.reason === "out_of_scope") continue
+            setUnanswered((count) => count + 1)
+            offerRef.current(["unknown_answer"], gap.questionId)
         }
     }, [transcriptItems])
     useEffect(() => {

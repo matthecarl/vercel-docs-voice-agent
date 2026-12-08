@@ -81,7 +81,7 @@ Recall@k and MRR are inputs. The rating is the result. A retrieval change should
 Signals from live traffic that sit between the two, for telling a retrieval problem from a model problem:
 
 - **`docsCoverQuestion`** from the judge, when grading is on: whether the docs the model saw contain the answer.
-- **Unanswered rate:** answers that say the docs do not cover the question (`looksUnanswered`, and the `unknown_answer` escalation reason).
+- **Unanswered rate:** answers the model reports as not in the docs (`report_docs_gap`), or, without a report, that say the docs do not cover the question (`looksUnanswered`); the `unknown_answer` escalation reason. A question reported `out_of_scope` does not count.
 - **`retrieval.empty_context_rate`:** searches that returned no passages.
 - **`retrievalHitRate`** in the golden answer eval: recall on the 25 golden questions.
 

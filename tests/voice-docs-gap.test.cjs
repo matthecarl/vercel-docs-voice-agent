@@ -4,7 +4,7 @@ const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
 const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
-const { voiceAnswerChecks } = load("src/app/lib/voice-docs-gap.ts", { dependencies: { "./outcomes": outcomes } })
+const { voiceAnswerChecks, voiceDocsGaps } = load("src/app/lib/voice-docs-gap.ts", { dependencies: { "./outcomes": outcomes } })
 
 // Modules run in a separate VM realm; compare their values as plain JSON.
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -70,4 +70,34 @@ test("each reply belongs to the latest caller question before it", () => {
         plain(voiceAnswerChecks(items, ready)).map((check) => [check.replyId, check.questionId, check.unanswered]),
         [["a1", "q1", false], ["a2", "q2", true]],
     )
+})
+
+const gapReport = (itemId, reason) => ({ itemId, type: "BREADCRUMB", title: "Function result: report_docs_gap", data: { recorded: true, reason } })
+
+test("the voice model's report_docs_gap result belongs to the latest transcribed caller question", () => {
+    const items = [
+        user("q1", "How do I add env vars?"),
+        search(4),
+        reply("a1", "Add them under Project Settings."),
+        user("q2", "What's Vercel's office address in Tokyo?"),
+        search(10),
+        gapReport("g1", "not_in_docs"),
+        reply("a2", "That isn't something I can find."),
+        user("q3", "Can I just talk to someone?"),
+        gapReport("g2", "asked_for_person"),
+        gapReport("g3", "escalate_now"),
+        user("q4", "How do I set up a Netlify redirect?"),
+        gapReport("g4", "out_of_scope"),
+    ]
+    assert.deepEqual(plain(voiceDocsGaps(items, ready)), [
+        { reportId: "g1", questionId: "q2", reason: "not_in_docs" },
+        { reportId: "g2", questionId: "q3", reason: "asked_for_person" },
+        { reportId: "g4", questionId: "q4", reason: "out_of_scope" },
+    ])
+})
+
+test("a report waits for its question's transcript, and one before any question is ignored", () => {
+    assert.deepEqual(plain(voiceDocsGaps([gapReport("g0", "not_in_docs")], ready)), [])
+    const transcribing = [user("q1", "[Transcribing...]", "IN_PROGRESS"), gapReport("g1", "not_in_docs")]
+    assert.deepEqual(plain(voiceDocsGaps(transcribing, ready)), [])
 })
