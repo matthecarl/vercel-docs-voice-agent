@@ -2,7 +2,7 @@
 // Score retrieval strategies for the Vercel docs index against a set of questions
 // with known answer pages (scripts/vercel-docs-eval.json).
 //
-//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,hybrid] [--sweep] [--verbose] [--save]
+//   node --env-file=.env scripts/vercel-docs-eval.mjs [--index vercel-docs] [--variants bm25,rrf] [--sweep] [--verbose] [--save]
 //
 // Variant names also accept linear_<semantic %> and linear_<semantic %>_w<window>, e.g. linear_60 or
 // linear_70_w100. --sweep runs a grid of those. Each variant reports latency (client wall clock and
@@ -35,7 +35,7 @@ const LEXICAL_FIELDS = ["title^3", "description^2", "content"]
 
 const bm25 = (q) => ({ standard: { query: { multi_match: { query: q, fields: LEXICAL_FIELDS } } } })
 const semantic = (q) => ({ standard: { query: { semantic: { field: "content_semantic", query: q } } } })
-const hybrid = (q, window, rankConstant) => ({
+const rrf = (q, window, rankConstant) => ({
     rrf: { retrievers: [bm25(q), semantic(q)], rank_window_size: window, ...(rankConstant && { rank_constant: rankConstant }) },
 })
 // Weighted blend: min-max normalize each score list to 0-1, then sum with weights.
@@ -65,16 +65,17 @@ const rerankOver = (retriever, q) => ({
 const VARIANTS = {
     bm25,
     semantic,
-    // rank_window_size defaults to size, which is what the index script's search does today.
-    hybrid: (q) => hybrid(q, SIZE),
-    hybrid_w50: (q) => hybrid(q, 50),
-    // The app's previous RRF query: window 10, rank_constant 1. The app now uses linear_70
-    // (src/app/lib/server/retrieval.ts buildSearchRequest).
-    production: (q) => hybrid(q, 10, 1),
-    production_k60: (q) => hybrid(q, 10, 60),
+    // Reciprocal rank fusion of bm25 and semantic. rank_window_size defaults to size and
+    // rank_constant to 60.
+    rrf: (q) => rrf(q, SIZE),
+    rrf_w50: (q) => rrf(q, 50),
+    // The app's previous query: window 10, rank_constant 1. The app now uses linear_70
+    // (src/app/lib/server/retrieval.ts buildSearchRequest), which is what `production` names
+    // in the saved snapshot.
+    rrf_k1: (q) => rrf(q, 10, 1),
     linear_70: (q) => linear(q, 0.7),
     linear_85: (q) => linear(q, 0.85),
-    rerank: (q) => rerankOver(hybrid(q, 50), q),
+    rerank: (q) => rerankOver(rrf(q, 50), q),
     rerank_semantic: (q) => rerankOver(semantic(q), q),
 }
 

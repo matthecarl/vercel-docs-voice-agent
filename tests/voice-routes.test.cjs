@@ -48,7 +48,7 @@ test("Gateway route mints a model-bound short-lived token for each approved agen
 
 test("invalid agents, duplicate selectors, and query-level model overrides are rejected before minting", async () => {
     const route = gatewayRoute(() => assert.fail("invalid request touched AI Gateway"))
-    for (const query of ["", "?agent=openai-direct", "?agent=IRS", "?agent=__proto__", "?agent=elevenlabs&agent=gemini", "?agent=elevenlabs&model=unapproved/model"]) {
+    for (const query of ["", "?agent=openai-direct", "?agent=unknown", "?agent=__proto__", "?agent=elevenlabs&agent=gemini", "?agent=elevenlabs&model=unapproved/model"]) {
         assert.equal((await route.POST(makeRequest(query))).status, 400)
     }
 })

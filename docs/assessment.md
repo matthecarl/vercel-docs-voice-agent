@@ -13,21 +13,24 @@ flowchart LR
   end
   Elastic[(Elasticsearch: vercel-docs)]
   Models[OpenAI · Gemini · Grok · Claude · ElevenLabs]
+  OpenAI[OpenAI Realtime API]
   Browser -->|question, selected models| App
   App -->|one hybrid search per question| Elastic
   App -->|same prompt and passages, in parallel| Gateway
   Gateway --> Models
   App -->|short-lived realtime credential| Browser
-  Browser <-->|realtime audio| Gateway
+  Browser <-->|realtime audio, WebSocket| Gateway
+  App -.->|mints a client secret| OpenAI
+  Browser <-->|realtime audio, direct WebRTC| OpenAI
 ```
 
-Retrieval runs once per question and every selected model answers from that one result. Realtime voice models call the same search through a `searchVercelDocs` tool. API keys stay on the server; the browser receives only credentials that expire after 60 seconds. See [architecture.md](../architecture.md) for the request flows and the code map.
+Retrieval runs once per question and every selected model answers from that one result. Realtime voice models call the same search through a `searchVercelDocs` tool. Realtime voice has two routes: AI Gateway voices (OpenAI, Gemini, Grok, ElevenLabs) over a WebSocket, and a direct OpenAI route where the browser connects to OpenAI over WebRTC without going through Gateway. API keys stay on the server; the browser receives only credentials that expire after 60 seconds. See [architecture.md](architecture.md) for the request flows and the code map.
 
 | Choice | Role and trade-off |
 | --- | --- |
 | One retrieval for every model | A comparison varies only the model. In return, Elasticsearch is a single point of failure and no model gets its own tuning. |
 | Hybrid search, 70/30 toward semantic | Elasticsearch embeds the query, so the app has no embedding pipeline. The blend was chosen on the retrieval eval below. |
-| AI Gateway for all model calls | One credential path, per-call cost, and provider fallbacks. Provider capabilities differ: ElevenLabs has no reasoning model, and Claude has no realtime voice model here. |
+| AI Gateway for model calls | One credential path, per-call cost, and provider fallbacks. The exception is the direct OpenAI realtime voice route: `/api/session` mints an OpenAI client secret and the browser talks to OpenAI over WebRTC, so those calls have no Gateway cost or fallback data. Provider capabilities differ: ElevenLabs has no reasoning model, and Claude has no realtime voice model here. |
 | AI SDK | One call shape for chat, transcription, speech, and structured judge output, with usage data and OpenTelemetry spans. |
 | Grading against the live docs | A judge model checks each answer against the current `vercel.com/docs` page, so a stale index shows up as a finding. Each grade is an extra paid model call, so grading is off until it is turned on. |
 | Demo password in the proxy | One shared password gates pages and paid routes. There is no per-user identity or rate limit. |

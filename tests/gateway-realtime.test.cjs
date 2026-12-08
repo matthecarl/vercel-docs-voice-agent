@@ -73,9 +73,9 @@ function gatewayFixture() {
         },
     })
     const transport = new GatewayRealtimeTransport({
-        agent: "VA",
+        agent: "gemini",
         model: "google/gemini-3.8-live",
-        config: { instructions: "Use the VA index." },
+        config: { instructions: "Answer from the Vercel docs." },
         playbackEnabled: true,
         onEvent: (event) => events.push(event),
         onPlaybackChange: (isPlaying) => playbackChanges.push(isPlaying),
@@ -176,7 +176,7 @@ test("Gateway retains hands-free audio from response request through playback an
     await waitForReplay()
     assert.deepEqual(audioFrames(sent), ["before-reply", "request-to-start", "generating", "audible-tail", "live-input-during-replay"])
 
-    receive({ type: "input-transcription-completed", itemId: "overlap", transcript: "Transfer me to the IRS specialist." })
+    receive({ type: "input-transcription-completed", itemId: "overlap", transcript: "Switch me to the Gemini voice." })
     assert.equal(events.at(-1).type, "conversation.item.input_audio_transcription.completed")
-    assert.equal(events.at(-1).transcript, "Transfer me to the IRS specialist.")
+    assert.equal(events.at(-1).transcript, "Switch me to the Gemini voice.")
 })

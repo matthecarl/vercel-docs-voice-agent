@@ -142,8 +142,8 @@ function eventFixture(telemetryOverrides = {}, transcriptItems = [], handlerOver
     const handler = api.useHandleServerEvent({
         selectedAgentName: "openai-direct",
         selectedAgentConfigSet: [
-            { name: "openai-direct", downstreamAgents: [{ name: "elastic" }, { name: "elevenlabs" }, { name: "Medicare" }] },
-            { name: "elastic" }, { name: "elevenlabs", instructions: "Use IRS sources." }, { name: "Medicare" }, { name: "VA" },
+            { name: "openai-direct", downstreamAgents: [{ name: "gemini" }, { name: "elevenlabs" }, { name: "grok" }] },
+            { name: "gemini" }, { name: "elevenlabs", instructions: "Answer from the Vercel docs." }, { name: "grok" }, { name: "openai" },
         ],
         sendClientEvent: event => sent.push(event),
         setSelectedAgentName() {},
@@ -232,8 +232,8 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
         selectedAgentName: "openai-direct",
         selectedAgentConfigSet: [
             { name: "openai-direct", instructions: "Greet." },
-            { name: "elevenlabs", instructions: "Use IRS sources." },
-            { name: "Elastic", instructions: "Use Elastic sources." },
+            { name: "elevenlabs", instructions: "Answer from the Vercel docs." },
+            { name: "gemini", instructions: "Answer from the Vercel docs." },
         ],
         setSelectedAgentName: (name) => { props.selectedAgentName = name },
     }

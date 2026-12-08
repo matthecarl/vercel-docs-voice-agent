@@ -26,7 +26,7 @@ Realtime voice is the landing view. **Dashboard**, **Results**, **Compare**, **E
 4. The browser hands the pages back to the model, which speaks a grounded answer. The transcript shows the answer with links to the source pages.
 5. The browser reports timings, token counts, and tool names (never audio) to `/api/telemetry`.
 
-[architecture.md](architecture.md) has the sequence diagram, the code map, and the caching/ISR notes.
+[docs/architecture.md](docs/architecture.md) has the sequence diagram, the code map, and the caching/ISR notes.
 
 ### Grading answers against the Vercel docs
 
@@ -115,7 +115,7 @@ Open [http://localhost:3000](http://localhost:3000). Microphone features need lo
 
 Every response is `Cache-Control: private, no-store`. The demo login always guards the session, chat, voice, evaluate, outcomes, task-results, and telemetry routes. `/api/docs/search` and `/api/admin/*` are guarded only while `DEMO_PASSWORD_ENABLED` is not `false`.
 
-Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session; without it (for example the EDOT `--require` build), each turn is its own trace, correlated by `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
+Every model call, including each grade (`operation: evaluation`, with verdict and score), logs a `[zeit.usage]` JSON line (operation, model, latency, tokens, cost, resolved provider) and a `zeit.*` summary span. Chat, transcription, and speech calls are also traced by the AI SDK `@ai-sdk/otel` integration registered in `src/instrumentation.ts` (GenAI semantic-convention spans with usage, audio sizes, and Gateway provider metadata). Prompts, transcripts, and spoken text are recorded on spans only when `TELEMETRY_CAPTURE_FULL_CONTENT=true`. Realtime voice sessions run in the browser, outside the AI SDK telemetry layer. The browser reports each response turn and the session's end to `/api/telemetry`, which emits spans in the same shape: `invoke_agent {model}` > `step {n}` > `chat {model}` and `execute_tool {name}`, with time to first chunk, usage, and finish reasons. Only timings, ids, token counts, and tool names are sent. The NodeSDK registers the `@ai-sdk/otel` `OpenTelemetryIdGenerator` so turns from separate requests join one trace per voice session. Each turn also carries `gen_ai.conversation.id`. Errors are mapped to `plan_restricted`, `rate_limited`, `timeout`, `unauthorized`, `model_unavailable`, `bad_request`, or `upstream_error` with a user-safe message.
 
 ## Vercel custom metrics
 
@@ -146,7 +146,7 @@ Three suites with fixed inputs and known answers, for checking a retrieval, prom
 
 | Suite | Command | Measures |
 | --- | --- | --- |
-| Retrieval | `node --env-file=.env.local scripts/vercel-docs-eval.mjs --save` | Recall@1/5/10 and MRR for 10 search strategies over 50 labeled questions ([scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json)). Needs Elasticsearch credentials only. |
+| Retrieval | `node --env-file=.env.local scripts/vercel-docs-eval.mjs --save` | Recall@1/5/10 and MRR for 9 search strategies over 50 labeled questions ([scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json)). Needs Elasticsearch credentials only. |
 | Answer quality | `node --env-file=.env.local scripts/answer-golden-eval.mjs --models openai/gpt-4.1-mini,google/gemini-2.5-flash --save` | 25 golden questions ([scripts/answer-golden.json](scripts/answer-golden.json)) with reference facts taken from the live docs, a follow-up turn, and four questions the docs do not answer. Each answer is graded by every `--judges` model (default GPT-5 mini and Claude Opus 5.5) against the live pages and the reference facts: mean quality, correct rate, reference-fact coverage, declines when it should, false declines, retrieval hit rate, and judge agreement. |
 | Speech-to-text | `node --env-file=.env.local scripts/voice-wer-eval.mjs --synthesize --save` | Speaks each utterance in [scripts/voice-wer-references.json](scripts/voice-wer-references.json) with every `--voices` speech model, transcribes it with every `--stt` model, and reports WER, exact-match rate, and domain-term recall per model and voice. `--samples-out` keeps the labeled transcripts. Synthetic speech is clean, so its WER is a floor; add an `audio` path to a reference to use a real recording. |
 
@@ -188,6 +188,6 @@ The Vercel project `vercel-docs-voice-agent` deploys `main` to production at <ht
 
 The `vercel-docs` index is built offline by `node --env-file=.env.local scripts/vercel-docs-index.mjs index` from Vercel's `llms-full.txt`; the app only reads it.
 
-**Caching and ISR:** `/realtime`, `/chat`, and `/admin` are static shells but served `private, no-store` so the demo login cannot be bypassed by a CDN copy; `/` only redirects, and every API response is per user or carries a 60-second credential. ISR would only regenerate identical HTML. Model providers already cache the repeated prompt prefix (`gen_ai.usage.cached_tokens`). The candidate is caching retrieval results with `use cache` + `cacheTag`; see [architecture.md](architecture.md#caching-and-isr).
+**Caching and ISR:** `/realtime`, `/chat`, and `/admin` are static shells but served `private, no-store` so the demo login cannot be bypassed by a CDN copy; `/` only redirects, and every API response is per user or carries a 60-second credential. ISR would only regenerate identical HTML. Model providers already cache the repeated prompt prefix (`gen_ai.usage.cached_tokens`). The candidate is caching retrieval results with `use cache` + `cacheTag`; see [docs/architecture.md](docs/architecture.md#caching-and-isr).
 
-See [architecture](architecture.md) for the request flows.
+See [architecture](docs/architecture.md) for the request flows.

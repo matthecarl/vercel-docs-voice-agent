@@ -15,7 +15,7 @@ function fixture(toolLogic = {}) {
         },
         globals: { window: {}, localStorage: { getItem: () => "test-user" }, console: { log() {}, warn() {}, error() {} } },
     })
-    const handle = api.useHandleServerEvent({ selectedAgentName: "IRS", selectedAgentConfigSet: [{ name: "IRS", toolLogic, downstreamAgents: [{ name: "Medicare" }] }, { name: "Medicare" }], sendClientEvent: event => sent.push(event), setSelectedAgentName() {} }).current
+    const handle = api.useHandleServerEvent({ selectedAgentName: "openai", selectedAgentConfigSet: [{ name: "openai", toolLogic, downstreamAgents: [{ name: "gemini" }] }, { name: "gemini" }], sendClientEvent: event => sent.push(event), setSelectedAgentName() {} }).current
     return { handle, sent, breadcrumbs }
 }
 function deferred() {
@@ -44,7 +44,7 @@ test("cancelled and failed responses do not execute tools or handoffs", async ()
     let executions = 0
     const { handle, sent } = fixture({ search: () => { executions++; return {} } })
     for (const status of ["cancelled", "failed", "incomplete"]) {
-        handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"Medicare"}')], status))
+        handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"gemini"}')], status))
     }
     await flush()
     assert.equal(executions, 0)
@@ -72,12 +72,12 @@ for (const boundary of ["session.created", "session.disconnected"]) {
 test("handoff still skips siblings and creates its confirmation-only introduction once", async () => {
     let searches = 0
     const { handle, sent } = fixture({ search: () => { searches++; return {} } })
-    handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"Medicare","user_question":"When should my dad enroll?"}')]))
+    handle(done([call("search", "a"), call("transferAgents", "b", '{"destination_agent":"gemini","user_question":"How do I roll back a deployment?"}')]))
     await flush()
     assert.equal(searches, 0)
     assert.equal(JSON.parse(sent[0].item.output).skipped, true)
     const responses = sent.filter(event => event.type === "response.create")
     assert.equal(responses.length, 1)
     assert.equal(responses[0].response.tool_choice, "none")
-    assert.match(responses[0].response.instructions, /receiving Medicare specialist/)
+    assert.match(responses[0].response.instructions, /receiving gemini specialist/)
 })

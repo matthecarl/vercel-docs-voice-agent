@@ -110,7 +110,7 @@ Options, in order of value:
 | Concern | Location |
 | --- | --- |
 | Page shell and views | `src/app/page.tsx` (redirect), `src/app/(views)/*`, `src/app/App.tsx`, `src/app/components/Header.tsx`, `src/app/components/zeit/*View.tsx` |
-| Realtime voice UI | `src/app/components/zeit/RealtimeView.tsx`, `src/app/components/{Main,Transcript,Events,AudioDancerComponent}.tsx`, `src/app/contexts/*` |
+| Realtime voice UI | `src/app/components/zeit/RealtimeView.tsx`, `src/app/components/{Main,Transcript,Events,AudioDancerComponent}.tsx`, `src/app/components/BottomToolbar.tsx` (push-to-talk), `src/app/hooks/useAgentSelection.ts` (voice profile picker), `src/app/contexts/*` |
 | Realtime voice engine | `src/app/hooks/useRealtimeConnection.ts`, `src/app/hooks/useHandleServerEvent.ts`, `src/app/hooks/gatewayRealtimeTransport.ts`, `src/app/lib/realtimeConnection.ts`, `src/app/lib/webrtcMicrophoneGate.ts`, `src/app/lib/realtimeResponseCoordinator.ts` |
 | Voice agent instructions and tool | `src/app/agentConfigs/zeitDocs.ts`, `src/app/agentConfigs/utility.ts` |
 | Model registry | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |

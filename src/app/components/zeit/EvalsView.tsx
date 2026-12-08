@@ -79,7 +79,7 @@ function RetrievalSection() {
             </h2>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--text-secondary)]">
                 <li>50 questions, each with known answer pages, tagged by type (paraphrase, keyword, identifier).</li>
-                <li>Compares 10 retrieval strategies: BM25, semantic, RRF hybrid at several settings, linear blends at 70/30 and 85/15, and a Jina reranker. This is how <code>linear_70</code> was picked for production.</li>
+                <li>Compares 9 retrieval strategies: BM25, semantic, reciprocal rank fusion (RRF) at three settings, linear blends at 70/30 and 85/15, and a Jina reranker. This is how <code>linear_70</code> was picked for production.</li>
                 <li>Reports Recall@1/5/10 and MRR, plus Recall@5 by question type.</li>
                 <li>Questions whose answer page is not in the index are skipped, and coverage is reported.</li>
                 <li>Searches that hit rate limits are retried; a search that still fails counts as a miss.</li>
@@ -99,8 +99,8 @@ function RetrievalSection() {
                                     <th>
                                         Strategy
                                         <InfoTip label="Strategy">
-                                            <p>The search query being tested: BM25 keyword, semantic, RRF hybrids, 70/30 and 85/15 semantic/keyword linear blends, and Jina reranking. Each name is a variant in <code>scripts/vercel-docs-eval.mjs</code>.</p>
-                                            <p><strong>production</strong> tags the strategy the app uses today, <code>linear_70</code> (<code>buildSearchRequest</code> in <code>src/app/lib/server/retrieval.ts</code>). The row named <code>production</code> is the app&apos;s previous RRF query, kept for comparison.</p>
+                                            <p>The search query being tested: BM25 keyword, semantic, RRF (reciprocal rank fusion), 70/30 and 85/15 semantic/keyword linear blends, and Jina reranking. Each name is a variant in <code>scripts/vercel-docs-eval.mjs</code>.</p>
+                                            <p><strong>production</strong> tags the strategy the app uses today, <code>linear_70</code> (<code>buildSearchRequest</code> in <code>src/app/lib/server/retrieval.ts</code>). <code>rrf_k1</code> is the app&apos;s previous query, kept for comparison.</p>
                                         </InfoTip>
                                     </th>
                                     {([1, 5, 10] as const).map((k) => (
