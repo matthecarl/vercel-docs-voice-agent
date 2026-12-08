@@ -85,13 +85,23 @@ export function looksUnanswered(answer: string, retrievedDocuments: number): boo
     return UNANSWERED_PATTERNS.some((pattern) => pattern.test(opening))
 }
 
+// A spoken miss follows the realtime prompt (agentConfigs/zeitDocs.ts): it asks
+// the caller to rephrase or offers a person, which an answer never does, and it
+// says "there's no office address listed" where a written answer names the docs.
+const VOICE_MISS_PATTERNS = [
+    /\bre-?(?:phras|word)(?:e|ed|ing)\b/i,
+    /\b(?:talk|speak) (?:to|with) (?:a |an )?(?:real |live )?(?:person|human|someone)\b/i,
+    /\b(?:there(?:['’]s| is) no|there (?:isn['’]t|is not) (?:a|an|any))\b[^.]{0,80}?\b(?:listed|documented|mentioned|covered)\b/i,
+]
+
 /**
- * The same check for a spoken answer. `documents` is null when the voice model
- * answered without a new docs search (a greeting, a follow-up on earlier
- * results): then only its words count, not the missing search.
+ * The same check for a spoken answer, plus the voice cues above anywhere in the
+ * reply. `documents` is null when the voice model answered without a new docs
+ * search (a greeting, a follow-up on earlier results): then only its words
+ * count, not the missing search.
  */
 export function looksUnansweredVoice(answer: string, documents: number | null): boolean {
-    return documents === 0 || looksUnanswered(answer, 1)
+    return documents === 0 || looksUnanswered(answer, 1) || VOICE_MISS_PATTERNS.some((pattern) => pattern.test(answer))
 }
 
 export interface TurnSignal {

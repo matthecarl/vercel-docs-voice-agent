@@ -12,7 +12,6 @@ import { useTaskResult } from "@/app/hooks/useTaskResult"
 import { REALTIME_MODELS } from "@/app/lib/models"
 import {
     hasToneCues,
-    looksUnansweredVoice,
     offersModelSwitch,
     scanTone,
     sessionOutcome,
@@ -27,6 +26,7 @@ import { checkTone, sendOutcomeEvent } from "@/app/lib/client/zeit"
 import { evalHistory, newRecordId, sessionHistory, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
 import { summarizeByModel, type AnswerGrade } from "@/app/lib/evaluation"
 import { resolvedRates, suggestSwitch } from "@/app/lib/model-switch"
+import { voiceAnswerChecks } from "@/app/lib/voice-docs-gap"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { onRealtimeTurn, type RealtimeTurnMetric } from "@/app/lib/client/realtimeTurns"
 import type { RetrievedDocument } from "@/app/lib/client/zeit"
@@ -39,11 +39,9 @@ const OFFER_SNOOZE = 2
 /** Caller messages after a model switch (the new model confirms the question first) that still count as the switched answer. */
 const SWITCH_WINDOW = 3
 
-/** A new object per miss, so the same question missed twice still counts. */
+/** A new object per graded miss, so the same question graded wrong twice still counts. */
 interface MissedAnswer {
     questionId: string
-    /** wrong_answer: graded wrong although the docs cover it; unknown_answer: the docs search found nothing or the answer said the docs do not cover it. */
-    reason: "wrong_answer" | "unknown_answer"
 }
 
 const isCallerQuestion = (item: TranscriptItem) =>
@@ -66,7 +64,7 @@ function RealtimeFeedback({
     /** Voice profiles the caller can switch to. */
     agents: string[]
     connected: boolean
-    /** The latest missed answer, by the caller question it answered. */
+    /** The latest answer graded wrong although the docs cover the question, by the caller question it answered. */
     missedAnswer: MissedAnswer | null
     onEscalate: () => void
     onSwitch: (agent: string, context: VoiceHandoffContext) => void
@@ -214,15 +212,32 @@ function RealtimeFeedback({
         questionsRef.current = questions
         offerRef.current = offerPerson
     })
-    // A missed answer opens the card, only while its question is still the latest: one the docs do not
-    // cover offers a person; one graded wrong (when grading is on) offers another model first.
+    // An answer graded wrong (when grading is on) offers another model, only while its question is still the latest.
     const missedRef = useRef(missedAnswer)
     useEffect(() => {
         if (!missedAnswer || missedAnswer === missedRef.current) return
         missedRef.current = missedAnswer
-        if (missedAnswer.reason === "unknown_answer") setUnanswered((count) => count + 1)
-        offerRef.current([missedAnswer.reason], missedAnswer.questionId)
+        offerRef.current(["wrong_answer"], missedAnswer.questionId)
     }, [missedAnswer])
+    // An answer the docs do not cover offers a person, once per question, as soon as its text is final.
+    const repliesCheckedRef = useRef<Set<string> | null>(null)
+    const gapsRef = useRef(new Set<string>())
+    useEffect(() => {
+        const checks = voiceAnswerChecks(transcriptItems, isCallerQuestion)
+        // Answers already on screen when this mounted were handled before.
+        if (!repliesCheckedRef.current) {
+            repliesCheckedRef.current = new Set(checks.map((check) => check.replyId))
+            return
+        }
+        for (const check of checks) {
+            if (repliesCheckedRef.current.has(check.replyId)) continue
+            repliesCheckedRef.current.add(check.replyId)
+            if (!check.unanswered || gapsRef.current.has(check.questionId)) continue
+            gapsRef.current.add(check.questionId)
+            setUnanswered((count) => count + 1)
+            offerRef.current(["unknown_answer"], check.questionId)
+        }
+    }, [transcriptItems])
     useEffect(() => {
         const asked = transcriptItems.filter(isCallerQuestion)
         // Questions already on screen when this mounted were handled before.
@@ -345,17 +360,13 @@ function latestExchange(items: TranscriptItem[]) {
     const after = items.slice(userIndex + 1)
     const replies = after.filter((item) => item.type === "MESSAGE" && item.role === "assistant" && !item.isHidden && item.title?.trim())
     if (!replies.length || replies.some((item) => item.status !== "DONE")) return null
-    const searches = after.filter((item) => item.type === "BREADCRUMB" && item.title === "Function result: searchVercelDocs")
-    const search = searches.at(-1)
+    const search = after.findLast((item) => item.type === "BREADCRUMB" && item.title === "Function result: searchVercelDocs")
     return {
         key: replies.at(-1)!.itemId,
         questionId: items[userIndex].itemId,
         question: items[userIndex].title!.trim(),
         answer: replies.map((item) => item.title!.trim()).join(" "),
         documents: search ? searchDocuments(search) : [],
-        // Docs found across every search for this question (null when none ran): a later empty search
-        // does not undo an earlier one that found the sources.
-        found: searches.length ? searches.reduce((total, item) => total + searchDocuments(item).length, 0) : null,
     }
 }
 
@@ -364,20 +375,12 @@ function latestExchange(items: TranscriptItem[]) {
  * latency, and a grade (when grading is on in Compare), so models can be
  * compared on the same questions while switching between them.
  */
-function RealtimeAnswerRecorder({
-    onGraded,
-    onUnanswered,
-}: {
-    onGraded: (grade: AnswerGrade, questionId: string) => void
-    /** An answer whose docs search found nothing, or that said the docs do not cover the question. */
-    onUnanswered: (questionId: string) => void
-}) {
+function RealtimeAnswerRecorder({ onGraded }: { onGraded: (grade: AnswerGrade, questionId: string) => void }) {
     const { transcriptItems } = useTranscript()
     const itemsRef = useRef(transcriptItems)
     const pendingRef = useRef<{ metric: RealtimeTurnMetric; at: number } | null>(null)
     const recordedRef = useRef(new Set<string>())
     const onGradedRef = useRef(onGraded)
-    const onUnansweredRef = useRef(onUnanswered)
 
     function flush() {
         const pending = pendingRef.current
@@ -392,7 +395,6 @@ function RealtimeAnswerRecorder({
         pendingRef.current = null
         if (recordedRef.current.has(exchange.key)) return
         recordedRef.current.add(exchange.key)
-        if (looksUnansweredVoice(exchange.answer, exchange.found)) onUnansweredRef.current(exchange.questionId)
         const { metric } = pending
         recordAnswer(
             {
@@ -420,7 +422,6 @@ function RealtimeAnswerRecorder({
     useEffect(() => {
         itemsRef.current = transcriptItems
         onGradedRef.current = onGraded
-        onUnansweredRef.current = onUnanswered
         flush()
     })
 
@@ -556,9 +557,8 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
             />
             <RealtimeAnswerRecorder
                 onGraded={(grade, questionId) => {
-                    if (grade.docsCoverQuestion && (grade.verdict === "incorrect" || grade.verdict === "partially_correct")) setMissedAnswer({ questionId, reason: "wrong_answer" })
+                    if (grade.docsCoverQuestion && (grade.verdict === "incorrect" || grade.verdict === "partially_correct")) setMissedAnswer({ questionId })
                 }}
-                onUnanswered={(questionId) => setMissedAnswer({ questionId, reason: "unknown_answer" })}
             />
 
             <BottomToolbar
