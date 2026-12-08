@@ -1,4 +1,4 @@
-import { streamText } from "ai"
+import { isStepCount, ToolLoopAgent } from "ai"
 import { getReasoningModel, MAX_COMPARE_MODELS, modelDisplayName, type ReasoningModel } from "@/app/lib/models"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
 import { retrieveVercelDocs, RetrievalError } from "@/app/lib/server/retrieval"
@@ -15,6 +15,9 @@ const MODEL_TIMEOUT_MS = 90_000
 // Retrieves the Vercel docs once, then streams every selected model's answer
 // from the identical retrieved context. Response: NDJSON events
 //   retrieval | start | delta | done | error | end
+// Compare, voice compare, and the golden-set script use it. Chat itself runs on the
+// eve agent (agent/), which searches per question; a comparison needs one shared
+// retrieval for every model, which eve sessions cannot share.
 export async function POST(request: Request) {
     let body: Record<string, unknown>
     try {
@@ -70,9 +73,9 @@ export async function POST(request: Request) {
             }
             send({ type: "retrieval", ...retrieval })
 
-            const system = buildGroundedSystemPrompt(retrieval)
+            const instructions = buildGroundedSystemPrompt(retrieval)
             await Promise.all(
-                (models as ReasoningModel[]).map((model) => runModel(model, system, turns, request.signal, send, retrieval.latencyMs)),
+                (models as ReasoningModel[]).map((model) => runModel(answerAgent(model, instructions), model, turns, request.signal, send, retrieval.latencyMs)),
             )
             send({ type: "end" })
             close()
@@ -84,9 +87,26 @@ export async function POST(request: Request) {
     })
 }
 
+// One model's answer agent. The retrieved excerpts are already in its instructions and it
+// has no tools, so the loop is a single grounded step; the agent owns the output cap,
+// retry, and timeout that every comparison shares.
+function answerAgent(model: ReasoningModel, instructions: string) {
+    return new ToolLoopAgent({
+        id: "zeit-compare",
+        model: getGateway()(model.id),
+        instructions,
+        stopWhen: isStepCount(1),
+        maxOutputTokens: 1500,
+        maxRetries: 1,
+        timeout: { totalMs: MODEL_TIMEOUT_MS },
+        telemetry: modelTelemetry("chat"),
+        ...(model.providerOptions && { providerOptions: model.providerOptions }),
+    })
+}
+
 async function runModel(
+    agent: ReturnType<typeof answerAgent>,
     model: ReasoningModel,
-    system: string,
     turns: ChatTurn[],
     requestSignal: AbortSignal,
     send: (event: Record<string, unknown>) => void,
@@ -103,16 +123,7 @@ async function runModel(
     send({ type: "start", model: model.id, provider: model.provider, label: model.label })
 
     try {
-        const result = streamText({
-            model: getGateway()(model.id),
-            system,
-            messages: turns,
-            maxOutputTokens: 1500,
-            maxRetries: 1,
-            telemetry: modelTelemetry("chat"),
-            abortSignal: AbortSignal.any([requestSignal, AbortSignal.timeout(MODEL_TIMEOUT_MS)]),
-            ...(model.providerOptions && { providerOptions: model.providerOptions }),
-        })
+        const result = await agent.stream({ messages: turns, abortSignal: requestSignal })
         for await (const part of result.fullStream) {
             if (part.type === "text-delta") {
                 if (!part.text) continue

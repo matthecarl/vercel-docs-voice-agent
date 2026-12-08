@@ -38,16 +38,22 @@ function chatFixture({ streamFor, retrieve } = {}) {
             calls.gatewayModels.push(id)
             return { id }
         },
-        streamText: (options) => {
-            calls.stream.push(options)
-            return (streamFor ?? (() => stream([
+        isStepCount: (count) => ({ stepCount: count }),
+        ToolLoopAgent: class {
+            constructor(settings) { this.settings = settings }
+            async stream(call) {
+                const options = { ...this.settings, ...call }
+                calls.stream.push(options)
+                return streamFor0(options)
+            }
+        },
+    }
+    const streamFor0 = (options) => (streamFor ?? (() => stream([
                 { type: "text-delta", id: "t", text: "Gateway routes " },
                 { type: "text-delta", id: "t", text: "requests [1]." },
                 { type: "finish-step", response: { modelId: options.model.id }, providerMetadata: { gateway: { cost: "0.00012", generationId: "gen_1", routing: { finalProvider: "openai", modelAttempts: [{ providerAttempts: [{ provider: "vendor" }, { provider: "openai" }] }] } } } },
                 { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 800, outputTokens: 20, totalTokens: 820, outputTokenDetails: { reasoningTokens: 0 } } },
             ])))(options)
-        },
-    }
     const retrieval = {
         RetrievalError: class extends Error { constructor(message, status = 503) { super(message); this.status = status } },
         retrieveVercelDocs: retrieve ?? (async (query) => { calls.retrieve.push(query); return { ...retrievalResult, query } }),
@@ -82,7 +88,7 @@ async function events(response) {
 }
 
 test("one failing model does not break the others and its error is sanitized", async () => {
-    const { route } = chatFixture({
+    const { route, calls } = chatFixture({
         streamFor: (options) => options.model.id.startsWith("spacexai/")
             ? stream([{ type: "error", error: Object.assign(new Error("upstream body with secret sk-live-123"), { statusCode: 429 }) }])
             : stream([
@@ -97,6 +103,13 @@ test("one failing model does not break the others and its error is sanitized", a
     assert.equal(failed.code, "rate_limited")
     assert.ok(!raw.includes("sk-live-123"))
     assert.ok(list.some((event) => event.type === "done" && event.model === "openai/gpt-5.4-mini"))
+    // Each model is a one-step ToolLoopAgent over the same excerpts, with the shared output cap and timeout.
+    assert.equal(calls.stream.length, 2)
+    for (const options of calls.stream) {
+        assert.deepEqual(JSON.parse(JSON.stringify({ stopWhen: options.stopWhen, maxOutputTokens: options.maxOutputTokens, maxRetries: options.maxRetries, timeout: options.timeout })), { stopWhen: { stepCount: 1 }, maxOutputTokens: 1500, maxRetries: 1, timeout: { totalMs: 90_000 } })
+        assert.equal(options.instructions, calls.stream[0].instructions)
+        assert.match(options.instructions, /Documentation excerpts retrieved/)
+    }
 })
 
 test("short follow-ups keep the previous question's topic for retrieval", () => {
