@@ -5,6 +5,6 @@ import { isAdminView } from "./components/Header"
 export default async function Home({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
     const { view } = await searchParams
     if (view === "chat") redirect("/chat")
-    if (isAdminView(view)) redirect(view === "results" ? "/admin" : `/admin?view=${view}`)
+    if (isAdminView(view)) redirect(`/admin?view=${view}`)
     redirect("/realtime")
 }

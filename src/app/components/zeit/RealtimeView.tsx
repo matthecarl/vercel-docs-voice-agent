@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useRef, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import { Main } from "../Main"
 import BottomToolbar from "../BottomToolbar"
 import MicrophoneRequiredDialog from "../MicrophoneRequiredDialog"
@@ -8,6 +8,7 @@ import { useAgentSelection } from "@/app/hooks/useAgentSelection"
 import { useRealtimeConnection } from "@/app/hooks/useRealtimeConnection"
 import { useEventsPaneState } from "@/app/hooks/useEventsPaneState"
 import { useTranscript } from "@/app/contexts/TranscriptContext"
+import { useTaskResult } from "@/app/hooks/useTaskResult"
 import { REALTIME_MODELS } from "@/app/lib/models"
 import { sessionOutcome, type EscalationChannel, type HandoffTurn, type SessionRating } from "@/app/lib/outcomes"
 import { sendOutcomeEvent } from "@/app/lib/client/zeit"
@@ -17,9 +18,10 @@ import { onRealtimeTurn, type RealtimeTurnMetric } from "@/app/lib/client/realti
 import type { RetrievedDocument } from "@/app/lib/client/zeit"
 import type { TranscriptItem } from "@/app/types"
 import { EscalationCard, RatingBar } from "./SessionFeedback"
+import { TaskFeedback } from "./TaskFeedback"
 
 /** Rate the voice session and reach a person. The voice agent points callers here when it cannot help. */
-function RealtimeFeedback({ model }: { model: string }) {
+function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: () => void }) {
     const { transcriptItems } = useTranscript()
     const [sessionId] = useState(newRecordId)
     const [startedAt] = useState(() => new Date().toISOString())
@@ -40,6 +42,7 @@ function RealtimeFeedback({ model }: { model: string }) {
     const modelId = model || null
     const label = REALTIME_MODELS.find((option) => option.id === model)?.label ?? modelId
 
+    const outcomeReported = useRef("")
     useEffect(() => {
         if (!questions && !rating && !escalation) return
         sessionHistory.upsert({
@@ -57,6 +60,11 @@ function RealtimeFeedback({ model }: { model: string }) {
             escalation,
             outcome,
         })
+        const key = `${sessionId}:${outcome}`
+        if (outcomeReported.current !== key) {
+            outcomeReported.current = key
+            sendOutcomeEvent({ sessionId, surface: "realtime", event: "outcome", value: outcome, model: modelId, questions })
+        }
     }, [sessionId, startedAt, modelId, label, questions, rating, escalation, outcome])
 
     const report = (event: "rating" | "escalation", value: string) =>
@@ -80,6 +88,7 @@ function RealtimeFeedback({ model }: { model: string }) {
                         turns={handoff}
                         escalated={escalatedAt !== null ? escalation : null}
                         onEscalate={(channel) => {
+                            onEscalate()
                             setEscalation(channel)
                             setEscalatedAt(questions)
                             report("escalation", channel)
@@ -205,6 +214,17 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
         useAgentSelection()
 
     const { isEventsPaneExpanded, setIsEventsPaneExpanded } = useEventsPaneState()
+    const taskResult = useTaskResult()
+    const { begin, finish } = taskResult
+    const activeTurn = useRef<ReturnType<typeof begin> | null>(null)
+    const startTaskTurn = useCallback((model: string, startedAt: number) => {
+        activeTurn.current = begin("voice", model, startedAt)
+    }, [begin])
+    const endTaskTurn = useCallback((model: string, producedAnswer: boolean, at?: number) => {
+        const turn = activeTurn.current
+        activeTurn.current = null
+        if (turn) finish(turn, { model, producedAnswer, at })
+    }, [finish])
 
     const {
         sessionStatus,
@@ -234,6 +254,8 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
         setSelectedAgentName,
         selectedAgentConfigSet,
         autoConnect: false,
+        onTaskTurnStart: startTaskTurn,
+        onTaskTurnEnd: endTaskTurn,
     })
 
     return (
@@ -283,10 +305,15 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
                 selectedAgentConfigSet={selectedAgentConfigSet}
                 onAgentChange={selectVoiceAgent}
                 agentSelectionDisabled={sessionStatus === "CONNECTING"}
-                onToggleConnection={onToggleConnection}
+                onToggleConnection={() => {
+                    // A new call starts a new task.
+                    if (sessionStatus === "DISCONNECTED") taskResult.reset()
+                    onToggleConnection()
+                }}
             />
 
-            <RealtimeFeedback model={selectedAgentName} />
+            {taskResult.prompt && <div className="app-container"><TaskFeedback tracker={taskResult} /></div>}
+            <RealtimeFeedback model={selectedAgentName} onEscalate={taskResult.escalate} />
             <RealtimeAnswerRecorder />
 
             <BottomToolbar

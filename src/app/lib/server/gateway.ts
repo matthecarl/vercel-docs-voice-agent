@@ -82,7 +82,7 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
             (Array.isArray(model?.providerAttempts) ? model.providerAttempts.length : 0)), 0)
     return {
         ...((modelAttempts > 0 || providerAttempts > 0) && { fallback: modelAttempts > 1 || providerAttempts > 1 }),
-        ...(Number.isFinite(cost) && { costUsd: cost }),
+        ...(Number.isFinite(cost) && cost >= 0 && { costUsd: cost }),
         ...(typeof record.generationId === "string" && { generationId: record.generationId }),
         ...(typeof provider === "string" && { resolvedProvider: provider }),
     }

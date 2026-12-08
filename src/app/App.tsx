@@ -6,9 +6,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { AdminNav, Header, isAdminView, type AdminView, type AppView } from "./components/Header"
 import { ChatView } from "./components/zeit/ChatView"
 import { CompareView } from "./components/zeit/CompareView"
+import { DashboardView } from "./components/zeit/DashboardView"
 import { EvalsView } from "./components/zeit/EvalsView"
 import { RealtimeView } from "./components/zeit/RealtimeView"
 import { ResultsView } from "./components/zeit/ResultsView"
+import { TaskOutcomesView } from "./components/zeit/TaskOutcomesView"
 
 function Loading() {
     return <div className="app-container py-12 text-sm text-[var(--text-secondary)]">Loading…</div>
@@ -39,8 +41,8 @@ function Shell() {
     const pathname = usePathname()
     const searchParams = useSearchParams()
     const requested = searchParams?.get("view")
-    // The Admin tab opens /admin on the admin view used last.
-    const [adminView, setAdminView] = useState<AdminView>(isAdminView(requested) ? requested : "results")
+    // The Admin tab opens /admin on the admin view used last (Dashboard at first).
+    const [adminView, setAdminView] = useState<AdminView>(isAdminView(requested) ? requested : "dashboard")
     const view = viewForPath(pathname, isAdminView(requested) ? requested : adminView)
 
     useEffect(() => {
@@ -77,6 +79,9 @@ function Shell() {
             </div>
             <div id="view-admin" role="tabpanel" aria-labelledby="tab-admin" className="view" hidden={!isAdminView(view)}>
                 <AdminNav view={isAdminView(view) ? view : adminView} />
+                <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" className="view" hidden={view !== "dashboard"}>
+                    {view === "dashboard" && <DashboardView />}
+                </div>
                 <div id="view-results" role="tabpanel" aria-labelledby="tab-results" className="view" hidden={view !== "results"}>
                     {view === "results" && <ResultsView />}
                 </div>
@@ -85,6 +90,9 @@ function Shell() {
                 </div>
                 <div id="view-evals" role="tabpanel" aria-labelledby="tab-evals" className="view" hidden={view !== "evals"}>
                     {view === "evals" && <EvalsView />}
+                </div>
+                <div id="view-task-outcomes" role="tabpanel" aria-labelledby="tab-task-outcomes" className="view" hidden={view !== "task-outcomes"}>
+                    {view === "task-outcomes" && <TaskOutcomesView />}
                 </div>
             </div>
         </div>

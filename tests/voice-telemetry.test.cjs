@@ -18,7 +18,7 @@ function telemetryFixture(env = {}) {
         dependencies: {
             zod: require("zod"),
             "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
-                dependencies: { "@vercel/functions": { metric: (name, value, tags) => vercelMetrics.push({ name, value, ...tags }) }, },
+                dependencies: { "@vercel/functions": { metric: (name, value, tags) => vercelMetrics.push({ name, value, ...tags }) }, "./dashboard-store": { collectDashboardMetric() {} } },
             }),
             "@/app/lib/server/client-metrics": load("src/app/lib/server/client-metrics.ts", {
                 dependencies: { zod: require("zod"), "../voice-routes": voiceRoutes, "../models": models },

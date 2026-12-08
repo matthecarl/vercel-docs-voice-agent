@@ -317,6 +317,58 @@ test("connection timeout leaves Connecting even while microphone permission rema
     assert.ok(!JSON.stringify(events).includes("test-ephemeral"))
 })
 
+test("response.done metadata reaches telemetry endpoint without transcript capture", async () => {
+    const semconv = load("src/app/lib/semconv.ts")
+    const attributes = []
+    const metricVoiceRoutes = load("src/app/lib/voice-routes.ts")
+    const metricModels = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": metricVoiceRoutes } })
+    const route = load("src/app/api/telemetry/route.ts", {
+        env: { TELEMETRY_CAPTURE_FULL_CONTENT: "false" },
+        dependencies: {
+            zod: require("zod"),
+            "@/app/lib/server/metrics": load("src/app/lib/server/metrics.ts", {
+                dependencies: { "@vercel/functions": { metric() {} }, "./dashboard-store": { collectDashboardMetric() {} } },
+            }),
+            "@/app/lib/server/client-metrics": load("src/app/lib/server/client-metrics.ts", {
+                dependencies: { zod: require("zod"), "../voice-routes": metricVoiceRoutes, "../models": metricModels },
+            }),
+            "node:crypto": require("node:crypto"),
+            "next/server": next,
+            "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
+            "@/app/lib/semconv": semconv,
+            "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
+            "@/app/lib/server/realtime-trace": { REALTIME_TRACE_EVENTS: new Set() },
+            perf_hooks: require("node:perf_hooks"),
+            "@opentelemetry/api": {
+                ...tracing,
+                trace: { ...tracing.trace, getTracer: () => ({ startSpan: () => ({ setAttribute: (key, value) => attributes.push([key, value]), setStatus() {}, end() {} }) }) },
+                propagation: { extract: () => ({}) },
+                metrics: { getMeter: () => ({ createHistogram: () => ({ record() {} }) }) },
+            },
+        },
+    })
+    let posted
+    const client = load("src/app/lib/client-telemetry.ts", {
+        env: { NEXT_PUBLIC_TELEMETRY_TRANSPORT: "server", NEXT_PUBLIC_TELEMETRY_MIRROR_TO_RUM: "false" },
+        dependencies: { "./semconv": semconv, "./apm-rum": { captureError() {}, startTransaction() {} } },
+        globals: { window: {}, fetch: async (_url, options) => {
+            posted = JSON.parse(options.body)
+            const result = await route.POST(new Request("https://example.test/api/telemetry", options))
+            assert.equal(result.status, 200)
+            return result
+        } },
+    })
+    let completed
+    const { handler } = eventFixture({ recordServerEvent: (type, data) => { completed = client.recordServerEvent(type, data) } })
+    handler({ type: "response.done", event_id: "event-test", response: { id: "response-test", status: "completed", output: [{ type: "message", content: [{ type: "output_audio", transcript: "private transcript" }] }] } })
+    await completed
+    assert.equal(posted.eventData.responseId, "response-test")
+    assert.equal(posted.eventData.response, undefined)
+    assert.ok(!JSON.stringify(posted).includes("private transcript"))
+    assert.ok(!JSON.stringify(attributes).includes("private transcript"))
+    assert.ok(attributes.some(([key, value]) => key === semconv.ATTR_GEN_AI_RESPONSE_ID && value === "response-test"))
+})
+
 for (const failure of [
     { name: 'microphone denial', stage: 'requesting_microphone', error: new DOMException('Permission denied', 'NotAllowedError'), blocks: true },
     { name: 'missing microphone', stage: 'requesting_microphone', error: new DOMException('No input device', 'NotFoundError'), blocks: true },

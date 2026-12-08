@@ -296,11 +296,13 @@ test("golden-set references reach the judge, and fact coverage comes back", asyn
 test("outcome events accept only known signals and never question text", async () => {
     const spans = []
     const logs = []
+    const collected = []
     const route = load("src/app/api/outcomes/route.ts", {
         dependencies: {
             "@opentelemetry/api": { trace: { getTracer: () => ({ startSpan: (name, options) => { spans.push({ name, options }); return { end() {} } } }) } },
             "@/app/lib/request-json": requestJson,
             "@/app/lib/outcomes": outcomes,
+            "@/app/lib/server/dashboard-store": { collectSessionOutcome: (...args) => collected.push(args) },
         },
         globals: { console: { ...console, info: (...args) => logs.push(args.join(" ")) } },
     })
@@ -324,6 +326,8 @@ test("outcome events accept only known signals and never question text", async (
         assert.equal((await post(body)).status, 400, JSON.stringify(body))
     }
     assert.equal(spans.length, 4)
+    assert.equal(collected.length, 1)
+    assert.deepEqual(collected[0].slice(0, 3), ["abc123", "realtime", "resolved"])
     assert.equal(spans[3].options.attributes["zeit.surface"], "compare")
     assert.equal(spans[0].name, "zeit.outcome")
     assert.equal(spans[0].options.attributes["zeit.outcome.value"], "great")

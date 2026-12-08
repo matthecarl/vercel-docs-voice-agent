@@ -14,7 +14,7 @@ All model traffic goes through [Vercel AI Gateway](https://vercel.com/docs/ai-ga
 | **Results** | Results across runs, kept in this browser. **Answer quality**: median quality, resolved rate (share graded correct), median time to first response, and cost per resolved answer for every model, with charts and CSV export. **Session outcomes**: resolved, escalated, unresolved, or no signal per model, plus session ratings. Also a short guide to picking a model. |
 | **Evals** | The latest saved run of each offline suite: retrieval strategies (Recall@k, MRR), answer quality on the golden set (per model and judge, plus judge agreement), and speech-to-text word error rate. See [Offline evals](#offline-evals). |
 
-Realtime voice is the landing view. **Results**, **Compare**, and **Evals** are grouped under **Admin**. Routes: `/realtime`, `/chat`, `/admin` (`/admin?view=compare`, `/admin?view=evals`). Older `/?view=` links redirect.
+Realtime voice is the landing view. **Dashboard**, **Results**, **Compare**, **Evals**, and **Task outcomes** are grouped under **Admin**. Routes: `/realtime`, `/chat`, `/admin` (`/admin?view=dashboard|results|compare|evals|task-outcomes`). Older `/?view=` links redirect.
 
 ### Grading answers against the Vercel docs
 
@@ -108,6 +108,10 @@ Open **Observability → Custom Metrics** after the deployment has handled traff
 | `turn.first_response_ms`, `turn.completion_ms`, `turn.success_rate`, `turn.cancel_rate` | Text uses the browser's next paint opportunity. Audio uses playback start and drain. Compare records voice generation and playback under separate modes. Cancellations have their own rate and are excluded from the success rate. |
 
 Browser events reuse `/api/telemetry`. Metric samples carry timings and bounded labels. Use the existing traces for individual requests and realtime tool calls.
+
+**Admin → Dashboard** charts retrieval p95, first-response p95, turn success, and Gateway errors over 7, 14, or 30 UTC days. The server saves these four existing signals and the latest outcome for each chat or realtime session in `zeit-docs-dashboard`, scoped to the current deployment environment. The existing Elasticsearch key needs read and document write access to that index. If the key cannot create indices, create `zeit-docs-dashboard` once with an admin key and collection writes to it. Collection starts when the dashboard code is deployed. The report endpoint returns aggregate values only.
+
+The pilot scorecard reads Recall@10 from the saved retrieval eval. Text and voice targets use typed Chat and spoken Realtime samples. Self-service resolution divides resolved sessions by those with an outcome and reports no-signal coverage separately. Cost uses the saved answer eval or graded answers in this browser. The baseline is the starting model (`DEFAULT_REASONING_MODEL`), only Claude Opus 5.5 grades count, and you choose the candidate.
 
 The labeled retrieval eval uses [scripts/vercel-docs-eval.json](scripts/vercel-docs-eval.json). Run the current ranking variant with `node --env-file=.env.local scripts/vercel-docs-eval.mjs --variants linear_70`. Hit@10 and MRR@10 use the queries with at least one expected page present, with incomplete or failed searches counted as misses. Index coverage and the search error rate are published alongside the scores.
 

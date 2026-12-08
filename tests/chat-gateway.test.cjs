@@ -13,7 +13,7 @@ const otel = {
 }
 function metricFixture(metrics = []) {
     return load("src/app/lib/server/metrics.ts", {
-        dependencies: { "@vercel/functions": { metric: (name, value, tags) => metrics.push({ name, value, ...tags }) } },
+        dependencies: { "@vercel/functions": { metric: (name, value, tags) => metrics.push({ name, value, ...tags }) }, "./dashboard-store": { collectDashboardMetric() {} } },
     })
 }
 const retrievalResult = {
