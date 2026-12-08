@@ -51,3 +51,6 @@ crawler.yaml
 
 # Local session reports (not for GitHub)
 reports/
+
+# Local project brief, not part of the repo
+/starthere.md
