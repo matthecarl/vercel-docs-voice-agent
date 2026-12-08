@@ -5,7 +5,7 @@
 //   prepare  download llms-full.txt, record its SHA-256 and page count, create the build index
 //   write    one step per batch of pages: download again, check the SHA-256, chunk, bulk write
 //   promote  check the build and move the alias to it atomically
-//   cleanup  delete build indices older than the previous one
+//   cleanup  delete old build indices, keeping the new one and the one the alias was on before
 //
 // The app keeps reading the old index until promote. A failed run deletes its own build index.
 //
@@ -58,9 +58,12 @@ export async function rebuildDocsIndex(options: RebuildOptions = {}) {
         await discardRebuild({ alias, index }).catch(() => undefined)
         throw error
     }
-    // The new index is live from here; a failed cleanup only leaves old indices behind.
-    const deleted = await cleanupBuilds({ alias, keep: [index, ...promoted.previous] }).catch(() => [] as string[])
-    return { ...promoted, chunks, deleted }
+    // The new index is live from here; a failed cleanup only leaves old indices behind. Keep the
+    // indices the alias had when prepare ran: a promote retried after its swap already landed
+    // sees the alias on the new index and reports no previous one, which would lose the rollback.
+    const keep = [index, ...new Set([...source.previous, ...promoted.previous])]
+    const deleted = await cleanupBuilds({ alias, keep }).catch(() => [] as string[])
+    return { ...promoted, previous: keep.slice(1), chunks, deleted }
 }
 
 export async function prepareBuild(options: RebuildOptions & { startedAt: string }) {
@@ -71,16 +74,19 @@ export async function prepareBuild(options: RebuildOptions & { startedAt: string
     const inferenceId = options.inferenceId ?? DEFAULT_INFERENCE_ID
     const maxWords = options.maxWords ?? DEFAULT_MAX_WORDS
     const index = buildIndexName(alias, new Date(options.startedAt))
+    const state = await aliasState(es, alias)
     // Stop before any work while the alias name is still a concrete index; only the script migrates it.
-    if ((await aliasState(es, alias)).kind === "index") {
+    if (state.kind === "index") {
         throw new FatalError(`${alias} is a concrete index. Migrate once with: node --env-file=.env.local scripts/vercel-docs-index.mjs index --replace-index`)
     }
+    // The rollback target, recorded before the swap so a replayed run still knows it.
+    const previous = state.kind === "alias" ? state.indices.filter((name) => name !== index) : []
     const { text, sha256 } = await downloadSource()
     const pages = parsePages(text).length
     if (!pages) throw new FatalError("llms-full.txt has no pages")
     await createBuildIndex(es, index, inferenceId)
-    console.log(`[rebuild-docs-index] building ${index}: ${pages} pages, source sha256 ${sha256}`)
-    return { alias, index, maxWords, sha256, pages }
+    console.log(`[rebuild-docs-index] building ${index}: ${pages} pages, source sha256 ${sha256}; ${alias} is on ${previous.join(", ") || "nothing"}`)
+    return { alias, index, maxWords, sha256, pages, previous }
 }
 
 export async function writeBatch({ index, sha256, start, end, maxWords }: { index: string; sha256: string; start: number; end: number; maxWords: number }) {

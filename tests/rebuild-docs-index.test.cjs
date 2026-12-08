@@ -19,7 +19,7 @@ function loadIndexer(fetch) {
 }
 
 // An in-memory Elasticsearch with just the calls the indexer makes.
-function fakeElasticsearch({ indices = {}, aliases = {} } = {}) {
+function fakeElasticsearch({ indices = {}, aliases = {}, onRefresh = () => {} } = {}) {
     const state = { indices: { ...indices }, aliases: { ...aliases }, actions: [], deleted: [] }
     const resolve = (name) => (name in state.aliases ? state.aliases[name] : [name])
     const notFound = () => Object.assign(new Error("not found"), { meta: { statusCode: 404 } })
@@ -38,7 +38,9 @@ function fakeElasticsearch({ indices = {}, aliases = {} } = {}) {
                 if (index in state.indices) throw Object.assign(new Error("exists"), { meta: { body: { error: { type: "resource_already_exists_exception" } } } })
                 state.indices[index] = { docs: new Map(), created: Date.now() }
             },
-            async refresh() {},
+            async refresh({ index }) {
+                onRefresh(index, state)
+            },
             async delete({ index }) {
                 for (const name of [].concat(index)) {
                     if (!(name in state.indices)) throw notFound()
@@ -54,7 +56,8 @@ function fakeElasticsearch({ indices = {}, aliases = {} } = {}) {
                         state.deleted.push(action.remove_index.index)
                     }
                     if (action.remove) state.aliases[action.remove.alias] = state.aliases[action.remove.alias].filter((name) => name !== action.remove.index)
-                    if (action.add) state.aliases[action.add.alias] = [...(state.aliases[action.add.alias] ?? []), action.add.index]
+                    // Adding an alias an index already has is a no-op, as in Elasticsearch.
+                    if (action.add) state.aliases[action.add.alias] = [...new Set([...(state.aliases[action.add.alias] ?? []), action.add.index])]
                 }
             },
         },
@@ -247,6 +250,27 @@ test("a rebuild refuses to start while the alias name is still a concrete index"
     await assert.rejects(workflow.rebuildDocsIndex(), (error) => error instanceof FatalError && /--replace-index/.test(error.message))
     assert.equal(downloads.length, 0)
     assert.deepEqual(Object.keys(state.indices), ["vercel-docs"])
+})
+
+test("a promote replayed after its swap already landed still keeps the previous build for rollback", async () => {
+    const previousBuild = "vercel-docs-build-20261130-080000"
+    const newBuild = "vercel-docs-build-20261207-080000"
+    const { es, state } = fakeElasticsearch({
+        indices: { [previousBuild]: docsIndex(250, Date.now() - 8 * 24 * 60 * 60 * 1000) },
+        aliases: { "vercel-docs": [previousBuild] },
+        // Promote starts with a refresh. Move the alias first, as a first attempt whose swap
+        // landed but whose step result was lost would have, so this call is the retry.
+        onRefresh: (index, current) => {
+            if (index === newBuild) current.aliases["vercel-docs"] = [newBuild]
+        },
+    })
+    const { workflow } = loadWorkflow({ es, texts: [llmsFull(pageList(250))] })
+    const result = plain(await workflow.rebuildDocsIndex())
+
+    assert.deepEqual(state.aliases["vercel-docs"], [newBuild])
+    assert.deepEqual(result.previous, [previousBuild])
+    assert.deepEqual(result.deleted, [])
+    assert.ok(previousBuild in state.indices, "the rollback index survives cleanup")
 })
 
 test("a refused promotion is fatal, so Workflow does not retry a check that cannot pass", async () => {
