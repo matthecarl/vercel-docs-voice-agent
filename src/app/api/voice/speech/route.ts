@@ -69,7 +69,7 @@ export async function POST(request: Request) {
             },
         })
     } catch (error) {
-        const failure = describeModelError(error, modelDisplayName(model))
+        const failure = describeModelError(error, modelDisplayName(model), request.signal)
         recordModelUsage({
             operation: "speech",
             model: model.id,

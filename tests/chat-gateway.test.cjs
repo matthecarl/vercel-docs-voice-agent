@@ -1,4 +1,4 @@
-/* global require, Request, console */
+/* global require, Request, console, AbortController */
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
@@ -32,7 +32,7 @@ function stream(parts) {
 }
 
 function chatFixture({ streamFor, retrieve } = {}) {
-    const calls = { retrieve: [], stream: [], gatewayModels: [], logs: [], metrics: [] }
+    const calls = { retrieve: [], retrieveOptions: [], stream: [], gatewayModels: [], logs: [], metrics: [] }
     const ai = {
         createGateway: () => (id) => {
             calls.gatewayModels.push(id)
@@ -70,6 +70,12 @@ function chatFixture({ streamFor, retrieve } = {}) {
             "@/app/lib/models": models,
             "@/app/lib/request-json": requestJson,
             "@/app/lib/server/retrieval": retrieval,
+            "@/app/lib/server/retrieval-cache": {
+                cachedRetrieveVercelDocs: async (query, options) => {
+                    calls.retrieveOptions.push(options)
+                    return { ...(await retrieval.retrieveVercelDocs(query, options.signal)), cached: false }
+                },
+            },
             "@/app/lib/server/grounding": grounding,
             "@/app/lib/server/gateway": gateway,
         },
@@ -139,6 +145,40 @@ test("short follow-ups keep the previous question's topic for retrieval", () => 
     assert.equal(grounding.toSpeakableText("**Yes** [1][2]. See [docs](https://vercel.com/docs) or https://x.test.\n- step"), "Yes . See docs or step")
 })
 
+test("only a client disconnect is classified as cancelled", () => {
+    const gateway = load("src/app/lib/server/gateway.ts", { dependencies: { ai: { createGateway() {} }, "@opentelemetry/api": otel, "./metrics": metricFixture() } })
+    const abort = Object.assign(new Error("This operation was aborted"), { name: "AbortError" })
+    const disconnected = new AbortController()
+    disconnected.abort()
+    assert.equal(gateway.describeModelError(abort, "M", disconnected.signal).code, "cancelled")
+    // Errors from this realm fail instanceof inside the loaded module, so only check the signal branch here.
+    assert.notEqual(gateway.describeModelError(abort, "M", new AbortController().signal).code, "cancelled")
+    assert.notEqual(gateway.describeModelError(abort, "M").code, "cancelled")
+})
+
+test("a cancelled chat records error_code cancelled", async () => {
+    const controller = new AbortController()
+    const { route, calls } = chatFixture({
+        streamFor: () => {
+            controller.abort()
+            return {
+                fullStream: {
+                    [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(Object.assign(new Error("This operation was aborted"), { name: "AbortError" })) }),
+                },
+            }
+        },
+    })
+    const request = new Request("https://demo.example/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ models: ["openai/gpt-5-mini"], messages: [{ role: "user", content: "How does AI Gateway route models?" }] }),
+        signal: controller.signal,
+    })
+    const list = await events(await route.POST(request))
+    assert.equal(list.find((event) => event.type === "error").code, "cancelled")
+    assert.ok(calls.logs.some((line) => line.includes('"cancelled":true') && line.includes('"error_code":"cancelled"')))
+})
+
 test("a missing or null Gateway cost is unknown, not $0", () => {
     const gateway = load("src/app/lib/server/gateway.ts", {
         dependencies: { ai: {}, "@opentelemetry/api": otel, "./metrics": { emitMetric() {} } },
@@ -148,4 +188,13 @@ test("a missing or null Gateway cost is unknown, not $0", () => {
     assert.equal(gateway.readGatewayMetadata({ gateway: {} }).costUsd, undefined)
     assert.equal(gateway.readGatewayMetadata({ gateway: { cost: "0.00012" } }).costUsd, 0.00012)
     assert.equal(gateway.readGatewayMetadata({ gateway: { cost: 0 } }).costUsd, 0)
+})
+
+test("chat uses the retrieval cache unless the request sets noCache", async () => {
+    const { route, calls } = chatFixture()
+    const messages = [{ role: "user", content: "How does AI Gateway route models?" }]
+    await events(await route.POST(post({ models: ["openai/gpt-5-mini"], messages })))
+    await events(await route.POST(post({ models: ["openai/gpt-5-mini"], messages, noCache: true })))
+    await events(await route.POST(post({ models: ["openai/gpt-5-mini"], messages, noCache: "yes" })))
+    assert.deepEqual(calls.retrieveOptions.map(({ noCache }) => noCache), [false, true, false])
 })
