@@ -8,6 +8,12 @@
       "port": 3004
     },
     {
+      "name": "build-preview",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["DEMO_ACCESS_BYPASS=true", "npx", "next", "start", "--port", "3006"],
+      "port": 3006
+    },
+    {
       "name": "zeit-docs-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

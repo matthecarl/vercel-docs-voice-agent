@@ -350,6 +350,7 @@ test("a missing or null Gateway cost is unknown, not $0", () => {
     assert.equal(gateway.readGatewayMetadata({ gateway: { cost: 0 } }).costUsd, 0)
 })
 
+
 test("chat uses the retrieval cache unless the request sets noCache", async () => {
     const { route, calls } = chatFixture()
     const messages = [{ role: "user", content: "How does AI Gateway route models?" }]
