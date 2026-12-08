@@ -221,69 +221,6 @@ test("connection timeout leaves Connecting even while microphone permission rema
     assert.ok(!JSON.stringify(events).includes("test-ephemeral"))
 })
 
-function automaticConnectionFixture({ fail = false, agents = [{ name: "openai-direct" }] } = {}) {
-    const refs = [], states = [], effects = [], timers = new Map()
-    let refIndex = 0, stateIndex = 0, nextTimer = 0, requests = 0
-    const props = { selectedAgentName: "openai-direct", selectedAgentConfigSet: agents, setSelectedAgentName() {} }
-    const api = load("src/app/hooks/useRealtimeConnection.ts", {
-        dependencies: {
-            react: {
-                useRef: current => refs[refIndex++] ||= { current },
-                useEffect: (effect, deps) => effects.push({ effect, deps }),
-                useState: initial => {
-                    const index = stateIndex++
-                    if (!(index in states)) states[index] = initial
-                    return [states[index], value => { states[index] = value }]
-                },
-            },
-            uuid: { v4: () => "test" },
-            "@/app/lib/realtimeResponseCoordinator": responseCoordinator,
-            ...voiceDependencies,
-            "@/app/lib/realtimeConnection": { createRealtimeConnection: () => new Promise(() => {}) },
-            "@/app/contexts/TranscriptContext": { useTranscript: () => ({ addTranscriptBreadcrumb() {} }) },
-            "@/app/contexts/EventContext": { useEvent: () => ({ logClientEvent() {}, logServerEvent() {} }) },
-            "./useHandleServerEvent": { useHandleServerEvent: () => ({ current() {} }) },
-            "../lib/client-telemetry": { recordRealtimeTrace() {} },
-            "@/app/lib/realtimeTrace": load("src/app/lib/realtimeTrace.ts"),
-            "@/app/lib/client/realtimeTurns": load("src/app/lib/client/realtimeTurns.ts"),
-        },
-        globals: {
-            window: {}, AbortController, DOMException,
-            document: { createElement: () => ({ pause() {} }) },
-            fetch: async () => { requests++; return fail ? Response.json({ error: "Quota exhausted" }, { status: 429 }) : Response.json({ value: "test-key", model: "test-model" }) },
-            setTimeout: (callback, delay) => { const id = ++nextTimer; timers.set(id, { callback, delay }); return id },
-            clearTimeout: id => timers.delete(id),
-        },
-    })
-    return {
-        props, timers, requests: () => requests,
-        render() {
-            refIndex = 0; stateIndex = 0; effects.length = 0
-            const hook = api.useRealtimeConnection(props)
-            const auto = effects.find(({ deps }) => deps?.length === 4 && typeof deps[0] === "boolean").effect
-            return { hook, auto }
-        },
-        runScheduledStart() {
-            for (const [id, task] of timers) if (task.delay === 0) { timers.delete(id); task.callback() }
-        },
-    }
-}
-
-test("failed automatic connection does not loop and explicit retry remains available", async () => {
-    const fixture = automaticConnectionFixture({ fail: true })
-    fixture.render().auto()
-    fixture.runScheduledStart()
-    for (let i = 0; i < 30; i++) await Promise.resolve()
-    const current = fixture.render()
-    assert.equal(current.hook.sessionStatus, "DISCONNECTED")
-    assert.match(current.hook.connectionError, /Quota exhausted/)
-    current.auto()
-    fixture.runScheduledStart()
-    assert.equal(fixture.requests(), 1)
-    current.hook.onToggleConnection()
-    assert.equal(fixture.requests(), 2)
-})
-
 function voiceTransferFixture({ gatewayConnectError } = {}) {
     const events = []
     const directMessages = []
@@ -299,7 +236,6 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
             { name: "Elastic", instructions: "Use Elastic sources." },
         ],
         setSelectedAgentName: (name) => { props.selectedAgentName = name },
-        autoConnect: false,
     }
     let refIndex = 0, stateIndex = 0, serverHandler, receiveDirect, receiveGateway, notifyGatewayPlayback, notifyGatewayBufferedSpeech, notifyDirectBufferedSpeech
     const timers = new Map()
