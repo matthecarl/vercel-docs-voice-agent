@@ -1,4 +1,4 @@
-/* global require, Request, FormData, Blob, console, AbortController */
+/* global require, Request, FormData, Blob, ReadableStream, console, AbortController */
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
@@ -6,6 +6,7 @@ const load = require("./helpers/load-typescript.cjs")
 const voiceRoutes = load("src/app/lib/voice-routes.ts")
 const models = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": voiceRoutes } })
 const requestJson = load("src/app/lib/request-json.ts")
+const requestBody = load("src/app/lib/request-body.ts")
 
 const otel = {
     trace: { getTracer: () => ({ startSpan: () => ({ setStatus() {}, end() {} }) }) },
@@ -221,6 +222,7 @@ function voiceFixture(kind, impl) {
         dependencies: {
             ai,
             "@/app/lib/models": models,
+            "@/app/lib/request-body": requestBody,
             "@/app/lib/request-json": requestJson,
             "@/app/lib/server/gateway": gateway,
             "@/app/lib/server/grounding": load("src/app/lib/server/grounding.ts"),
@@ -250,6 +252,24 @@ test("transcription accepts registry models only and reports latency", async () 
     assert.equal((await route.POST(form("spacexai/grok-stt"))).status, 400, "streaming-only STT is not offered for recordings")
     assert.equal((await route.POST(form("openai/gpt-4o-mini-transcribe", 10))).status, 400, "empty recordings are rejected")
     assert.equal(calls.length, 1)
+})
+
+test("transcription rejects an oversized stream before multipart parsing", async () => {
+    const { route, calls } = voiceFixture("transcribe", () => assert.fail("oversized audio reached the provider"))
+    const request = new Request("https://demo.example/api/voice/transcribe", {
+        method: "POST",
+        headers: { "content-type": "multipart/form-data; boundary=fixture" },
+        body: new ReadableStream({
+            start(controller) {
+                controller.enqueue(new Uint8Array(8 * 1024 * 1024 + 64_001))
+                controller.close()
+            },
+        }),
+        duplex: "half",
+    })
+    assert.equal(request.headers.get("content-length"), null)
+    assert.equal((await route.POST(request)).status, 413)
+    assert.equal(calls.length, 0)
 })
 
 test("speech synthesis strips citations, checks voices, and returns audio with metrics headers", async () => {

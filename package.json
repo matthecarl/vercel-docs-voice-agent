@@ -79,6 +79,9 @@
         "protobufjs": false
     },
     "overrides": {
+        "gcp-metadata": {
+            "gaxios": "7.1.4"
+        },
         "systeminformation": "^5.31.7"
     }
 }

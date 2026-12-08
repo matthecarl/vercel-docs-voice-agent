@@ -333,6 +333,7 @@ test("response.done metadata reaches telemetry endpoint without transcript captu
                 dependencies: { zod: require("zod"), "../voice-routes": metricVoiceRoutes, "../models": metricModels },
             }),
             "node:crypto": require("node:crypto"),
+            "@/app/lib/request-body": load("src/app/lib/request-body.ts"),
             "next/server": next,
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/semconv": semconv,

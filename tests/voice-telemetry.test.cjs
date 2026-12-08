@@ -1,4 +1,4 @@
-/* global require, Request, Response */
+/* global require, Request, Response, ReadableStream */
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
@@ -24,6 +24,7 @@ function telemetryFixture(env = {}) {
                 dependencies: { zod: require("zod"), "../voice-routes": voiceRoutes, "../models": models },
             }),
             "node:crypto": require("node:crypto"),
+            "@/app/lib/request-body": load("src/app/lib/request-body.ts"),
             "@/app/lib/telemetry-safety": load("src/app/lib/telemetry-safety.ts"),
             "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
             "@/app/lib/semconv": load("src/app/lib/semconv.ts"),
@@ -65,8 +66,27 @@ function telemetryFixture(env = {}) {
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(payload),
     }))
-    return { post, spans, metrics, vercelMetrics }
+    return { route, post, spans, metrics, vercelMetrics }
 }
+
+test("telemetry rejects an oversized stream before JSON parsing", async () => {
+    const { route, spans, metrics } = telemetryFixture()
+    const request = new Request("https://example.test/api/telemetry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: new ReadableStream({
+            start(controller) {
+                controller.enqueue(new Uint8Array(250_001))
+                controller.close()
+            },
+        }),
+        duplex: "half",
+    })
+    assert.equal(request.headers.get("content-length"), null)
+    assert.equal((await route.POST(request)).status, 413)
+    assert.equal(spans.length, 0)
+    assert.equal(metrics.length, 0)
+})
 
 test("voice switch outcomes and first audio emit Vercel metrics with trusted model labels", async () => {
     const { post, vercelMetrics } = telemetryFixture({ OPENAI_REALTIME_MODEL: "direct-test", TELEMETRY_SAMPLING_RATE: "0" })

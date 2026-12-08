@@ -10,6 +10,7 @@ import { VOICE_ROUTES, type VoiceProfileId } from "@/app/lib/voice-routes"
 import { APP_METRICS_EVENT, appMetricsSchema, recordAppMetrics } from "@/app/lib/server/client-metrics"
 import { emitMetric, type EmitMetric } from "@/app/lib/server/metrics"
 import { createHash, timingSafeEqual } from "node:crypto"
+import { readBoundedBody, RequestBodyTooLargeError } from "@/app/lib/request-body"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import {
@@ -772,11 +773,12 @@ export async function POST(req: NextRequest) {
         // Parse the request body
         let data: any
         try {
-            const raw = await req.text()
-            if (raw.length > 250000)
+            const body = await readBoundedBody(req, 250_000)
+            data = JSON.parse(new TextDecoder().decode(body))
+        } catch (error) {
+            if (error instanceof RequestBodyTooLargeError) {
                 return NextResponse.json({ error: "Telemetry payload is too large." }, { status: 413 })
-            data = JSON.parse(raw)
-        } catch {
+            }
             return NextResponse.json({ error: "Invalid telemetry JSON." }, { status: 400 })
         }
         const envelopes = Array.isArray(data) ? data : [data]

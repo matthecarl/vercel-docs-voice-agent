@@ -95,10 +95,12 @@ export function toCsv(rows: Record<string, string | number | boolean | null>[]):
     if (!rows.length) return ""
     const columns = Object.keys(rows[0])
     const cell = (value: string | number | boolean | null) => {
-        const text = value === null ? "" : String(value)
+        const raw = value === null ? "" : String(value)
+        // Spreadsheet apps may execute formula-shaped CSV cells. Keep numeric metrics numeric.
+        const text = typeof value === "string" && /^[\s\p{Cc}]*[=+\-@]/u.test(value) ? `'${raw}` : raw
         return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
     }
-    return [columns.join(","), ...rows.map((row) => columns.map((column) => cell(row[column] ?? null)).join(","))].join("\r\n")
+    return [columns.map(cell).join(","), ...rows.map((row) => columns.map((column) => cell(row[column] ?? null)).join(","))].join("\r\n")
 }
 
 export function downloadCsv(filename: string, rows: Record<string, string | number | boolean | null>[]) {
