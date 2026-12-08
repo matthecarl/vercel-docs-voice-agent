@@ -2,6 +2,7 @@ import { ForbiddenError, HttpError, localDev, withAuthChallenges, type AuthFn } 
 import { defaultEveAuth, eveChannel } from "eve/channels/eve"
 import { checkDemoAccess, isCrossOrigin } from "../../src/app/lib/demo-access"
 import { chatModel } from "../lib/chat-model"
+import { priorHistory } from "../lib/prior-history"
 
 // The same demo password as the rest of the app (src/proxy.ts). The proxy skips
 // /eve/ because it strips the Authorization header this check needs. Everyone with
@@ -33,16 +34,23 @@ export default eveChannel({
     auth: [demoAccess, localDev()],
     // The Chat UI sends the chosen model as clientContext. Record it on the turn's auth,
     // where agent/agent.ts selects the model, and keep it out of the model's context.
-    onMessage(ctx) {
+    // A new session can also name the session it continues (`continueFrom`): after a
+    // failed model call ended that session, or to retry a question with another model.
+    // Its answered conversation is read here on the server and seeded as history.
+    async onMessage(ctx) {
         const auth = defaultEveAuth(ctx)
-        const requested = ctx.eve.clientContext && typeof ctx.eve.clientContext === "object" && !Array.isArray(ctx.eve.clientContext)
-            ? (ctx.eve.clientContext as Record<string, unknown>).model
-            : undefined
-        const model = requested === undefined ? undefined : chatModel(requested)
-        if (requested !== undefined && !model) throw new HttpError(400, { code: "invalid_model", message: "Choose a supported model." })
+        const client = ctx.eve.clientContext && typeof ctx.eve.clientContext === "object" && !Array.isArray(ctx.eve.clientContext)
+            ? (ctx.eve.clientContext as Record<string, unknown>)
+            : {}
+        const model = client.model === undefined ? undefined : chatModel(client.model)
+        if (client.model !== undefined && !model) throw new HttpError(400, { code: "invalid_model", message: "Choose a supported model." })
+        const history = ctx.eve.sessionId === undefined && client.continueFrom !== undefined
+            ? await priorHistory(client.continueFrom, auth?.principalId)
+            : []
         return {
             auth: auth && model ? { ...auth, attributes: { ...auth.attributes, model: model.id } } : auth,
             clientContext: [],
+            ...(history.length > 0 && { history }),
         }
     },
 })

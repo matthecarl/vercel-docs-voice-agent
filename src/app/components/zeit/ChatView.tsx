@@ -243,12 +243,16 @@ export function ChatView() {
         return { info: turnId ? log.turns[turnId] : undefined, answer: turnAnswer(agent.messages, turnId) }
     }
 
-    // Keep the answers on screen, then continue in a new session (without the old history).
-    function replaceEndedSession() {
+    // Keep the answers on screen and start a new eve session. The channel seeds it with the
+    // old session's answered questions (agent/lib/prior-history.ts), so a failed or retried
+    // question drops out of the model's history while the conversation carries on.
+    function continueInNewSession() {
+        const previous = agent.session?.sessionId
         setRecords((current) => current.map((record) => (record.archived || !record.deliveryId ? record : { ...record, archived: liveAnswer(record) })))
         agent.newSession()
         setLog(emptyEveChatLog())
         sessionEndedRef.current = false
+        return previous
     }
     const busy = sending || turns.some((turn) => turn.status === "pending" || turn.status === "streaming")
 
@@ -359,9 +363,11 @@ export function ChatView() {
             sentAt: recordedAt ?? performance.now(),
         })
         try {
-            if (sessionEndedRef.current) replaceEndedSession()
+            // An ended session takes no more messages, and a retry with another model must not
+            // see the failed attempt, so both continue in a new session.
+            const continueFrom = sessionEndedRef.current || retry ? continueInNewSession() : undefined
             // The agent keeps the conversation; each question names its model.
-            const delivery = await agent.send(text, { clientContext: { model: selected.id } })
+            const delivery = await agent.send(text, { clientContext: { model: selected.id, ...(continueFrom && { continueFrom }) } })
             updateTurn(id, () => ({ deliveryId: delivery.deliveryId }))
         } catch (failure) {
             updateTurn(id, () => ({ sendError: { message: failure instanceof Error && failure.message ? failure.message : "The request failed." } }))

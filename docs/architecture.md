@@ -72,10 +72,11 @@ sequenceDiagram
 | Agent | `agent/agent.ts` | `defineDynamic` reads the session's pinned model and returns its id and provider options from `src/app/lib/models.ts`. eve's default tools and its built-in `tool` capability are off, so the only capability is `search_docs`. |
 | Instructions | `agent/instructions.ts` | Persona and grounding rules shared with `/api/chat` (`src/app/lib/docs-instructions.ts`), plus when to search. |
 | Tool | `agent/tools/search_docs.ts` | Calls `retrieveVercelDocs`, keeps the full documents for the browser's source list, and gives the model only the numbered excerpts (`toModelOutput`). |
-| Channel | `agent/channels/eve.ts` | The same demo Basic-auth check as `src/proxy.ts` (`src/app/lib/demo-access.ts`), cross-origin rejection, `localDev()` for `eve eval`, and model validation. The proxy skips `/eve/` so the agent sees the `Authorization` header. |
+| Channel | `agent/channels/eve.ts` | The same demo Basic-auth check as `src/proxy.ts` (`src/app/lib/demo-access.ts`), cross-origin rejection against the forwarded host, `localDev()` for `eve eval`, and model validation. The proxy skips `/eve/` so the agent sees the `Authorization` header. |
+| Continuity | `agent/lib/prior-history.ts` | A new session's first message may name the session it continues (`continueFrom`). The channel reads that session with `sessions.attach()` and `transcriptOf()`, checks that the same principal started it, and seeds the answered questions and replies as `history`. Chat uses it after a failed model call ends a session and for **Try another model**, so the failed attempt is not in the model's history. |
 | Hook | `agent/hooks/gateway-usage.ts` | Per model call: `gateway.*` custom metrics and `[zeit.usage]` log lines with latency, tokens, and cost. |
 | Browser | `src/app/components/zeit/ChatView.tsx`, `src/app/lib/client/eve-chat.ts` | `useEveAgent` streams messages. A small reducer maps eve events (delivery → turn, usage, settled outcome) to the per-answer metrics, sources, and error messages the view already showed. |
-| Evals | `evals/golden.eval.ts` | The golden set run through the agent with `eve eval`. |
+| Evals | `evals/golden.eval.ts`, `evals/chat-continuity.eval.ts` | The golden set run through the agent with `eve eval`, and the seeded-history check. |
 
 All demo users share one eve principal, so anyone with the demo password can open a session whose id they know. Session ids are random and only held by the browser that made them.
 
@@ -100,6 +101,7 @@ flowchart LR
 ```
 
 - Retrieval (`src/app/lib/server/retrieval.ts`) runs once per request: an Elasticsearch `linear` retriever over a `semantic` query (weight 0.7) and a `multi_match` BM25 query (weight 0.3), each min-max normalized, `rank_window_size` 50, top 10 documents (`RETRIEVAL_SIZE`) with highlighted passages. Short follow-ups reuse the previous question's topic. The same numbered excerpts go into every model's system prompt (`src/app/lib/server/grounding.ts`), so a comparison varies only the model.
+- Each model is an AI SDK `ToolLoopAgent` (`answerAgent` in `src/app/api/chat/route.ts`): the shared excerpts as instructions, no tools, `stopWhen: isStepCount(1)`, `maxOutputTokens: 1500`, and `timeout: { totalMs: 90_000 }`. Grading and tone are one structured call each, so they stay on `generateText` with `Output.object`.
 - Each model streams independently. One model's failure (for example `plan_restricted` on a team without AI Gateway credits) is reported in its own card and does not stop the others.
 - Pipeline voice in Chat and Compare: browser recording → 16 kHz WAV → `/api/voice/transcribe` (Gateway STT) → grounded answer (the eve agent in Chat, `/api/chat` in Compare) → `/api/voice/speech` (Gateway TTS).
 - Grading (`/api/evaluate`, `src/app/lib/server/evaluation.ts`): a judge model scores each answer against the passages and the live `vercel.com/docs/<page>.md`.
