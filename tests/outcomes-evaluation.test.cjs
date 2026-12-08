@@ -136,10 +136,18 @@ test("outcome events accept only known signals and never question text", async (
     assert.equal((await post({ ...valid, event: "escalation", value: "email", model: null })).status, 204)
     assert.equal((await post({ ...valid, event: "outcome", value: "resolved", surface: "realtime" })).status, 204)
     assert.equal((await post({ ...valid, event: "rating", value: "bad", surface: "compare", model: "elevenlabs", questions: 1 })).status, 204, "Compare voice ratings are accepted")
+    assert.equal((await post({ ...valid, event: "escalation_offer", value: "frustration" })).status, 204)
+    assert.equal((await post({ ...valid, event: "feedback", value: "thank_warmly" })).status, 204)
+    assert.equal((await post({ ...valid, event: "switch_offer", value: "wrong_answer" })).status, 204)
+    assert.equal((await post({ ...valid, event: "model_switch", value: "google/gemini-2.5-flash" })).status, 204)
     for (const body of [
         { ...valid, value: "amazing" },
         { ...valid, event: "rating", value: "helpful" },
         { ...valid, event: "question", value: "How do I deploy?" },
+        { ...valid, event: "escalation_offer", value: "angry" },
+        { ...valid, event: "feedback", value: "this is useless" },
+        { ...valid, event: "switch_offer", value: "frustration" },
+        { ...valid, event: "model_switch", value: "How do I deploy?" },
         { ...valid, sessionId: "a b" },
         { ...valid, surface: "email" },
         { ...valid, model: "x".repeat(101) },
@@ -148,10 +156,11 @@ test("outcome events accept only known signals and never question text", async (
     ]) {
         assert.equal((await post(body)).status, 400, JSON.stringify(body))
     }
-    assert.equal(spans.length, 4)
+    assert.equal(spans.length, 8)
     assert.equal(collected.length, 1)
     assert.deepEqual(collected[0].slice(0, 3), ["abc123", "realtime", "resolved"])
     assert.equal(spans[3].options.attributes["zeit.surface"], "compare")
+    assert.equal(spans[4].options.attributes["zeit.outcome.value"], "frustration")
     assert.equal(spans[0].name, "zeit.outcome")
     assert.equal(spans[0].options.attributes["zeit.outcome.value"], "great")
     assert.equal(spans[0].options.attributes["gen_ai.conversation.id"], "abc123")

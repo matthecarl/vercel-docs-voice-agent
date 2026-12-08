@@ -35,7 +35,7 @@ const charts = {
         title: "Gateway errors", description: "Failed AI SDK calls, excluding cancellations", dimension: "Operation", rate: true,
         info: <>
             <p>Share of AI model calls that failed.</p>
-            <p>Every server-side model call (chat, transcription, speech, and judge evaluation) records 1 if it failed and 0 if it succeeded; cancelled calls are left out. Stored as <code>gateway.error_rate</code>; the breakdown splits it by model and operation.</p>
+            <p>Every server-side model call (chat, transcription, speech, judge evaluation, and tone checks) records 1 if it failed and 0 if it succeeded; cancelled calls are left out. Stored as <code>gateway.error_rate</code>; the breakdown splits it by model and operation.</p>
         </>,
     },
 } satisfies Record<DashboardMetric, { title: string; description: string; info: ReactNode; dimension: string | null; rate: boolean }>
@@ -44,7 +44,7 @@ const labels: Record<string, string> = {
     text: "Typed text", recorded_text: "Recorded text", realtime: "Realtime voice", realtime_typed: "Realtime typed",
     manual_tts: "Manual playback", auto_tts: "Automatic playback", recorded_auto_tts: "Recorded + playback",
     compare_voice: "Compare generation", compare_voice_playback: "Compare playback",
-    chat: "Chat", transcription: "Transcription", speech: "Speech", evaluation: "Evaluation",
+    chat: "Chat", transcription: "Transcription", speech: "Speech", evaluation: "Evaluation", tone: "Tone",
 }
 
 export function DashboardChart({ metric, series, state }: { metric: DashboardMetric; series?: MetricSeries; state: "loading" | "ready" | "unavailable" }) {

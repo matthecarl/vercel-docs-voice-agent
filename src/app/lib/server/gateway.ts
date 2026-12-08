@@ -90,7 +90,10 @@ export function readGatewayMetadata(metadata: unknown): GatewayCost {
 
 const CAPTURE_FULL_CONTENT = process.env.TELEMETRY_CAPTURE_FULL_CONTENT === "true"
 
-type ModelOperation = "chat" | "transcription" | "speech" | "evaluation"
+/** True when telemetry may record prompt, transcript, and feedback text (TELEMETRY_CAPTURE_FULL_CONTENT=true). */
+export const capturesFullContent = () => CAPTURE_FULL_CONTENT
+
+type ModelOperation = "chat" | "transcription" | "speech" | "evaluation" | "tone"
 
 /**
  * Per-call AI SDK telemetry options for the @ai-sdk/otel integration

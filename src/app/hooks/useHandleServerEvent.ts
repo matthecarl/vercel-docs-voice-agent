@@ -355,6 +355,7 @@ export function useHandleServerEvent({
         itemId: string | undefined,
         role: "user" | "assistant" | undefined,
         text: string,
+        typed: boolean,
     ) => {
         // Skip if already in transcript
         if (itemId && transcriptItems.some((item) => item.itemId === itemId)) {
@@ -367,7 +368,7 @@ export function useHandleServerEvent({
             const displayText = text || (role === "user" ? "[Transcribing...]" : "")
 
             // Add to transcript
-            addTranscriptMessage(itemId, role, displayText)
+            addTranscriptMessage(itemId, role, displayText, false, typed)
             if (role === "user" && text) updateTranscriptItemStatus(itemId, "DONE")
         }
     }
@@ -588,7 +589,8 @@ export function useHandleServerEvent({
                 }
 
                 case "conversation.item.added": {
-                    handleMessageCreation(itemId, role, text)
+                    // Typed input arrives as input_text; speech as input_audio with its transcript later.
+                    handleMessageCreation(itemId, role, text, event.item?.content?.[0]?.type === "input_text")
                     break
                 }
 

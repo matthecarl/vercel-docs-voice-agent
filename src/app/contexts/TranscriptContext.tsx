@@ -11,6 +11,7 @@ type TranscriptContextValue = {
         role: "user" | "assistant",
         text: string,
         hidden?: boolean,
+        typed?: boolean,
     ) => void
     updateTranscriptMessage: (itemId: string, text: string, isDelta: boolean) => void
     addTranscriptBreadcrumb: (title: string, data?: Record<string, any>) => void
@@ -37,6 +38,7 @@ export const TranscriptProvider: FC<PropsWithChildren> = ({ children }) => {
         role,
         text = "",
         isHidden = false,
+        typed = false,
     ) => {
         setTranscriptItems((prev) => {
             if (prev.some((log) => log.itemId === itemId && log.type === "MESSAGE")) {
@@ -56,6 +58,7 @@ export const TranscriptProvider: FC<PropsWithChildren> = ({ children }) => {
                 createdAtMs: Date.now(),
                 status: "IN_PROGRESS",
                 isHidden,
+                ...(typed && { typed: true }),
             }
 
             return [...prev, newItem]

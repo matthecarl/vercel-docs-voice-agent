@@ -20,7 +20,7 @@ export function proxy(request: NextRequest) {
     // Require demo access for paid model calls (chat, voice credentials, speech)
     // and telemetry even when the rest of the app is public.
     const { pathname } = request.nextUrl
-    const requiresAccess = /^\/api\/(?:session(?:\/gateway)?|chat|evaluate|outcomes|task-results|voice\/(?:transcribe|speech)|telemetry)\/?$/.test(pathname)
+    const requiresAccess = /^\/api\/(?:session(?:\/gateway)?|chat|evaluate|outcomes|feedback|tone|task-results|voice\/(?:transcribe|speech)|telemetry)\/?$/.test(pathname)
     // Skip the demo login entirely, in any environment. While on, anyone with the URL can
     // start paid model and voice sessions. Unset it to restore the login.
     const bypass = process.env.DEMO_ACCESS_BYPASS === "true"
@@ -42,7 +42,7 @@ export function proxy(request: NextRequest) {
                 headers: {
                     ...privateHeaders,
                     // A background telemetry or outcome request should never open a sign-in prompt.
-                    ...(!/^\/api\/(?:telemetry|outcomes|task-results)\/?$/.test(pathname) && {
+                    ...(!/^\/api\/(?:telemetry|outcomes|tone|task-results)\/?$/.test(pathname) && {
                         "WWW-Authenticate": 'Basic realm="Zeit Docs demo", charset="UTF-8"',
                     }),
                 },

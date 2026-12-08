@@ -9,9 +9,13 @@ import {
     getReasoningModel,
     getSpeechModel,
     getTranscriptionModel,
+    REASONING_MODELS,
     type ProviderId,
 } from "@/app/lib/models"
+import { summarizeByModel, type Verdict } from "@/app/lib/evaluation"
+import { resolvedRates, suggestSwitch } from "@/app/lib/model-switch"
 import {
+    checkTone,
     citedRanks,
     formatMs,
     sendOutcomeEvent,
@@ -23,19 +27,26 @@ import {
 } from "@/app/lib/client/zeit"
 import {
     escalationReasons,
+    hasToneCues,
     looksUnanswered,
+    offersModelSwitch,
+    scanTone,
     sessionOutcome,
+    SNOOZABLE_REASONS,
+    SWITCH_REASONS,
     type AnswerFeedback,
     type EscalationChannel,
+    type EscalationReason,
     type HandoffTurn,
     type SessionRating,
+    type ToneEscalation,
     type TurnSignal,
 } from "@/app/lib/outcomes"
-import { sessionHistory, type SessionRecord } from "@/app/lib/client/history"
+import { evalHistory, sessionHistory, type FeedbackEntry, type ModelSwitch, type SessionRecord } from "@/app/lib/client/history"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { useTaskResult } from "@/app/hooks/useTaskResult"
 import { stopSpeech } from "@/app/lib/client/speechPlayback"
-import { AnswerFeedbackButtons, EscalationCard, RatingBar } from "./SessionFeedback"
+import { AnswerFeedbackButtons, EscalationCard, FeedbackDialog, RatingBar } from "./SessionFeedback"
 import { TaskFeedback } from "./TaskFeedback"
 import {
     AnswerMarkdown,
@@ -82,7 +93,24 @@ interface ChatTurn {
     status: "pending" | "streaming" | "done" | "error"
     metrics?: AnswerMetrics
     error?: { code?: string; message: string }
+    /** Set when the question asked for a person or its tone called for one. */
+    tone?: ToneEscalation | null
     feedback?: AnswerFeedback
+    /** The question repeats one of the previous two. */
+    rephrased?: boolean
+    /** The tone model read mild frustration. */
+    mildFrustration?: boolean
+    /** The live grade, when grading is on. */
+    verdict?: Verdict
+    docsCoverQuestion?: boolean
+    /** Set on a retry of the previous question with another model. */
+    switchedFrom?: { model: string; reason: EscalationReason; at: string }
+}
+
+interface SwitchRetry {
+    model: string
+    from: string
+    reason: EscalationReason
 }
 
 const newId = () => Math.random().toString(36).slice(2, 10)
@@ -90,10 +118,31 @@ const newId = () => Math.random().toString(36).slice(2, 10)
 /** A finished answer: done, or failed for a reason other than the user pressing Stop. */
 const isFinished = (turn: ChatTurn) => turn.status === "done" || (turn.status === "error" && turn.error?.code !== "stopped")
 
+const isUnanswered = (turn: ChatTurn) => turn.status === "error" || looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0)
+
+/** Graded incorrect or partly correct although the docs cover the question: a model miss, not a retrieval gap. */
+const gradedWrong = (turn: ChatTurn) => turn.docsCoverQuestion === true && (turn.verdict === "incorrect" || turn.verdict === "partially_correct")
+
 const toSignal = (turn: ChatTurn): TurnSignal => ({
-    unanswered: turn.status === "error" || looksUnanswered(turn.text, turn.retrieval?.documents.length ?? 0),
+    unanswered: isUnanswered(turn),
     feedback: turn.feedback,
+    tone: turn.tone,
+    gradedWrong: gradedWrong(turn),
+    rephrased: turn.rephrased,
+    mildFrustration: turn.mildFrustration,
+    switched: !!turn.switchedFrom,
 })
+
+/** Whether a switch retry helped: the user's feedback first, then the grade. Null until known. */
+function switchHelped(turn: ChatTurn): boolean | null {
+    if (turn.feedback) return turn.feedback === "helpful"
+    if (turn.status !== "done" && turn.status !== "error") return null
+    if (isUnanswered(turn) || gradedWrong(turn)) return false
+    return turn.verdict === "correct" ? true : null
+}
+
+/** After a tone or repetition offer is dismissed, skip those offers for this many questions. */
+const OFFER_SNOOZE = 2
 
 function handoffTurns(turns: ChatTurn[]): HandoffTurn[] {
     return turns.map((turn) => {
@@ -128,6 +177,12 @@ export function ChatView() {
     const [escalation, setEscalation] = useState<{ channel: EscalationChannel; turnId: string } | null>(null)
     const [dismissedTurnId, setDismissedTurnId] = useState<string | null>(null)
     const [contactTurnId, setContactTurnId] = useState<string | null>(null)
+    // Finished-answer count when a tone or repetition offer was last dismissed.
+    const [offerSnoozedAt, setOfferSnoozedAt] = useState<number | null>(null)
+    const [offers, setOffers] = useState<EscalationReason[]>([])
+    const [feedback, setFeedback] = useState<FeedbackEntry[]>([])
+    const [feedbackOpen, setFeedbackOpen] = useState(false)
+    const offeredRef = useRef(new Set<string>())
     const outcomeRef = useRef<{ sessionId: string; record: Omit<SessionRecord, "updatedAt"> | null }>({ sessionId, record: null })
 
     // A stored voice that the selected speech model no longer offers falls back to its first voice.
@@ -145,13 +200,14 @@ export function ChatView() {
         setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch(turn) } : turn)))
     }
 
-    async function send(question: string, voiceInput?: VoiceInput, recordedAt?: number, recordedTask?: ReturnType<typeof taskResult.begin>) {
+    async function send(question: string, voiceInput?: VoiceInput, recordedAt?: number, recordedTask?: ReturnType<typeof taskResult.begin>, retry?: SwitchRetry) {
         const text = question.trim()
-        const selected = getReasoningModel(model)
+        const selected = getReasoningModel(retry?.model ?? model)
         if (!text || busy || (transcribing && !recordedTask) || !selected) return
         // A new question replaces the reply that is still being spoken.
         stopSpeech()
-        const history: ChatTurnPayload[] = turns
+        // A retry leaves out the answer that missed, so the new model starts fresh on the question.
+        const history: ChatTurnPayload[] = (retry ? turns.slice(0, -1) : turns)
             .filter((turn) => turn.status === "done" && turn.text)
             .flatMap((turn) => [
                 { role: "user" as const, content: turn.question },
@@ -159,10 +215,23 @@ export function ChatView() {
             ])
         const id = newId()
         const task = recordedTask ?? taskResult.begin("chat", selected.id)
+        // Read the question's tone alongside the answer. Most questions have no cue and cost nothing.
+        // A switch retry repeats the question on purpose, so it is not read for tone.
+        const previous = turns.map((turn) => turn.question).slice(-2)
+        const voiceText = !!voiceInput
+        const cues = retry ? null : scanTone(text, { previous, voice: voiceText })
+        const askedForPerson = !!cues?.personRequest
+        if (cues && !askedForPerson && hasToneCues(cues)) {
+            void checkTone({ text, previous, voice: voiceText }).then((check) => {
+                if (check?.action === "escalate" && check.reason) updateTurn(id, () => ({ tone: check.reason }))
+                else if (check?.action === "apologize") updateTurn(id, () => ({ mildFrustration: true }))
+            })
+        }
         if (!startedAt) setStartedAt(new Date().toISOString())
         setTurns((current) => [
             ...current,
-            { id, question: text, voice: voiceInput, recordedAt, model: selected.id, provider: selected.provider, label: selected.label, retrieval: null, text: "", status: "pending" },
+            { id, question: text, voice: voiceInput, recordedAt, model: selected.id, provider: selected.provider, label: selected.label, retrieval: null, text: "", status: "pending", tone: askedForPerson ? "asked_for_person" : null,
+              rephrased: !!cues?.rephrase, ...(retry && { switchedFrom: { model: retry.from, reason: retry.reason, at: new Date().toISOString() } }) },
         ])
         setInput("")
         setBusy(true)
@@ -191,7 +260,15 @@ export function ChatView() {
                         completed = true
                         updateTurn(id, () => ({ status: "done", metrics: event.metrics }))
                         recordAnswer(
-                            { surface: "chat", question: text, documents: (retrieval as RetrievalPayload | null)?.documents ?? [], judge: storedJudge() },
+                            {
+                                surface: "chat",
+                                question: text,
+                                documents: (retrieval as RetrievalPayload | null)?.documents ?? [],
+                                judge: storedJudge(),
+                                onGrade: (state) => {
+                                    if (state.status === "done") updateTurn(id, () => ({ verdict: state.grade.verdict, docsCoverQuestion: state.grade.docsCoverQuestion }))
+                                },
+                            },
                             {
                                 kind: "text",
                                 model: selected.id,
@@ -254,10 +331,31 @@ export function ChatView() {
     const signals = finished.map(toSignal)
     const latestTurn = turns.at(-1)
     const latestAnswer = finished.at(-1)
+    const snoozed = offerSnoozedAt !== null && finished.length <= offerSnoozedAt + OFFER_SNOOZE
     const reasons =
         !busy && latestTurn && latestAnswer?.id === latestTurn.id
-            ? escalationReasons({ turns: signals, rating: rating?.value ?? null, ratedAtTurn: rating?.atTurn ?? null })
+            ? escalationReasons({ turns: signals, rating: rating?.value ?? null, ratedAtTurn: rating?.atTurn ?? null }).filter(
+                  (reason) => !(snoozed && SNOOZABLE_REASONS.includes(reason)),
+              )
             : []
+    // Lead with another model for a weak answer; a switch that did not help goes to a person.
+    const switchReason = offersModelSwitch(reasons, signals.at(-1)) ? reasons.find((reason) => SWITCH_REASONS.includes(reason)) : undefined
+    const switchTarget =
+        switchReason && latestTurn
+            ? suggestSwitch(latestTurn.model, REASONING_MODELS, {
+                  // Models already switched away from, and any that this Gateway plan refused or could not serve.
+                  exclude: turns.flatMap((turn) => [
+                      ...(turn.switchedFrom ? [turn.switchedFrom.model] : []),
+                      ...(turn.error?.code === "plan_restricted" || turn.error?.code === "model_unavailable" ? [turn.model] : []),
+                  ]),
+                  rates: resolvedRates(summarizeByModel(evalHistory.read()), "chat", "text"),
+              })
+            : null
+    const switches: ModelSwitch[] = turns.flatMap((turn) =>
+        turn.switchedFrom
+            ? [{ at: turn.switchedFrom.at, from: turn.switchedFrom.model, to: turn.model, reason: turn.switchedFrom.reason, helped: switchHelped(turn) }]
+            : [],
+    )
     const showEscalation =
         !!latestTurn &&
         !busy &&
@@ -276,6 +374,9 @@ export function ChatView() {
               rating: rating?.value ?? null,
               escalation: escalation?.channel ?? null,
               outcome: sessionOutcome({ turns: signals, rating: rating?.value ?? null, escalated: !!escalation }),
+              offers,
+              feedback,
+              switches,
           }
         : null
     const recordJson = record ? JSON.stringify(record) : ""
@@ -297,12 +398,47 @@ export function ChatView() {
         return () => window.removeEventListener("pagehide", onPageHide)
     }, [])
 
+    // Report each automatic handoff offer once per answer and reason; with escalation events this gives an acceptance rate per reason.
+    const offerKey = showEscalation && latestTurn && reasons.length && dismissedTurnId !== latestTurn.id ? `${latestTurn.id}:${reasons.join(",")}` : ""
+    useEffect(() => {
+        if (!offerKey) return
+        const [turnId, list] = offerKey.split(":")
+        for (const reason of list.split(",") as EscalationReason[]) {
+            const key = `${turnId}:${reason}`
+            if (offeredRef.current.has(key)) continue
+            offeredRef.current.add(key)
+            recordOffer(reason)
+        }
+    }, [offerKey])
+
+    // Report each "Try another model" offer once per answer.
+    const switchOfferKey = showEscalation && latestTurn && switchTarget && switchReason && dismissedTurnId !== latestTurn.id && contactTurnId !== latestTurn.id ? `${latestTurn.id}:${switchReason}` : ""
+    useEffect(() => {
+        if (!switchOfferKey || offeredRef.current.has(`switch:${switchOfferKey}`)) return
+        offeredRef.current.add(`switch:${switchOfferKey}`)
+        report("switch_offer", switchOfferKey.split(":")[1])
+    }, [switchOfferKey])
+
+    /** Ask the latest question again with the suggested model, and keep that model for what follows. */
+    function trySwitch() {
+        // send() ignores a question while another answer or a transcription is running.
+        if (!latestTurn || !switchTarget || !switchReason || busy || transcribing) return
+        sendOutcomeEvent({ sessionId, surface: "chat", event: "model_switch", value: switchTarget.id, model: latestTurn.model, questions: turns.length })
+        setModel(switchTarget.id)
+        void send(latestTurn.question, undefined, undefined, undefined, { model: switchTarget.id, from: latestTurn.model, reason: switchReason })
+    }
+
+    function recordOffer(reason: EscalationReason) {
+        setOffers((current) => (current.includes(reason) ? current : [...current, reason]))
+        report("escalation_offer", reason)
+    }
+
     function reportOutcome(current: Omit<SessionRecord, "updatedAt"> | null) {
         if (!current) return
         sendOutcomeEvent({ sessionId: current.id, surface: "chat", event: "outcome", value: current.outcome, model: current.model, questions: current.questions })
     }
 
-    function report(event: "rating" | "answer_feedback" | "escalation", value: string) {
+    function report(event: "rating" | "answer_feedback" | "escalation" | "escalation_offer" | "feedback" | "switch_offer", value: string) {
         sendOutcomeEvent({ sessionId, surface: "chat", event, value, model: record?.model ?? null, questions: turns.length })
     }
 
@@ -335,6 +471,11 @@ export function ChatView() {
         setEscalation(null)
         setDismissedTurnId(null)
         setContactTurnId(null)
+        setOfferSnoozedAt(null)
+        setOffers([])
+        setFeedback([])
+        setFeedbackOpen(false)
+        offeredRef.current = new Set()
     }
 
     return (
@@ -415,6 +556,11 @@ export function ChatView() {
                             <React.Fragment key={turn.id}>
                                 <div className="user-turn">
                                     <div className="user-bubble">{turn.question}</div>
+                                    {turn.switchedFrom && (
+                                        <span className="voice-line">
+                                            Asked again with {turn.label} after {getReasoningModel(turn.switchedFrom.model)?.label ?? turn.switchedFrom.model}
+                                        </span>
+                                    )}
                                     {turn.voice && (
                                         <span className="voice-line">
                                             Transcribed by {getTranscriptionModel(turn.voice.model)?.label ?? turn.voice.model} in {formatMs(turn.voice.latencyMs)}
@@ -466,7 +612,10 @@ export function ChatView() {
                                         onDismiss={() => {
                                             setDismissedTurnId(turn.id)
                                             setContactTurnId(null)
+                                            if (reasons.some((reason) => SNOOZABLE_REASONS.includes(reason))) setOfferSnoozedAt(finished.length)
                                         }}
+                                        // An explicit "Talk to a person" opens a person-first card.
+                                        switchTo={switchTarget && escalation?.turnId !== turn.id && contactTurnId !== turn.id ? { label: switchTarget.label, onSwitch: trySwitch, disabled: transcribing } : null}
                                     />
                                 )}
                             </React.Fragment>
@@ -520,6 +669,7 @@ export function ChatView() {
                                     hideWhenRated
                                     onRate={rate}
                                     onContact={latestTurn && !busy ? () => setContactTurnId(latestTurn.id) : undefined}
+                                    onTellMore={() => setFeedbackOpen(true)}
                                 />
                             ) : (
                                 <span />
@@ -533,6 +683,22 @@ export function ChatView() {
                     )}
                 </form>
             </section>
+            {feedbackOpen && rating && (
+                <FeedbackDialog
+                    sessionId={sessionId}
+                    surface="chat"
+                    rating={rating.value}
+                    recentQuestions={turns.map((turn) => turn.question).slice(-3)}
+                    turns={handoffTurns(finished)}
+                    onResult={(result, text) => {
+                        report("feedback", result.action)
+                        if (result.action === "escalate") recordOffer(result.reason === "asked_for_person" ? "asked_for_person" : "feedback_frustration")
+                        setFeedback((current) => [...current, { at: new Date().toISOString(), rating: rating.value, text, action: result.action, tone: result.tone }])
+                    }}
+                    onEscalate={escalate}
+                    onClose={() => setFeedbackOpen(false)}
+                />
+            )}
         </div>
     )
 }

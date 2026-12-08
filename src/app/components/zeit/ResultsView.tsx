@@ -4,7 +4,8 @@ import React from "react"
 import { formatCost, formatMs } from "@/app/lib/client/zeit"
 import { downloadCsv, evalHistory, sessionHistory, useStoredList } from "@/app/lib/client/history"
 import { summarizeByModel, type EvalRecord, type ModelSummary } from "@/app/lib/evaluation"
-import { OUTCOME_LABELS, type OutcomeSurface, type SessionOutcome } from "@/app/lib/outcomes"
+import { REALTIME_MODELS, REASONING_MODELS } from "@/app/lib/models"
+import { ESCALATION_REASONS, OUTCOME_LABELS, SESSION_RATINGS, SWITCH_REASONS, TONE_ACTIONS, type EscalationReason, type OutcomeSurface, type SessionOutcome, type ToneAction } from "@/app/lib/outcomes"
 import { OutcomeBars, QualityBars, QualityScatter, type OutcomeRow } from "./EvalCharts"
 import { InfoTip } from "./InfoTip"
 
@@ -14,6 +15,28 @@ const OUTCOME_RULES: Record<SessionOutcome, string> = {
     escalated: "The user chose to talk to a person or send an email. Escalation outranks any rating or feedback.",
     unresolved: "Rated bad; or, with no rating, the latest answer was marked not helpful, or looked unanswered (failed, empty, no docs retrieved, or said the docs do not cover it) and was not marked helpful.",
     open: "No rating, escalation, or helpful mark yet. Live voice sessions count only ratings and escalations, so an unrated live voice session stays here.",
+}
+
+const REASON_LABELS: Record<EscalationReason, { label: string; info: string }> = {
+    asked_for_person: { label: "Asked for a person", info: "The user asked for a human, in a question or in feedback." },
+    unknown_answer: { label: "Docs didn’t cover it", info: "The answer said the docs do not cover the question, failed, or found no docs." },
+    not_helpful: { label: "Marked not helpful", info: "The user clicked No on “Did this answer your question?”." },
+    frustration: { label: "Frustrated (conversation)", info: "The tone model read a question as frustrated, or, when it was unavailable, the wording and emphasis did." },
+    bad_rating: { label: "Rated Bad", info: "The user rated the session Bad." },
+    repeated_questions: { label: "Unresolved streak", info: "Every 3rd question in a row with no helpful answer or good rating." },
+    feedback_frustration: { label: "Frustrated (feedback)", info: "“Tell us more” feedback read as frustrated." },
+    wrong_answer: { label: "Graded wrong", info: "Live grading marked the answer incorrect or partly correct although the docs cover the question." },
+    rephrased: { label: "Asked again", info: "The question repeated one of the previous two, so the earlier answer likely missed." },
+    mild_frustration: { label: "Mildly frustrated", info: "The tone model read mild frustration: worth another model before a person." },
+}
+
+const modelLabel = (id: string) => [...REASONING_MODELS, ...REALTIME_MODELS].find((model) => model.id === id)?.label ?? id
+
+const ACTION_LABELS: Record<ToneAction, string> = {
+    escalate: "Offered a person",
+    apologize: "Apologized",
+    thank_warmly: "Warm thanks",
+    thank: "Thanks",
 }
 
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`)
@@ -126,6 +149,44 @@ export function ResultsView() {
         outcomeRows.set(key, row)
     }
     const outcomeList = [...outcomeRows.values()].sort((a, b) => b.counts.resolved / sum(b.counts) - a.counts.resolved / sum(a.counts))
+
+    // Handoff offers by reason, and how often a session with that offer ended with the user reaching out.
+    const offerRows = ESCALATION_REASONS.map((reason) => {
+        const offered = sessions.filter((session) => session.offers?.includes(reason))
+        const escalated = offered.filter((session) => session.escalation).length
+        const switchable = SWITCH_REASONS.includes(reason)
+        const switched = offered.filter((session) => session.switches?.some((entry) => entry.reason === reason)).length
+        return {
+            reason,
+            offered: offered.length,
+            escalated,
+            rate: offered.length ? escalated / offered.length : null,
+            switched,
+            switchRate: switchable && offered.length ? switched / offered.length : null,
+        }
+    }).filter((row) => row.offered > 0)
+    // Switches taken, by model pair: did the new model help, and did the user still need a person?
+    const switchPairs = new Map<string, { from: string; to: string; count: number; helped: number; missed: number; escalated: number }>()
+    for (const session of sessions) {
+        for (const entry of session.switches ?? []) {
+            const key = `${entry.from}→${entry.to}`
+            const row = switchPairs.get(key) ?? { from: entry.from, to: entry.to, count: 0, helped: 0, missed: 0, escalated: 0 }
+            row.count += 1
+            if (entry.helped === true) row.helped += 1
+            if (entry.helped === false) row.missed += 1
+            if (session.escalation) row.escalated += 1
+            switchPairs.set(key, row)
+        }
+    }
+    const switchRows = [...switchPairs.values()].sort((a, b) => b.count - a.count)
+    const feedbackEntries = sessions
+        .flatMap((session) => (session.feedback ?? []).map((entry) => ({ ...entry, sessionId: session.id, surface: session.surface })))
+        .sort((a, b) => b.at.localeCompare(a.at))
+    const feedbackGrid = SESSION_RATINGS.map(({ id, label }) => ({
+        id,
+        label,
+        counts: Object.fromEntries(TONE_ACTIONS.map((action) => [action, feedbackEntries.filter((entry) => entry.rating === id && entry.action === action).length])) as Record<ToneAction, number>,
+    }))
 
     return (
         <div className="compare-scroll">
@@ -417,7 +478,17 @@ export function ResultsView() {
                                 type="button"
                                 className="btn btn-soft !min-h-0 !py-1 text-xs"
                                 disabled={!sessions.length}
-                                onClick={() => downloadCsv("zeit-session-outcomes.csv", sessions.map((session) => ({ ...session })))}
+                                onClick={() =>
+                                    downloadCsv(
+                                        "zeit-session-outcomes.csv",
+                                        sessions.map(({ feedback, offers, switches, ...session }) => ({
+                                            ...session,
+                                            offers: (offers ?? []).join(" "),
+                                            feedback: feedback?.length ?? 0,
+                                            switches: (switches ?? []).map((entry) => `${entry.from}>${entry.to}`).join(" "),
+                                        })),
+                                    )
+                                }
                             >
                                 Export CSV
                             </button>
@@ -520,6 +591,196 @@ export function ResultsView() {
                                 the last answer was unhelpful or could not be answered. No signal: the user gave no feedback. Sessions are attributed to the model that gave the last answer.
                             </p>
                         </>
+                    )}
+                </section>
+
+                <section className="card-solid p-3" aria-labelledby="results-handoff-title">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <h2 id="results-handoff-title" className="section-title">
+                            Handoff offers and feedback
+                            <InfoTip label="Handoff offers and feedback">
+                                <p>
+                                    Why users were offered a person or another model, how often they took it, and how “Tell us more” feedback read. From the same sessions as
+                                    Session outcomes, kept in this browser.
+                                </p>
+                                <p>
+                                    The server logs each offer, switch and feedback reply as <code>zeit.outcome</code> events (<code>escalation_offer</code>,{" "}
+                                    <code>switch_offer</code>, <code>model_switch</code>, <code>feedback</code>) and
+                                    each feedback’s tone as a <code>zeit.feedback</code> span. Feedback text stays in this browser unless content capture is on.
+                                </p>
+                            </InfoTip>
+                        </h2>
+                        <button
+                            type="button"
+                            className="btn btn-soft !min-h-0 !py-1 text-xs"
+                            disabled={!feedbackEntries.length}
+                            onClick={() =>
+                                downloadCsv(
+                                    "zeit-feedback.csv",
+                                    feedbackEntries.map((entry) => ({
+                                        at: entry.at,
+                                        sessionId: entry.sessionId,
+                                        surface: entry.surface,
+                                        rating: entry.rating,
+                                        reply: entry.action,
+                                        sentiment: entry.tone?.sentiment ?? null,
+                                        frustration: entry.tone?.frustration ?? null,
+                                        profanity: entry.tone?.profanity ?? null,
+                                        sarcasm: entry.tone?.sarcasm ?? null,
+                                        text: entry.text,
+                                    })),
+                                )
+                            }
+                        >
+                            Export feedback CSV
+                        </button>
+                    </div>
+                    {!offerRows.length && !feedbackEntries.length ? (
+                        <p className="notice">No handoff offers or feedback in this range yet. Rate a session and choose “Tell us more”, or ask for a person in Chat.</p>
+                    ) : (
+                        <div className="grid gap-3 lg:grid-cols-2">
+                            <div className="overflow-x-auto">
+                                <table className="summary-table">
+                                    <caption className="sr-only">Handoff offers by reason</caption>
+                                    <thead>
+                                        <tr>
+                                            <th>Offer reason</th>
+                                            <th>
+                                                Sessions
+                                                <InfoTip label="Sessions offered">Sessions in range where this offer was shown at least once.</InfoTip>
+                                            </th>
+                                            <th>
+                                                Took it
+                                                <InfoTip label="Took it">
+                                                    Share of those sessions where the user chose to talk to a person or send an email. A low share for a reason means that trigger may be
+                                                    too eager.
+                                                </InfoTip>
+                                            </th>
+                                            <th>
+                                                Switched
+                                                <InfoTip label="Switched">
+                                                    Share of those sessions where the user tried another model for this reason. Only weak-answer reasons offer a switch; the rest go straight
+                                                    to a person.
+                                                </InfoTip>
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {offerRows.map((row) => (
+                                            <tr key={row.reason}>
+                                                <td>
+                                                    {REASON_LABELS[row.reason].label}
+                                                    <InfoTip label={REASON_LABELS[row.reason].label}>{REASON_LABELS[row.reason].info}</InfoTip>
+                                                </td>
+                                                <td>{row.offered}</td>
+                                                <td>
+                                                    {percent(row.rate)} <span className="text-[var(--text-tertiary)]">({row.escalated})</span>
+                                                </td>
+                                                <td>
+                                                    {row.switchRate === null ? (
+                                                        "—"
+                                                    ) : (
+                                                        <>
+                                                            {percent(row.switchRate)} <span className="text-[var(--text-tertiary)]">({row.switched})</span>
+                                                        </>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="summary-table">
+                                    <caption className="sr-only">Feedback replies by session rating</caption>
+                                    <thead>
+                                        <tr>
+                                            <th>
+                                                Rating
+                                                <InfoTip label="Feedback by rating">
+                                                    “Tell us more” replies by the session rating they followed. Mismatches, such as a warm thanks after Bad, point to mis-clicks or a tone the
+                                                    model misread.
+                                                </InfoTip>
+                                            </th>
+                                            {TONE_ACTIONS.map((action) => (
+                                                <th key={action}>{ACTION_LABELS[action]}</th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {feedbackGrid.map((row) => (
+                                            <tr key={row.id}>
+                                                <td>{row.label}</td>
+                                                {TONE_ACTIONS.map((action) => (
+                                                    <td key={action}>{row.counts[action]}</td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {switchRows.length > 0 && (
+                                <div className="overflow-x-auto lg:col-span-2">
+                                    <table className="summary-table">
+                                        <caption className="sr-only">Model switches by model pair</caption>
+                                        <thead>
+                                            <tr>
+                                                <th>
+                                                    Switch
+                                                    <InfoTip label="Model switches">
+                                                        Switches users took from a “Try another model” offer. Chat asks the same question again with the new model; live voice hands the
+                                                        question over.
+                                                    </InfoTip>
+                                                </th>
+                                                <th>Switches</th>
+                                                <th>
+                                                    Helped
+                                                    <InfoTip label="Helped">
+                                                        The new answer was marked helpful or graded correct. Didn’t help: marked not helpful, graded wrong, or unanswered. Voice switches
+                                                        stay unknown.
+                                                    </InfoTip>
+                                                </th>
+                                                <th>Didn’t help</th>
+                                                <th>
+                                                    Then a person
+                                                    <InfoTip label="Then a person">Switches in sessions where the user later talked to a person or sent an email.</InfoTip>
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {switchRows.map((row) => (
+                                                <tr key={`${row.from}→${row.to}`}>
+                                                    <td>
+                                                        {modelLabel(row.from)} → {modelLabel(row.to)}
+                                                    </td>
+                                                    <td>{row.count}</td>
+                                                    <td>{row.helped}</td>
+                                                    <td>{row.missed}</td>
+                                                    <td>{row.escalated}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                            {feedbackEntries.length > 0 && (
+                                <div className="lg:col-span-2">
+                                    <h3 className="text-sm font-semibold">Latest feedback</h3>
+                                    <ul className="mt-2 grid gap-2">
+                                        {feedbackEntries.slice(0, 10).map((entry) => (
+                                            <li key={`${entry.sessionId}:${entry.at}`} className="notice">
+                                                <p className="text-xs">
+                                                    {questionTime.format(new Date(entry.at))} · {entry.surface === "realtime" ? "Live voice" : "Chat"} · Rated {entry.rating} ·{" "}
+                                                    {ACTION_LABELS[entry.action]}
+                                                    {entry.tone && ` · ${entry.tone.sentiment}, frustration ${entry.tone.frustration}${entry.tone.sarcasm ? ", sarcastic" : ""}`}
+                                                </p>
+                                                <p className="mt-1 whitespace-pre-wrap break-words text-[var(--ds-gray-1000)]">{entry.text}</p>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+                        </div>
                     )}
                 </section>
             </div>
