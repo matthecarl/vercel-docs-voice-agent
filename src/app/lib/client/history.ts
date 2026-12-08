@@ -24,6 +24,18 @@ export interface SessionRecord {
     offers?: EscalationReason[]
     /** "Tell us more" messages, oldest first. Kept only in this browser. */
     feedback?: FeedbackEntry[]
+    /** Model switches the user took from a handoff offer, oldest first. */
+    switches?: ModelSwitch[]
+}
+
+export interface ModelSwitch {
+    at: string
+    /** Model ids: reasoning model ids in Chat, voice profile ids in Realtime. */
+    from: string
+    to: string
+    reason: EscalationReason
+    /** Whether the new model's answer helped: feedback or a grade. Null until known (always null in voice). */
+    helped: boolean | null
 }
 
 export interface FeedbackEntry {

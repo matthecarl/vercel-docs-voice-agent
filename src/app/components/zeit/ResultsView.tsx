@@ -4,7 +4,8 @@ import React from "react"
 import { formatCost, formatMs } from "@/app/lib/client/zeit"
 import { downloadCsv, evalHistory, sessionHistory, useStoredList } from "@/app/lib/client/history"
 import { summarizeByModel, type EvalRecord, type ModelSummary } from "@/app/lib/evaluation"
-import { ESCALATION_REASONS, OUTCOME_LABELS, SESSION_RATINGS, TONE_ACTIONS, type EscalationReason, type OutcomeSurface, type SessionOutcome, type ToneAction } from "@/app/lib/outcomes"
+import { REALTIME_MODELS, REASONING_MODELS } from "@/app/lib/models"
+import { ESCALATION_REASONS, OUTCOME_LABELS, SESSION_RATINGS, SWITCH_REASONS, TONE_ACTIONS, type EscalationReason, type OutcomeSurface, type SessionOutcome, type ToneAction } from "@/app/lib/outcomes"
 import { OutcomeBars, QualityBars, QualityScatter, type OutcomeRow } from "./EvalCharts"
 import { InfoTip } from "./InfoTip"
 
@@ -24,7 +25,12 @@ const REASON_LABELS: Record<EscalationReason, { label: string; info: string }> =
     bad_rating: { label: "Rated Bad", info: "The user rated the session Bad." },
     repeated_questions: { label: "Unresolved streak", info: "Every 3rd question in a row with no helpful answer or good rating." },
     feedback_frustration: { label: "Frustrated (feedback)", info: "“Tell us more” feedback read as frustrated." },
+    wrong_answer: { label: "Graded wrong", info: "Live grading marked the answer incorrect or partly correct although the docs cover the question." },
+    rephrased: { label: "Asked again", info: "The question repeated one of the previous two, so the earlier answer likely missed." },
+    mild_frustration: { label: "Mildly frustrated", info: "The tone model read mild frustration: worth another model before a person." },
 }
+
+const modelLabel = (id: string) => [...REASONING_MODELS, ...REALTIME_MODELS].find((model) => model.id === id)?.label ?? id
 
 const ACTION_LABELS: Record<ToneAction, string> = {
     escalate: "Offered a person",
@@ -148,8 +154,31 @@ export function ResultsView() {
     const offerRows = ESCALATION_REASONS.map((reason) => {
         const offered = sessions.filter((session) => session.offers?.includes(reason))
         const escalated = offered.filter((session) => session.escalation).length
-        return { reason, offered: offered.length, escalated, rate: offered.length ? escalated / offered.length : null }
+        const switchable = SWITCH_REASONS.includes(reason)
+        const switched = offered.filter((session) => session.switches?.some((entry) => entry.reason === reason)).length
+        return {
+            reason,
+            offered: offered.length,
+            escalated,
+            rate: offered.length ? escalated / offered.length : null,
+            switched,
+            switchRate: switchable && offered.length ? switched / offered.length : null,
+        }
     }).filter((row) => row.offered > 0)
+    // Switches taken, by model pair: did the new model help, and did the user still need a person?
+    const switchPairs = new Map<string, { from: string; to: string; count: number; helped: number; missed: number; escalated: number }>()
+    for (const session of sessions) {
+        for (const entry of session.switches ?? []) {
+            const key = `${entry.from}→${entry.to}`
+            const row = switchPairs.get(key) ?? { from: entry.from, to: entry.to, count: 0, helped: 0, missed: 0, escalated: 0 }
+            row.count += 1
+            if (entry.helped === true) row.helped += 1
+            if (entry.helped === false) row.missed += 1
+            if (session.escalation) row.escalated += 1
+            switchPairs.set(key, row)
+        }
+    }
+    const switchRows = [...switchPairs.values()].sort((a, b) => b.count - a.count)
     const feedbackEntries = sessions
         .flatMap((session) => (session.feedback ?? []).map((entry) => ({ ...entry, sessionId: session.id, surface: session.surface })))
         .sort((a, b) => b.at.localeCompare(a.at))
@@ -452,7 +481,12 @@ export function ResultsView() {
                                 onClick={() =>
                                     downloadCsv(
                                         "zeit-session-outcomes.csv",
-                                        sessions.map(({ feedback, offers, ...session }) => ({ ...session, offers: (offers ?? []).join(" "), feedback: feedback?.length ?? 0 })),
+                                        sessions.map(({ feedback, offers, switches, ...session }) => ({
+                                            ...session,
+                                            offers: (offers ?? []).join(" "),
+                                            feedback: feedback?.length ?? 0,
+                                            switches: (switches ?? []).map((entry) => `${entry.from}>${entry.to}`).join(" "),
+                                        })),
                                     )
                                 }
                             >
@@ -566,11 +600,12 @@ export function ResultsView() {
                             Handoff offers and feedback
                             <InfoTip label="Handoff offers and feedback">
                                 <p>
-                                    Why users were offered a person, how often they took it, and how “Tell us more” feedback read. From the same sessions as Session outcomes, kept in
-                                    this browser.
+                                    Why users were offered a person or another model, how often they took it, and how “Tell us more” feedback read. From the same sessions as
+                                    Session outcomes, kept in this browser.
                                 </p>
                                 <p>
-                                    The server logs each offer and feedback reply as <code>zeit.outcome</code> events (<code>escalation_offer</code>, <code>feedback</code>) and
+                                    The server logs each offer, switch and feedback reply as <code>zeit.outcome</code> events (<code>escalation_offer</code>,{" "}
+                                    <code>switch_offer</code>, <code>model_switch</code>, <code>feedback</code>) and
                                     each feedback’s tone as a <code>zeit.feedback</code> span. Feedback text stays in this browser unless content capture is on.
                                 </p>
                             </InfoTip>
@@ -621,6 +656,13 @@ export function ResultsView() {
                                                     too eager.
                                                 </InfoTip>
                                             </th>
+                                            <th>
+                                                Switched
+                                                <InfoTip label="Switched">
+                                                    Share of those sessions where the user tried another model for this reason. Only weak-answer reasons offer a switch; the rest go straight
+                                                    to a person.
+                                                </InfoTip>
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -633,6 +675,15 @@ export function ResultsView() {
                                                 <td>{row.offered}</td>
                                                 <td>
                                                     {percent(row.rate)} <span className="text-[var(--text-tertiary)]">({row.escalated})</span>
+                                                </td>
+                                                <td>
+                                                    {row.switchRate === null ? (
+                                                        "—"
+                                                    ) : (
+                                                        <>
+                                                            {percent(row.switchRate)} <span className="text-[var(--text-tertiary)]">({row.switched})</span>
+                                                        </>
+                                                    )}
                                                 </td>
                                             </tr>
                                         ))}
@@ -668,6 +719,50 @@ export function ResultsView() {
                                     </tbody>
                                 </table>
                             </div>
+                            {switchRows.length > 0 && (
+                                <div className="overflow-x-auto lg:col-span-2">
+                                    <table className="summary-table">
+                                        <caption className="sr-only">Model switches by model pair</caption>
+                                        <thead>
+                                            <tr>
+                                                <th>
+                                                    Switch
+                                                    <InfoTip label="Model switches">
+                                                        Switches users took from a “Try another model” offer. Chat asks the same question again with the new model; live voice hands the
+                                                        question over.
+                                                    </InfoTip>
+                                                </th>
+                                                <th>Switches</th>
+                                                <th>
+                                                    Helped
+                                                    <InfoTip label="Helped">
+                                                        The new answer was marked helpful or graded correct. Didn’t help: marked not helpful, graded wrong, or unanswered. Voice switches
+                                                        stay unknown.
+                                                    </InfoTip>
+                                                </th>
+                                                <th>Didn’t help</th>
+                                                <th>
+                                                    Then a person
+                                                    <InfoTip label="Then a person">Switches in sessions where the user later talked to a person or sent an email.</InfoTip>
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {switchRows.map((row) => (
+                                                <tr key={`${row.from}→${row.to}`}>
+                                                    <td>
+                                                        {modelLabel(row.from)} → {modelLabel(row.to)}
+                                                    </td>
+                                                    <td>{row.count}</td>
+                                                    <td>{row.helped}</td>
+                                                    <td>{row.missed}</td>
+                                                    <td>{row.escalated}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
                             {feedbackEntries.length > 0 && (
                                 <div className="lg:col-span-2">
                                     <h3 className="text-sm font-semibold">Latest feedback</h3>

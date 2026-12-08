@@ -103,9 +103,23 @@ const REASON_COPY: Record<EscalationReason, string> = {
     bad_rating: "Sorry this session hasn’t gone well.",
     repeated_questions: "It looks like your question still isn’t resolved.",
     feedback_frustration: "Sorry this has been frustrating.",
+    wrong_answer: "That answer may not be right.",
+    rephrased: "It looks like that answer missed what you asked.",
+    mild_frustration: "Sorry that wasn’t what you needed.",
 }
 
-const REASON_ORDER: EscalationReason[] = ["asked_for_person", "unknown_answer", "frustration", "not_helpful", "bad_rating", "repeated_questions", "feedback_frustration"]
+const REASON_ORDER: EscalationReason[] = [
+    "asked_for_person",
+    "unknown_answer",
+    "frustration",
+    "not_helpful",
+    "bad_rating",
+    "repeated_questions",
+    "feedback_frustration",
+    "wrong_answer",
+    "mild_frustration",
+    "rephrased",
+]
 
 /** Copies the conversation for support. mailto: alone fails silently when no mail app is set up, so the message is always copied too. */
 function useSupportCopy(turns: HandoffTurn[]) {
@@ -151,17 +165,21 @@ function EscalationActions({
     turns,
     onEscalate,
     copy,
+    lead,
     children,
 }: {
     turns: HandoffTurn[]
     onEscalate: (channel: EscalationChannel) => void
     copy: () => Promise<void>
+    /** A primary action before the person and email actions, which then step down to secondary. */
+    lead?: React.ReactNode
     children?: React.ReactNode
 }) {
     const support = supportLinks()
     return (
         <div className="escalation-actions">
-            <a className="btn btn-primary" href={support.phone ? `tel:${support.phone.replace(/[^+0-9]/g, "")}` : support.personUrl} target={support.phone ? undefined : "_blank"} rel="noopener noreferrer" onClick={() => onEscalate("person")}>
+            {lead}
+            <a className={`btn ${lead ? "btn-soft" : "btn-primary"}`} href={support.phone ? `tel:${support.phone.replace(/[^+0-9]/g, "")}` : support.personUrl} target={support.phone ? undefined : "_blank"} rel="noopener noreferrer" onClick={() => onEscalate("person")}>
                 {support.phone ? `Call ${support.phone}` : "Talk to a person"}
             </a>
             {support.email ? (
@@ -196,19 +214,25 @@ function EscalationActions({
     )
 }
 
-/** Offer a human handoff: a person (support page or phone) or an email that carries the conversation. */
+/**
+ * Offer a human handoff: a person (support page or phone) or an email that
+ * carries the conversation. With switchTo, another model leads and the person
+ * stays one click away.
+ */
 export function EscalationCard({
     reasons,
     turns,
     escalated,
     onEscalate,
     onDismiss,
+    switchTo,
 }: {
     reasons: EscalationReason[]
     turns: HandoffTurn[]
     escalated: EscalationChannel | null
     onEscalate: (channel: EscalationChannel) => void
     onDismiss: () => void
+    switchTo?: { label: string; onSwitch: () => void } | null
 }) {
     const support = supportLinks()
     const reason = REASON_ORDER.find((candidate) => reasons.includes(candidate))
@@ -222,14 +246,27 @@ export function EscalationCard({
         )
     }
     return (
-        <aside className="escalation-card" role="region" aria-label="Get help from a person">
+        <aside className="escalation-card" role="region" aria-label={switchTo ? "Try another model or get help from a person" : "Get help from a person"}>
             <p className="escalation-title">{reason ? REASON_COPY[reason] : "Need more help?"}</p>
             <p className="escalation-text">
-                {support.email
-                    ? "Would you like to talk to a person, or send an email with this conversation?"
-                    : "Would you like to talk to a person, or copy this conversation to send to support?"}
+                {switchTo
+                    ? `${switchTo.label} reads the same Vercel docs and might answer this better. You can also talk to a person.`
+                    : support.email
+                      ? "Would you like to talk to a person, or send an email with this conversation?"
+                      : "Would you like to talk to a person, or copy this conversation to send to support?"}
             </p>
-            <EscalationActions turns={turns} onEscalate={onEscalate} copy={copy}>
+            <EscalationActions
+                turns={turns}
+                onEscalate={onEscalate}
+                copy={copy}
+                lead={
+                    switchTo && (
+                        <button type="button" className="btn btn-primary" onClick={switchTo.onSwitch}>
+                            Try {switchTo.label}
+                        </button>
+                    )
+                }
+            >
                 <button type="button" className="btn btn-ghost" onClick={onDismiss}>
                     Keep chatting
                 </button>

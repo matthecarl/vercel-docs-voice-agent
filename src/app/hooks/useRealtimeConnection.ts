@@ -192,6 +192,16 @@ export function useRealtimeConnection({
         queueVoiceSwitch(() => setSelectedAgentName(agent))
     }
 
+    /** Switch models from the app (a "Try another model" offer) and carry the caller's question, as a voice handoff does. */
+    function handoffVoiceAgent(agent: string, context: VoiceHandoffContext) {
+        if (agent === selectedAgentName || !selectedAgentConfigSet.some((candidate) => candidate.name === agent)) return
+        handoffRef.current = null
+        queueVoiceSwitch(() => {
+            handoffRef.current = { agent, context }
+            setSelectedAgentName(agent)
+        })
+    }
+
     function rememberDirectPlaybackEnd(responseId: string, end: "stopped" | "cleared") {
         if (!responseId) return
         traceRef.current?.observePlayback(responseId, end)
@@ -1128,6 +1138,7 @@ export function useRealtimeConnection({
         // Connection actions
         onToggleConnection,
         selectVoiceAgent,
+        handoffVoiceAgent,
 
         // Messaging actions
         handleSendTextMessage,

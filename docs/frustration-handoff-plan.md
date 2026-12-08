@@ -1,15 +1,53 @@
 # Plan: tone-aware feedback and frustration handoff
 
-Branch: `feat/frustration-handoff` (from `origin/main` at `a47ba41`). Status: implemented on this branch (build order steps 1–4). See "Implementation notes" for where the build differs from this plan.
+Branch: `feat/frustration-handoff` (from `origin/main` at `a47ba41`). Status: implemented on this branch (build order steps 1–4), plus the model switch below. See "Implementation notes" for where the build differs from this plan.
 
 ## Implementation notes
 
 - **Tone timeout is 8 seconds, not 5.** GPT-5 mini took 1.5–3.9 s per call in the labeled eval, and a 5 s limit timed out under light load. A slow check does not delay chat answers, and a timeout falls back to the local check.
 - **Negative sarcasm escalates.** `toneAction()` treats `sarcasm` with `negative` sentiment like high frustration ("Great, another 404. Thanks a lot."). The prompt also counts complaints that the assistant repeats itself or that answers keep failing as high frustration.
-- **A polite rephrase alone does not offer a person.** It sends the question to the tone model, which reads plain wording as neutral. Repeats stay covered by the existing 3-unresolved-questions rule.
+- **A polite rephrase alone does not offer a person.** It sends the question to the tone model, which reads plain wording as neutral. Since the model switch, a rephrase offers another model first (see "Feature 3"); repeats also stay covered by the existing 3-unresolved-questions rule.
 - **The feedback dialog's error state is honest.** It says the feedback couldn't be sent and offers Try again, plus the escalation actions after a Bad rating, instead of claiming it was saved.
 - **Labeled eval** (`scripts/tone-eval.mjs` against a local server, GPT-5 mini): precision 1.00 and recall 0.93 (14 of 15) for offering a person. The miss, "You already said that. It still doesn't help.", reads as mild frustration, so it gets an apology instead.
 - **Open questions keep their defaults:** fixed replies; feedback text kept only in the browser, and on spans with content capture on; tone wins over the rating; asking for a person still gets an answer plus the card; the tone model is on, but only for cues and feedback.
+
+## Feature 3: try another model before a person
+
+Added after the first two features. When questions are not being resolved, offer to switch to another AI model (Chat and Realtime voice) before a person, but only when a switch can help.
+
+### Trigger rule
+
+Every model answers from the same retrieved Vercel docs passages. Another model helps when the answer was weak; it does not help when the docs lack the answer, and it annoys a user who is upset or asked for a person.
+
+| Signal | Offer |
+|---|---|
+| Marked not helpful (`not_helpful`) | **Another model first**, person on the same card |
+| Live grading: incorrect or partly correct and `docsCoverQuestion` true (`wrong_answer`) | **Another model first** |
+| The question repeats one of the previous two (`rephrased`) | **Another model first** |
+| Tone model reads mild frustration, action `apologize` (`mild_frustration`) | **Another model first** |
+| Asked for a person, high frustration, Bad rating, docs don't cover it, 3-question streak, feedback frustration | **Person only** |
+| A weak-answer signal on an answer that was already a switch | **Person only** (one switch per question) |
+
+`offersModelSwitch(reasons, latest)` in `src/app/lib/outcomes.ts` decides. A dismissed offer for `frustration`, `rephrased` or `mild_frustration` snoozes those reasons for two questions.
+
+### Which model
+
+`suggestSwitch(current, candidates, { exclude, rates })` in `src/app/lib/model-switch.ts`: never the current model or one already switched away from in the session, never a model that needs Gateway credits, a different provider first, then the best resolved rate for that surface in Results (only with at least 3 graded answers), then list order. Chat on GPT-4.1 mini suggests Gemini 2.5 Flash; Gemini suggests GPT-4.1 mini.
+
+### What the switch does
+
+- **Chat:** the card's primary button is **Try <model>**. It asks the latest question again with that model, leaving the missed answer out of the history, keeps that model selected, and labels the retry "Asked again with <model> after <old model>". The retry is not read for tone.
+- **Realtime voice:** the same button hands the caller's question to the new voice model through the voice handoff path (`handoffVoiceAgent` in `useRealtimeConnection.ts`), so the new model introduces itself and confirms the question. A miss within three caller messages of a switch offers a person. The voice prompt now lets a model offer a switch out loud after a miss and switch only when the caller agrees.
+
+### Measurement
+
+- Outcome events: `switch_offer` (value: reason) and `model_switch` (value: new model id; `model`: old model id).
+- Session records keep `switches: { at, from, to, reason, helped }`. In Chat, `helped` comes from the retry's feedback, then its grade; voice stays unknown.
+- Admin → Results → Handoff offers and feedback: a **Switched** column per offer reason, and a **Model switches** table by model pair (switches, helped, didn't help, then a person). The session CSV includes `switches` as `from>to` pairs.
+
+### Not built
+
+- A switch after two unresolved questions in a row. Questions without feedback count toward the streak, so it would fire in ordinary sessions; the rephrase and not-helpful triggers cover the same case with a clearer signal.
 
 ## Goals
 

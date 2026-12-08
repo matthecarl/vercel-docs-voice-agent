@@ -10,18 +10,33 @@ import { useEventsPaneState } from "@/app/hooks/useEventsPaneState"
 import { useTranscript } from "@/app/contexts/TranscriptContext"
 import { useTaskResult } from "@/app/hooks/useTaskResult"
 import { REALTIME_MODELS } from "@/app/lib/models"
-import { hasToneCues, scanTone, sessionOutcome, type EscalationChannel, type EscalationReason, type HandoffTurn, type SessionRating } from "@/app/lib/outcomes"
+import {
+    hasToneCues,
+    offersModelSwitch,
+    scanTone,
+    sessionOutcome,
+    SNOOZABLE_REASONS,
+    SWITCH_REASONS,
+    type EscalationChannel,
+    type EscalationReason,
+    type HandoffTurn,
+    type SessionRating,
+} from "@/app/lib/outcomes"
 import { checkTone, sendOutcomeEvent } from "@/app/lib/client/zeit"
-import { newRecordId, sessionHistory, type FeedbackEntry } from "@/app/lib/client/history"
+import { evalHistory, newRecordId, sessionHistory, type FeedbackEntry, type ModelSwitch } from "@/app/lib/client/history"
+import { summarizeByModel, type AnswerGrade } from "@/app/lib/evaluation"
+import { resolvedRates, suggestSwitch } from "@/app/lib/model-switch"
 import { recordAnswer, storedJudge } from "@/app/lib/client/answers"
 import { onRealtimeTurn, type RealtimeTurnMetric } from "@/app/lib/client/realtimeTurns"
 import type { RetrievedDocument } from "@/app/lib/client/zeit"
-import type { TranscriptItem } from "@/app/types"
+import type { TranscriptItem, VoiceHandoffContext } from "@/app/types"
 import { EscalationCard, FeedbackDialog, RatingBar } from "./SessionFeedback"
 import { TaskFeedback } from "./TaskFeedback"
 
-/** After a frustration offer is dismissed, skip frustration offers for this many questions. */
-const FRUSTRATION_SNOOZE = 2
+/** After a tone or repetition offer is dismissed, skip those offers for this many questions. */
+const OFFER_SNOOZE = 2
+/** Caller messages after a model switch (the new model confirms the question first) that still count as the switched answer. */
+const SWITCH_WINDOW = 3
 
 const isCallerQuestion = (item: TranscriptItem) =>
     item.type === "MESSAGE" && item.role === "user" && !item.isHidden && item.status === "DONE" && !!item.title?.trim() && !/^\[(Transcribing\.\.\.|inaudible)\]$/.test(item.title)
@@ -31,7 +46,23 @@ const isCallerQuestion = (item: TranscriptItem) =>
  * here when it cannot help, and the card opens on its own when a caller asks
  * for a person or sounds frustrated.
  */
-function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: () => void }) {
+function RealtimeFeedback({
+    model,
+    agents,
+    connected,
+    missedAnswers,
+    onEscalate,
+    onSwitch,
+}: {
+    model: string
+    /** Voice profiles the caller can switch to. */
+    agents: string[]
+    connected: boolean
+    /** Count of answers graded wrong although the docs cover the question; each increase offers another model. */
+    missedAnswers: number
+    onEscalate: () => void
+    onSwitch: (agent: string, context: VoiceHandoffContext) => void
+}) {
     const { transcriptItems } = useTranscript()
     const [sessionId] = useState(newRecordId)
     const [startedAt] = useState(() => new Date().toISOString())
@@ -44,6 +75,9 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
     const [offers, setOffers] = useState<EscalationReason[]>([])
     const [feedback, setFeedback] = useState<FeedbackEntry[]>([])
     const [feedbackOpen, setFeedbackOpen] = useState(false)
+    const [switches, setSwitches] = useState<ModelSwitch[]>([])
+    // Caller-message count at the latest switch: a miss soon after it goes to a person.
+    const [switchedAt, setSwitchedAt] = useState<number | null>(null)
 
     const messages = transcriptItems.filter((item) => item.type === "MESSAGE" && !item.isHidden && item.title?.trim())
     const questions = messages.filter((item) => item.role === "user").length
@@ -75,15 +109,16 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
             outcome,
             offers,
             feedback,
+            switches,
         })
         const key = `${sessionId}:${outcome}`
         if (outcomeReported.current !== key) {
             outcomeReported.current = key
             sendOutcomeEvent({ sessionId, surface: "realtime", event: "outcome", value: outcome, model: modelId, questions })
         }
-    }, [sessionId, startedAt, modelId, label, questions, rating, escalation, outcome, offers, feedback])
+    }, [sessionId, startedAt, modelId, label, questions, rating, escalation, outcome, offers, feedback, switches])
 
-    const report = (event: "rating" | "escalation" | "escalation_offer" | "feedback", value: string) =>
+    const report = (event: "rating" | "escalation" | "escalation_offer" | "feedback" | "switch_offer" | "model_switch", value: string) =>
         sendOutcomeEvent({ sessionId, surface: "realtime", event, value, model: modelId, questions })
 
     function recordOffer(reason: EscalationReason) {
@@ -91,11 +126,46 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
         report("escalation_offer", reason)
     }
 
+    // Lead with another model for a weak answer, unless the caller already switched for this question.
+    const recentlySwitched = switchedAt !== null && questions <= switchedAt + SWITCH_WINDOW
+    const switchReason = offersModelSwitch(offerReasons, { switched: recentlySwitched }) ? offerReasons.find((reason) => SWITCH_REASONS.includes(reason)) : undefined
+    const switchTarget =
+        switchReason && connected && model
+            ? suggestSwitch(
+                  model,
+                  REALTIME_MODELS.filter((option) => agents.includes(option.id)),
+                  { exclude: switches.map((entry) => entry.from), rates: resolvedRates(summarizeByModel(evalHistory.read()), "realtime", "voice") },
+              )
+            : null
+    const switchOffered = offerOpen && escalatedAt === null && !!switchTarget && !!switchReason
+    const switchOfferKey = switchOffered ? `${questions}:${switchReason}` : ""
+    const switchOfferedRef = useRef("")
+    useEffect(() => {
+        if (!switchOfferKey || switchOfferedRef.current === switchOfferKey) return
+        switchOfferedRef.current = switchOfferKey
+        report("switch_offer", switchOfferKey.split(":")[1])
+    })
+
     function offerPerson(reasons: EscalationReason[]) {
         setOfferReasons(reasons)
         setOfferOpen(true)
         reasons.forEach(recordOffer)
     }
+
+    /** Hand the caller's latest question to the suggested voice model, the same way a spoken "switch to Gemini" does. */
+    function trySwitch() {
+        if (!switchTarget || !switchReason) return
+        const question = handoff.at(-1)?.question.slice(0, 500) ?? ""
+        onSwitch(switchTarget.id, {
+            user_question: question,
+            conversation_context: `The caller chose to try you because ${label ?? "the previous model"}'s answer to this question did not resolve it.`,
+        })
+        report("model_switch", switchTarget.id)
+        setSwitches((current) => [...current, { at: new Date().toISOString(), from: model, to: switchTarget.id, reason: switchReason, helped: null }])
+        setSwitchedAt(questions)
+        setOfferOpen(false)
+    }
+
 
     // A new question after a handoff clears the "support opened" note (the session record keeps it).
     useEffect(() => {
@@ -115,6 +185,13 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
         questionsRef.current = questions
         offerRef.current = offerPerson
     })
+    // An answer graded wrong (when grading is on) offers another model.
+    const missedRef = useRef(missedAnswers)
+    useEffect(() => {
+        if (missedAnswers <= missedRef.current) return
+        missedRef.current = missedAnswers
+        offerRef.current(["wrong_answer"])
+    }, [missedAnswers])
     useEffect(() => {
         const asked = transcriptItems.filter(isCallerQuestion)
         // Questions already on screen when this mounted were handled before.
@@ -137,9 +214,12 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
             }
             if (!hasToneCues(cues)) return
             void checkTone({ text, previous, voice }).then((check) => {
-                if (check?.action !== "escalate" || !check.reason) return
-                const snoozed = check.reason === "frustration" && snoozeRef.current !== null && questionsRef.current <= snoozeRef.current
-                if (!snoozed) offerRef.current([check.reason])
+                // An ask for a person or real frustration goes to a person; mild frustration or a repeated question to another model first.
+                const reason: EscalationReason | null =
+                    check?.action === "escalate" && check.reason ? check.reason : check?.action === "apologize" ? "mild_frustration" : cues.rephrase ? "rephrased" : null
+                if (!reason) return
+                const snoozed = SNOOZABLE_REASONS.includes(reason) && snoozeRef.current !== null && questionsRef.current <= snoozeRef.current
+                if (!snoozed) offerRef.current([reason])
             })
         })
     }, [transcriptItems])
@@ -161,8 +241,9 @@ function RealtimeFeedback({ model, onEscalate }: { model: string; onEscalate: ()
                         }}
                         onDismiss={() => {
                             setOfferOpen(false)
-                            if (offerReasons.includes("frustration")) snoozeRef.current = questions + FRUSTRATION_SNOOZE
+                            if (offerReasons.some((reason) => SNOOZABLE_REASONS.includes(reason))) snoozeRef.current = questions + OFFER_SNOOZE
                         }}
+                        switchTo={switchOffered ? { label: switchTarget!.label, onSwitch: trySwitch } : null}
                     />
                 </div>
             )}
@@ -246,11 +327,12 @@ function latestExchange(items: TranscriptItem[]) {
  * latency, and a grade (when grading is on in Compare), so models can be
  * compared on the same questions while switching between them.
  */
-function RealtimeAnswerRecorder() {
+function RealtimeAnswerRecorder({ onGraded }: { onGraded: (grade: AnswerGrade) => void }) {
     const { transcriptItems } = useTranscript()
     const itemsRef = useRef(transcriptItems)
     const pendingRef = useRef<{ metric: RealtimeTurnMetric; at: number } | null>(null)
     const recordedRef = useRef(new Set<string>())
+    const onGradedRef = useRef(onGraded)
 
     function flush() {
         const pending = pendingRef.current
@@ -267,7 +349,15 @@ function RealtimeAnswerRecorder() {
         recordedRef.current.add(exchange.key)
         const { metric } = pending
         recordAnswer(
-            { surface: "realtime", question: exchange.question, documents: exchange.documents, judge: storedJudge() },
+            {
+                surface: "realtime",
+                question: exchange.question,
+                documents: exchange.documents,
+                judge: storedJudge(),
+                onGrade: (state) => {
+                    if (state.status === "done") onGradedRef.current(state.grade)
+                },
+            },
             {
                 kind: "voice",
                 model: metric.model,
@@ -283,6 +373,7 @@ function RealtimeAnswerRecorder() {
 
     useEffect(() => {
         itemsRef.current = transcriptItems
+        onGradedRef.current = onGraded
         flush()
     })
 
@@ -308,6 +399,7 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
         useAgentSelection()
 
     const { isEventsPaneExpanded, setIsEventsPaneExpanded } = useEventsPaneState()
+    const [missedAnswers, setMissedAnswers] = useState(0)
     const taskResult = useTaskResult()
     const { begin, finish } = taskResult
     const activeTurn = useRef<ReturnType<typeof begin> | null>(null)
@@ -339,6 +431,7 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
         setUserText,
         onToggleConnection,
         selectVoiceAgent,
+        handoffVoiceAgent,
         handleSendTextMessage,
         handleTalkButtonDown,
         handleTalkButtonUp,
@@ -406,8 +499,19 @@ export function RealtimeView({ onUseTextChat }: { onUseTextChat: () => void }) {
             />
 
             {taskResult.prompt && <div className="app-container"><TaskFeedback tracker={taskResult} /></div>}
-            <RealtimeFeedback model={selectedAgentName} onEscalate={taskResult.escalate} />
-            <RealtimeAnswerRecorder />
+            <RealtimeFeedback
+                model={selectedAgentName}
+                agents={selectedAgentConfigSet?.map((agent) => agent.name) ?? []}
+                connected={sessionStatus === "CONNECTED" && !isVoiceSwitchPending}
+                missedAnswers={missedAnswers}
+                onEscalate={taskResult.escalate}
+                onSwitch={handoffVoiceAgent}
+            />
+            <RealtimeAnswerRecorder
+                onGraded={(grade) => {
+                    if (grade.docsCoverQuestion && (grade.verdict === "incorrect" || grade.verdict === "partially_correct")) setMissedAnswers((count) => count + 1)
+                }}
+            />
 
             <BottomToolbar
                 sessionStatus={sessionStatus}

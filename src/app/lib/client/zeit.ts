@@ -157,7 +157,7 @@ export async function evaluateAnswer(
 export interface OutcomeEvent {
     sessionId: string
     surface: OutcomeSurface
-    event: "rating" | "answer_feedback" | "escalation" | "escalation_offer" | "feedback" | "outcome"
+    event: "rating" | "answer_feedback" | "escalation" | "escalation_offer" | "feedback" | "switch_offer" | "model_switch" | "outcome"
     value: string
     model: string | null
     questions: number

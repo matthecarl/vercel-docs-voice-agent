@@ -1,11 +1,13 @@
 import { trace } from "@opentelemetry/api"
 import type { Attributes } from "@opentelemetry/api"
 import { readRequestObject, InvalidRequestError } from "@/app/lib/request-json"
-import { isAnswerFeedback, isEscalationChannel, isEscalationReason, isOutcomeSurface, isSessionOutcome, isSessionRating, isToneAction } from "@/app/lib/outcomes"
+import { isAnswerFeedback, isEscalationChannel, isEscalationReason, isOutcomeSurface, isSessionOutcome, isSessionRating, isToneAction, SWITCH_REASONS } from "@/app/lib/outcomes"
 import { collectSessionOutcome } from "@/app/lib/server/dashboard-store"
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" }
 const tracer = trace.getTracer("zeit-docs-outcomes")
+
+const MODEL_ID = /^[A-Za-z0-9._/-]{1,100}$/
 
 const VALUE_CHECKS: Record<string, (value: unknown) => boolean> = {
     rating: isSessionRating,
@@ -15,6 +17,9 @@ const VALUE_CHECKS: Record<string, (value: unknown) => boolean> = {
     escalation_offer: isEscalationReason,
     // The reply chosen for "Tell us more" feedback (the text itself goes to /api/feedback, never here).
     feedback: isToneAction,
+    // "Try another model" shown, by reason; model_switch is the switch taken (value: the new model, model: the old one).
+    switch_offer: (value) => isEscalationReason(value) && SWITCH_REASONS.includes(value),
+    model_switch: (value) => typeof value === "string" && MODEL_ID.test(value),
     outcome: isSessionOutcome,
 }
 
@@ -39,7 +44,7 @@ export async function POST(request: Request) {
         typeof event === "string" &&
         event in VALUE_CHECKS &&
         VALUE_CHECKS[event](value) &&
-        (model === null || (typeof model === "string" && /^[A-Za-z0-9._/-]{1,100}$/.test(model))) &&
+        (model === null || (typeof model === "string" && MODEL_ID.test(model))) &&
         Number.isInteger(questions) &&
         (questions as number) >= 0 &&
         (questions as number) <= 1000

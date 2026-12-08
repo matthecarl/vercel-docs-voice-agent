@@ -16,6 +16,10 @@ export const ESCALATION_REASONS = [
     "bad_rating",
     "repeated_questions",
     "feedback_frustration",
+    // Weak-answer signals: these lead with an offer to try another model (see offersModelSwitch).
+    "wrong_answer",
+    "rephrased",
+    "mild_frustration",
 ] as const
 export type EscalationReason = (typeof ESCALATION_REASONS)[number]
 /** Chat, a live Realtime voice session, or one voice model's answer in Compare. */
@@ -87,6 +91,14 @@ export interface TurnSignal {
     feedback?: AnswerFeedback
     /** The question asked for a person, or its tone called for one (see scanTone and toneAction). */
     tone?: ToneEscalation | null
+    /** The grader marked the answer incorrect or partly correct although the docs cover the question. */
+    gradedWrong?: boolean
+    /** The question repeats one of the previous two (see scanTone). */
+    rephrased?: boolean
+    /** The tone model read mild frustration: worth another try, not yet a person. */
+    mildFrustration?: boolean
+    /** This answer was already a retry with another model. */
+    switched?: boolean
 }
 
 export interface SessionSignals {
@@ -116,10 +128,35 @@ export function escalationReasons(signals: SessionSignals): EscalationReason[] {
     if (latest.tone) reasons.push(latest.tone)
     if (latest.unanswered) reasons.push("unknown_answer")
     if (latest.feedback === "not_helpful") reasons.push("not_helpful")
+    if (latest.gradedWrong) reasons.push("wrong_answer")
+    if (latest.rephrased) reasons.push("rephrased")
+    if (latest.mildFrustration && !latest.tone) reasons.push("mild_frustration")
     if (signals.rating === "bad" && signals.ratedAtTurn === signals.turns.length) reasons.push("bad_rating")
     const streak = unresolvedStreak(signals)
     if (streak >= UNRESOLVED_QUESTION_LIMIT && streak % UNRESOLVED_QUESTION_LIMIT === 0) reasons.push("repeated_questions")
     return reasons
+}
+
+// ---- Model switch --------------------------------------------------------
+// Every model answers from the same retrieved docs, so another model helps when
+// the answer was weak, not when the docs lack the answer or the user is upset.
+// A weak answer leads with "Try another model"; a person is always offered too.
+
+/** Reasons another model might answer better. */
+export const SWITCH_REASONS: readonly EscalationReason[] = ["not_helpful", "wrong_answer", "rephrased", "mild_frustration"]
+/** Reasons that go straight to a person: a switch would not help or would annoy. */
+const PERSON_FIRST_REASONS: readonly EscalationReason[] = ["asked_for_person", "frustration", "bad_rating", "unknown_answer", "repeated_questions", "feedback_frustration"]
+/** Reasons a dismissed offer snoozes for a couple of questions: tone and repetition, not explicit feedback. */
+export const SNOOZABLE_REASONS: readonly EscalationReason[] = ["frustration", "rephrased", "mild_frustration"]
+
+/**
+ * Lead with another model: a weak-answer reason, no reason that calls for a
+ * person, and the answer was not itself a switch retry (one switch per question;
+ * a switch that did not help goes to a person).
+ */
+export function offersModelSwitch(reasons: EscalationReason[], latest: Pick<TurnSignal, "switched"> | undefined): boolean {
+    if (!latest || latest.switched) return false
+    return reasons.some((reason) => SWITCH_REASONS.includes(reason)) && !reasons.some((reason) => PERSON_FIRST_REASONS.includes(reason))
 }
 
 /** The session's outcome so far. Escalation wins; a rating outranks per-answer feedback. */
