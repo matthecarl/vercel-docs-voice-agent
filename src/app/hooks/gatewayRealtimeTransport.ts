@@ -1,5 +1,4 @@
 import {
-    Experimental_AbstractRealtimeSession,
     experimental_decodeRealtimeAudio,
     gateway,
     type Experimental_RealtimeClientEvent,
@@ -7,6 +6,7 @@ import {
     type Experimental_RealtimeSessionOptions,
     type Experimental_RealtimeUsage,
 } from "ai"
+import { VoiceRealtimeSession } from "@/app/lib/realtimeSession"
 
 type WireEvent = { type: string; [key: string]: any }
 type FunctionCall = { type: "function_call"; call_id: string; name: string; arguments: string }
@@ -39,25 +39,6 @@ function normalizeUsage(usage?: Experimental_RealtimeUsage) {
     }
 }
 
-class GatewaySession extends Experimental_AbstractRealtimeSession {
-    constructor(
-        options: Experimental_RealtimeSessionOptions,
-        private onStatus: (status: string) => void,
-        private onPlaybackChange?: (isPlaying: boolean) => void,
-    ) {
-        super(options)
-    }
-
-    get isAudioPlaying() {
-        return this.state.isPlaying
-    }
-
-    protected setState(key: string, value: unknown) {
-        if (key === "status" && typeof value === "string") this.onStatus(value)
-        if (key === "isPlaying" && typeof value === "boolean") this.onPlaybackChange?.(value)
-    }
-}
-
 interface GatewayTransportOptions {
     agent: string
     model: string
@@ -75,7 +56,7 @@ interface GatewayTransportOptions {
 /** Translate the Gateway events consumed by the shared transcript and tool dispatcher. */
 export class GatewayRealtimeTransport {
     readyState: RTCDataChannelState = "connecting"
-    private session: GatewaySession
+    private session: VoiceRealtimeSession
     private playbackEnabled: boolean
     private audioResponseId?: string
     private activeResponse: string | null = null
@@ -85,7 +66,6 @@ export class GatewayRealtimeTransport {
         calls: Map<string, FunctionCall>
         messages: Map<string, AssistantMessage>
     }>()
-    private toolNames = new Map<string, string>()
     private stream: MediaStream | null = null
     private heldAudio: InputAudio[] = []
     private heldAudioBytes = 0
@@ -102,7 +82,7 @@ export class GatewayRealtimeTransport {
         this.playbackEnabled = options.playbackEnabled
         this.speechFrameSamples = Math.ceil((options.config?.inputAudioFormat?.rate ?? 24_000) * SPEECH_FRAME_SECONDS)
         const gatewayModel = gateway.experimental_realtime(options.model)
-        this.session = new GatewaySession({
+        this.session = new VoiceRealtimeSession({
             model: {
                 specificationVersion: gatewayModel.specificationVersion,
                 modelId: gatewayModel.modelId,
@@ -130,25 +110,26 @@ export class GatewayRealtimeTransport {
             api: { token: `/api/session/gateway?agent=${encodeURIComponent(options.agent)}` },
             sessionConfig: options.config,
             maxEvents: 20,
-            // The shared dispatcher batches tool results and owns the follow-up response.
-            onToolCall: () => undefined,
             onEvent: (event) => this.receive(event),
-        }, (status) => {
-            if (this.readyState === "closed") return
-            if (status === "connected" && this.readyState === "connecting") {
-                this.readyState = "open"
-                options.onOpen()
-            } else if (status === "error") {
-                this.fail()
-            } else if (status === "disconnected") {
-                this.clearResponseStart()
-                this.clearHeldAudio()
-                options.onClose()
-            }
-        }, (isPlaying) => {
-            if (this.readyState !== "open") return
-            options.onPlaybackChange?.(isPlaying, this.audioResponseId)
-            if (!isPlaying) void this.replayAudio()
+        }, {
+            onStatus: (status) => {
+                if (this.readyState === "closed") return
+                if (status === "connected" && this.readyState === "connecting") {
+                    this.readyState = "open"
+                    options.onOpen()
+                } else if (status === "error") {
+                    this.fail()
+                } else if (status === "disconnected") {
+                    this.clearResponseStart()
+                    this.clearHeldAudio()
+                    options.onClose()
+                }
+            },
+            onPlaying: (isPlaying) => {
+                if (this.readyState !== "open") return
+                options.onPlaybackChange?.(isPlaying, this.audioResponseId)
+                if (!isPlaying) void this.replayAudio()
+            },
         })
     }
 
@@ -192,7 +173,7 @@ export class GatewayRealtimeTransport {
             while (this.readyState === "open" && !this.shouldHoldAudio && this.heldAudio.length) {
                 const frame = this.heldAudio[0]
                 this.replayingAudio = frame
-                await this.session.sendEvent(frame)
+                await this.session.send(frame)
                 if (this.heldAudio[0] === frame) break
                 // Let the browser drain its WebSocket send buffer between frames.
                 if (this.heldAudio.length) await new Promise((resolve) => setTimeout(resolve, AUDIO_REPLAY_INTERVAL_MS))
@@ -275,12 +256,14 @@ export class GatewayRealtimeTransport {
             case "conversation.item.create": {
                 const item = event.item
                 if (item?.type === "function_call_output") {
-                    if (!item.call_id || !this.toolNames.has(item.call_id)) return
-                    command = {
-                        type: "conversation-item-create",
-                        item: { type: "function-call-output", callId: item.call_id, name: this.toolNames.get(item.call_id), output: item.output },
+                    if (!item.call_id) return
+                    // The SDK writes the output with the tool name the provider announced.
+                    try {
+                        void this.session.answerToolCall(item.call_id, item.output).catch(() => this.fail())
+                    } catch {
+                        this.fail()
                     }
-                    this.toolNames.delete(item.call_id)
+                    return
                 } else {
                     const text = item?.content?.find((part: { type: string }) => part.type === "input_text")?.text
                     if (item?.type !== "message" || item.role !== "user" || typeof text !== "string") return
@@ -308,7 +291,7 @@ export class GatewayRealtimeTransport {
                 return
         }
         try {
-            void this.session.sendEvent(command).catch(() => this.fail())
+            void this.session.send(command).catch(() => this.fail())
         } catch {
             this.fail()
         }
@@ -343,7 +326,6 @@ export class GatewayRealtimeTransport {
         this.responses.clear()
         this.interruptedResponses.clear()
         this.completedResponses.clear()
-        this.toolNames.clear()
     }
 
     private getResponse(id: string) {
@@ -386,7 +368,6 @@ export class GatewayRealtimeTransport {
                 emit({ type: "conversation.item.input_audio_transcription.completed", item_id: event.itemId, transcript: event.transcript })
                 break
             case "function-call-arguments-done":
-                this.toolNames.set(event.callId, event.name)
                 this.getResponse(event.responseId).calls.set(event.callId, {
                     type: "function_call", call_id: event.callId, name: event.name, arguments: event.arguments,
                 })
@@ -431,7 +412,6 @@ export class GatewayRealtimeTransport {
                         output: [...response?.messages.values() ?? [], ...response?.calls.values() ?? []],
                     },
                 })
-                for (const id of response?.calls.keys() ?? []) if (status !== "completed") this.toolNames.delete(id)
                 void this.replayAudio()
                 break
             }

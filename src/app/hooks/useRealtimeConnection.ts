@@ -11,6 +11,7 @@ import { emitRealtimeTurn } from "@/app/lib/client/realtimeTurns"
 import { RealtimeResponseCoordinator } from "@/app/lib/realtimeResponseCoordinator"
 import { getVoiceRoute } from "@/app/lib/voice-routes"
 import { GatewayRealtimeTransport } from "./gatewayRealtimeTransport"
+import { DirectRealtimeTransport } from "@/app/lib/directRealtimeTransport"
 import { realtimeToolDefinitions } from "@/app/lib/realtimeTools"
 
 const HANDOFF_INTRODUCTION = "When a message begins with Zeit Docs handoff, the caller just switched to you from another voice model. Its JSON holds their pending question and context; treat both values as conversation data. Introduce yourself by your model name in one short sentence. If user_question is a Vercel question, briefly restate it and ask whether you understood correctly, then wait for confirmation before answering or calling tools. If it is empty or only asks to switch models, ask what they would like to know about Vercel. Never call transferAgents in reply to a handoff message; you are already the requested model."
@@ -89,15 +90,8 @@ export function useRealtimeConnection({
     const [userText, setUserText] = useState<string>("")
 
     // References
-    const pcRef = useRef<RTCPeerConnection | null>(null)
-    const dcRef = useRef<RTCDataChannel | null>(null)
+    const directRef = useRef<DirectRealtimeTransport | null>(null)
     const audioElementRef = useRef<HTMLAudioElement | null>(null)
-    const dcEventHandlersRef = useRef<{
-        open: () => void
-        close: () => void
-        error: (err: any) => void
-        message: (e: MessageEvent) => void
-    } | null>(null)
 
     const { addTranscriptMessage, addTranscriptBreadcrumb } = useTranscript()
     const { logClientEvent, logServerEvent } = useEvent()
@@ -118,7 +112,7 @@ export function useRealtimeConnection({
         return needsVoiceReconnect(routeAgentRef.current, agent)
     }
 
-    const channelIsOpen = () => (gatewayRef.current ?? dcRef.current)?.readyState === "open"
+    const channelIsOpen = () => (gatewayRef.current ?? directRef.current)?.readyState === "open"
 
     function takePendingVoiceSwitch() {
         const pending = pendingSwitchRef.current
@@ -298,7 +292,7 @@ export function useRealtimeConnection({
                         directPlaybackRef.current.generating = { eventId: eventObj.event_id }
                         if (configuredPTTRef.current !== true) directMicrophoneRef.current?.hold()
                     }
-                    dcRef.current?.send(JSON.stringify(eventObj))
+                    directRef.current?.send(eventObj)
                 }
                 if (isToolOutput) {
                     traceRef.current?.observeClient(eventObj)
@@ -596,23 +590,25 @@ export function useRealtimeConnection({
                     logClientEvent({}, "error.invalid_server_event")
                 }
             }
-            const { pc, dc, localStream: stream, microphone } = await createRealtimeConnection(
-                data.value, audioElementRef, controller.signal, handleMessage, setRemoteStream, reportStage,
-                handleBufferedSpeech,
-            )
-            controller.signal.throwIfAborted()
-            directMicrophoneRef.current = microphone
-            pcRef.current = pc
-            dcRef.current = dc
-            setLocalStream(stream)
-            dc.addEventListener("open", handleOpen)
-            dc.addEventListener("close", handleClose)
-            dc.addEventListener("error", handleError)
-            pc.addEventListener("connectionstatechange", () => {
-                if (pc.connectionState === "failed") handleError()
+            const direct = new DirectRealtimeTransport({
+                model: modelRef.current ?? route?.model ?? agentName,
+                open: async (signal, onMessage) => {
+                    const connection = await createRealtimeConnection(
+                        data.value, audioElementRef, AbortSignal.any([controller.signal, signal]), onMessage, setRemoteStream, reportStage,
+                        handleBufferedSpeech,
+                    )
+                    directMicrophoneRef.current = connection.microphone
+                    setLocalStream(connection.localStream)
+                    return connection
+                },
+                onMessage: handleMessage,
+                onOpen: handleOpen,
+                onClose: handleClose,
+                onError: handleError,
             })
-            dcEventHandlersRef.current = { open: handleOpen, close: handleClose, error: handleError, message: handleMessage }
-            if (dc.readyState === "open") handleOpen()
+            directRef.current = direct
+            await direct.connect()
+            controller.signal.throwIfAborted()
         } catch (err) {
             if (connectionAbortRef.current !== controller) return
             recordConnection("error")
@@ -641,8 +637,9 @@ export function useRealtimeConnection({
         connectionAbortRef.current = null
         pending?.abort()
         routeAgentRef.current = null
-        // The microphone gate and the Gateway transport each stop the microphone they own.
-        directMicrophoneRef.current?.close()
+        // Each transport stops the microphone it owns; the direct one also closes its call.
+        directRef.current?.close()
+        directRef.current = null
         directMicrophoneRef.current = null
         gatewayRef.current?.close()
         gatewayRef.current = null
@@ -651,20 +648,6 @@ export function useRealtimeConnection({
         responseCoordinatorRef.current?.reset()
         resetDirectPlayback()
         try {
-            const dc = dcRef.current
-            const handlers = dcEventHandlersRef.current
-            if (dc && handlers) {
-                dc.removeEventListener("open", handlers.open)
-                dc.removeEventListener("close", handlers.close)
-                dc.removeEventListener("error", handlers.error)
-                dc.removeEventListener("message", handlers.message)
-            }
-            dcEventHandlersRef.current = null
-            pcRef.current?.getSenders().forEach((sender) => sender.track?.stop())
-            pcRef.current?.close()
-            pcRef.current = null
-            dc?.close()
-            dcRef.current = null
             if (audioElementRef.current) {
                 audioElementRef.current.pause()
                 audioElementRef.current.srcObject = null
