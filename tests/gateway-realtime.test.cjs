@@ -41,6 +41,25 @@ function gatewayFixture() {
         async resumePlayback() {}
         dispose() { this.disposed = true }
     }
+    const ai = {
+        Experimental_AbstractRealtimeSession: SdkSession,
+        experimental_decodeRealtimeAudio(encoded) {
+            const pcm = Buffer.from(encoded, "base64")
+            const samples = new Float32Array(Math.floor(pcm.length / 2))
+            for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768
+            return samples
+        },
+        gateway: {
+            experimental_realtime: (modelId) => ({
+                modelId,
+                specificationVersion: "v4",
+                provider: "gateway",
+                parseServerEvent: (event) => event,
+                serializeClientEvent: (event) => event,
+                buildSessionConfig: (config) => config,
+            }),
+        },
+    }
     const { GatewayRealtimeTransport } = load("src/app/hooks/gatewayRealtimeTransport.ts", {
         globals: {
             setTimeout(callback, delay) {
@@ -50,27 +69,7 @@ function gatewayFixture() {
             },
             clearTimeout: (callback) => deadlines.delete(callback),
         },
-        dependencies: {
-            ai: {
-                Experimental_AbstractRealtimeSession: SdkSession,
-                experimental_decodeRealtimeAudio(encoded) {
-                    const pcm = Buffer.from(encoded, "base64")
-                    const samples = new Float32Array(Math.floor(pcm.length / 2))
-                    for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768
-                    return samples
-                },
-                gateway: {
-                    experimental_realtime: (modelId) => ({
-                        modelId,
-                        specificationVersion: "v4",
-                        provider: "gateway",
-                        parseServerEvent: (event) => event,
-                        serializeClientEvent: (event) => event,
-                        buildSessionConfig: (config) => config,
-                    }),
-                },
-            },
-        },
+        dependencies: { ai, "@/app/lib/realtimeSession": load("src/app/lib/realtimeSession.ts", { dependencies: { ai } }) },
     })
     const transport = new GatewayRealtimeTransport({
         agent: "gemini",

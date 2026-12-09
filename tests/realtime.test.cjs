@@ -5,10 +5,12 @@ const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 const responseCoordinator = load("src/app/lib/realtimeResponseCoordinator.ts")
 const realtimeTools = load("src/app/lib/realtimeTools.ts", { dependencies: { ai: require("ai") } })
+const realtimeSession = load("src/app/lib/realtimeSession.ts", { dependencies: { ai: require("ai") } })
 const voiceDependencies = {
     "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
     "@/app/lib/realtimeTools": realtimeTools,
     "./gatewayRealtimeTransport": {},
+    "@/app/lib/directRealtimeTransport": load("src/app/lib/directRealtimeTransport.ts", { dependencies: { "./realtimeSession": realtimeSession } }),
 }
 const next = { NextResponse: { json: (body, options) => Response.json(body, options) } }
 const tracing = {
