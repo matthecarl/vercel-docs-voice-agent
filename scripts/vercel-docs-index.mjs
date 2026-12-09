@@ -4,6 +4,7 @@
 //   node scripts/vercel-docs-index.mjs dry-run
 //   node --env-file=.env.local scripts/vercel-docs-index.mjs index [--index vercel-docs] [--limit 25] [--context] [--replace-index]
 //   node --env-file=.env.local scripts/vercel-docs-index.mjs search "how do preview env vars work"
+//   node scripts/vercel-docs-index.mjs purge-cache [--index vercel-docs] [--vercel-project NAME]
 //
 // `index` builds a new <index>-build-<timestamp> index, checks it, and then points the <index>
 // alias at it in one atomic call, so searches never see a half-built index. The weekly eve
@@ -22,6 +23,13 @@
 //
 // Needs ELASTICSEARCH_CAPSTONE_URL and ELASTICSEARCH_CAPSTONE_API_KEY, a key with create_index,
 // delete_index, manage, write and read on the <index>* and cache indices.
+//
+// The app caches search results in the Vercel Runtime Cache, tagged with the alias name
+// (src/app/lib/server/retrieval-cache.ts). After promoting a build, the script deletes that tag
+// with the Vercel CLI so the next search reads the new index. That needs the vercel CLI, logged
+// in, with this folder linked to the project (or --vercel-project). Pass --skip-cache-purge to
+// leave the cache alone; cached results then expire within an hour.
+import { execFileSync } from "node:child_process"
 import { parseArgs } from "node:util"
 import { Client } from "@elastic/elasticsearch"
 import {
@@ -55,6 +63,8 @@ const { positionals, values } = parseArgs({
         "context-id": { type: "string", default: ".anthropic-claude-5.5-haiku-completion" },
         "cache-index": { type: "string", default: "vercel-docs-context-cache" },
         "replace-index": { type: "boolean", default: false },
+        "skip-cache-purge": { type: "boolean", default: false },
+        "vercel-project": { type: "string" },
     },
 })
 const [command, query] = positionals
@@ -65,6 +75,19 @@ function getClient() {
     if (!node || !apiKey) throw new Error("Set ELASTICSEARCH_CAPSTONE_URL and ELASTICSEARCH_CAPSTONE_API_KEY")
     // Inference runs during bulk indexing, so allow slow batches.
     return new Client({ node, auth: { apiKey }, requestTimeout: 120000 })
+}
+
+// Delete the app's cached search results for this alias on the deployed project. Deleting
+// rather than invalidating guarantees a miss: a stale entry has nothing to revalidate it.
+function purgeSearchCache(alias, project) {
+    const args = ["cache", "dangerously-delete", "--tag", alias, "--yes", ...(project ? ["--project", project] : [])]
+    try {
+        execFileSync("vercel", args, { stdio: "inherit" })
+        console.log(`deleted cached search results tagged ${alias}`)
+    } catch (error) {
+        console.error(`could not delete cached search results (${error.code ?? `exit ${error.status}`}). Run: vercel ${args.join(" ")}`)
+        process.exitCode = 1
+    }
 }
 
 async function downloadPages() {
@@ -100,7 +123,7 @@ async function indexPages({ alias, inferenceId, limit, maxWords, context, contex
         if (limit) {
             await client.indices.refresh({ index })
             console.log(`--limit: left ${index} unpromoted; ${alias} is unchanged`)
-            return
+            return { promoted: false }
         }
         promoted = await promoteBuild(client, { alias, index, expectedPages: docs.length, replaceIndex })
     } catch (error) {
@@ -111,6 +134,7 @@ async function indexPages({ alias, inferenceId, limit, maxWords, context, contex
     console.log(`${alias} -> ${index} | pages ${promoted.pages} | was ${promoted.replacedIndex ? `the concrete index ${alias} (deleted)` : promoted.previous.join(", ") || "unset"}`)
     const deleted = await deleteOldBuilds(client, { alias, keep: [index, ...promoted.previous], now: new Date() })
     if (deleted.length) console.log(`deleted old builds: ${deleted.join(", ")}`)
+    return { promoted: true }
 }
 
 async function search(index, text) {
@@ -151,7 +175,7 @@ if (command === "dry-run") {
     const sample = chunks.find(({ chunk }) => chunk.path.length > 1) ?? chunks[0]
     console.log("\nsample chunk:\n" + renderChunk(sample.page, sample.chunk).slice(0, 600))
 } else if (command === "index") {
-    await indexPages({
+    const { promoted } = await indexPages({
         alias: values.index,
         inferenceId: values["inference-id"],
         limit: values.limit ? Number(values.limit) : undefined,
@@ -161,9 +185,14 @@ if (command === "dry-run") {
         cacheIndex: values["cache-index"],
         replaceIndex: values["replace-index"],
     })
+    if (!promoted) console.log("build not promoted; cached search results stay valid")
+    else if (values["skip-cache-purge"]) console.log(`--skip-cache-purge: cached results tagged ${values.index} may be stale for up to an hour`)
+    else purgeSearchCache(values.index, values["vercel-project"])
+} else if (command === "purge-cache") {
+    purgeSearchCache(values.index, values["vercel-project"])
 } else if (command === "search") {
     await search(values.index, query)
 } else {
-    console.error('Usage: vercel-docs-index.mjs dry-run | index [--limit N] [--context] [--replace-index] | search "<query>"')
+    console.error('Usage: vercel-docs-index.mjs dry-run | index [--limit N] [--context] [--replace-index] [--skip-cache-purge] | purge-cache | search "<query>"')
     process.exit(1)
 }

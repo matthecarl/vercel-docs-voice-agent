@@ -1,5 +1,6 @@
 import { transcribe } from "ai"
 import { getTranscriptionModel, modelDisplayName } from "@/app/lib/models"
+import { readBoundedBody, RequestBodyTooLargeError } from "@/app/lib/request-body"
 import { describeModelError, getGateway, modelTelemetry, readGatewayMetadata, recordModelUsage } from "@/app/lib/server/gateway"
 
 export const maxDuration = 60
@@ -23,13 +24,14 @@ function recordedWavSeconds(bytes: ArrayBuffer): number | undefined {
 // Speech-to-text for the pipeline voice mode. The browser sends one recorded
 // utterance (16 kHz mono WAV), so comparisons can reuse the identical audio.
 export async function POST(request: Request) {
-    if (Number(request.headers.get("content-length")) > MAX_AUDIO_BYTES + 64_000) {
-        return Response.json({ error: "The recording is too large. Keep questions under a minute." }, { status: 413, headers })
-    }
     let form: FormData
     try {
-        form = await request.formData()
-    } catch {
+        const body = await readBoundedBody(request, MAX_AUDIO_BYTES + 64_000)
+        form = await new Response(body, { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData()
+    } catch (error) {
+        if (error instanceof RequestBodyTooLargeError) {
+            return Response.json({ error: "The recording is too large. Keep questions under a minute." }, { status: 413, headers })
+        }
         return Response.json({ error: "Send the recording as multipart form data." }, { status: 400, headers })
     }
     const model = getTranscriptionModel(form.get("model"))
