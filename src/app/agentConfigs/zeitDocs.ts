@@ -1,7 +1,8 @@
+import { tool } from "ai"
 import { z } from "zod"
-import type { AgentConfig, Tool } from "@/app/types"
+import type { AgentConfig } from "@/app/types"
 import { VOICE_ROUTES, type VoiceProfileId } from "@/app/lib/voice-routes"
-import { DOCS_GAP_REASON_DESCRIPTION, DOCS_GAP_REASONS, DOCS_GAP_TOOL, DOCS_GAP_TOOL_DESCRIPTION, isDocsGapReason } from "@/app/lib/outcomes"
+import { DOCS_GAP_TOOL, DOCS_GAP_TOOL_DESCRIPTION, docsGapInput } from "@/app/lib/outcomes"
 import { searchVercelDocsUtil } from "./utility"
 
 // One realtime assistant per voice profile. Instructions, tools, and the
@@ -25,57 +26,35 @@ You answer questions about the Vercel platform using the Vercel documentation.
 Clear, practical, and concise. This is a voice conversation, so avoid long lists and markdown.
 `
 
-// What the caller can say to reach each voice model.
-const SPOKEN_NAMES: Record<VoiceProfileId, string> = {
-    openai: 'OpenAI or GPT Realtime ("switch to OpenAI")',
-    gemini: 'Gemini or Google ("switch to Gemini")',
-    grok: 'Grok or xAI ("switch to Grok")',
-    elevenlabs: 'ElevenLabs or Eleven ("switch to ElevenLabs")',
-    "openai-direct": 'the direct OpenAI mini model ("switch to the direct mini model")',
-}
-
 function describe(name: VoiceProfileId): string {
     const route = VOICE_ROUTES[name]
-    return `${route.label} by ${route.provider}. Caller may call it ${SPOKEN_NAMES[name]}.`
+    return `${route.label} by ${route.provider}. Caller may call it ${route.spokenAs}.`
 }
 
-// Tool inputs are zod schemas: they generate the JSON Schema each realtime
-// provider receives and validate the arguments a model sends back. This is the
-// conversion the AI SDK applies to tool() schemas, done synchronously because
-// the direct WebRTC route builds its session.update synchronously.
-function realtimeTool(name: string, description: string, input: z.ZodObject): Tool {
-    const parameters = z.toJSONSchema(input, { target: "draft-7", io: "output" })
-    delete parameters.$schema
-    return { type: "function", name, description, parameters: parameters as Tool["parameters"] }
+// AI SDK tools. useHandleServerEvent validates each call against its inputSchema
+// before execute runs (lib/realtimeTools.ts), and sends the result back to the model.
+const docsTools = {
+    searchVercelDocs: tool({
+        description: "Retrieve Vercel documentation passages for a Vercel question. Use the substantive question, not a confirmation such as yes.",
+        inputSchema: z.object({
+            query: z.string().describe("The user's Vercel question, phrased as a full search query."),
+        }),
+        execute: ({ query }) => searchVercelDocsUtil(query),
+    }),
+    // The call lands in the transcript, where RealtimeView reads it (voiceDocsGaps); it contacts no one.
+    [DOCS_GAP_TOOL]: tool({
+        description: DOCS_GAP_TOOL_DESCRIPTION,
+        inputSchema: docsGapInput,
+        execute: ({ reason }) => ({ recorded: true, reason, next: "Reply to the caller if you have not yet. Do not say you contacted anyone." }),
+    }),
 }
-
-const searchInput = z.object({
-    query: z.string().describe("The user's Vercel question, phrased as a full search query."),
-})
-
-const searchTool = realtimeTool(
-    "searchVercelDocs",
-    "Retrieve Vercel documentation passages for a Vercel question. Use the substantive question, not a confirmation such as yes.",
-    searchInput,
-)
-
-async function runSearch(args: unknown) {
-    const input = searchInput.safeParse(args)
-    if (!input.success) return { error: "searchVercelDocs needs a query string." }
-    return searchVercelDocsUtil(input.data.query)
-}
-
-const docsGapTool = realtimeTool(
-    DOCS_GAP_TOOL,
-    DOCS_GAP_TOOL_DESCRIPTION,
-    z.object({ reason: z.enum(DOCS_GAP_REASONS).describe(DOCS_GAP_REASON_DESCRIPTION) }),
-)
 
 // Voice transfers: the caller can move the conversation to another realtime
 // model by asking for it. Every model shares the same docs, so transfers only
 // happen on request. The receiving model gets the pending question and context.
-function transferTool(destinations: VoiceProfileId[]): Tool {
-    const input = z.object({
+// No execute: useHandleServerEvent performs the switch.
+function transferTool(destinations: VoiceProfileId[]) {
+    const inputSchema = z.object({
         rationale_for_transfer: z.string().describe("What the caller said that asks for this voice model."),
         conversation_context: z
             .string()
@@ -89,16 +68,15 @@ function transferTool(destinations: VoiceProfileId[]): Tool {
             ),
         destination_agent: z.enum(destinations).describe("The voice model the caller asked for."),
     })
-    return realtimeTool(
-        "transferAgents",
-        `Switch the caller to another realtime voice model when they ask for it by name. Say one short sentence first, such as "Switching you to Gemini now."
+    return tool({
+        description: `Switch the caller to another realtime voice model when they ask for it by name. Say one short sentence first, such as "Switching you to Gemini now."
 
 Available voice models:
 ${destinations.map((name) => `- ${name}: ${describe(name)}`).join("\n")}
 
 The receiving model introduces itself and picks up the caller's pending question. Do not add a transfer-complete announcement.`,
-        input,
-    )
+        inputSchema,
+    })
 }
 
 function transferInstructions(name: VoiceProfileId, destinations: VoiceProfileId[]): string {
@@ -121,13 +99,7 @@ function realtimeAgent(name: VoiceProfileId): AgentConfig {
         publicDescription: describe(name),
         instructions: REALTIME_INSTRUCTIONS + transferInstructions(name, destinations),
         downstreamAgents: destinations.map((other) => ({ name: other, publicDescription: describe(other) })),
-        tools: [searchTool, docsGapTool, transferTool(destinations)],
-        toolLogic: {
-            searchVercelDocs: runSearch,
-            // The call lands in the transcript, where RealtimeView reads it (voiceDocsGaps); it contacts no one.
-            [DOCS_GAP_TOOL]: ({ reason }: { reason?: unknown }) =>
-                isDocsGapReason(reason) ? { recorded: true, reason, next: "Reply to the caller if you have not yet. Do not say you contacted anyone." } : { error: `Use reason ${DOCS_GAP_REASONS.join(" or ")}.` },
-        },
+        tools: { ...docsTools, transferAgents: transferTool(destinations) },
     }
 }
 

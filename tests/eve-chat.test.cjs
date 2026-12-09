@@ -3,7 +3,7 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
-const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
+const outcomes = load("src/app/lib/outcomes.ts", { dependencies: { zod: require("zod") } })
 const chat = load("src/app/lib/client/eve-chat.ts", { dependencies: { "../outcomes": outcomes } })
 // Values from the loader's sandbox have its prototypes; compare plain copies.
 const plain = (value) => JSON.parse(JSON.stringify(value))

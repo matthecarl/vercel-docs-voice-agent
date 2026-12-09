@@ -4,6 +4,8 @@
 // outcome-based pricing. Escalations and unresolved sessions are not.
 // Browser-safe: no credentials, no server imports.
 
+import { z } from "zod"
+
 export type SessionRating = "great" | "fine" | "bad"
 export type AnswerFeedback = "helpful" | "not_helpful"
 export type EscalationChannel = "person" | "email"
@@ -67,8 +69,12 @@ export const DOCS_GAP_TOOL_DESCRIPTION =
     "Record why you cannot answer from the Vercel documentation, before you reply. It only records the reason for the app, which decides whether to offer the person a human; it does not contact anyone."
 /** Sent with every docs search result, where the model decides whether it can answer. */
 export const DOCS_GAP_REMINDER = `If these excerpts do not answer the question, call ${DOCS_GAP_TOOL} before you reply: reason not_in_docs for a question about Vercel itself, out_of_scope for a question about another company's product or not about Vercel.`
-export const DOCS_GAP_REASON_DESCRIPTION =
-    "not_in_docs: a Vercel question the documentation search does not answer. asked_for_person: the person asked to talk to a human. out_of_scope: a question that is not about Vercel, including how to configure another company's product (AWS, Netlify, Cloudflare and the like), even when Vercel has a similar feature."
+/** report_docs_gap's input: one schema for the Chat tool and the voice tool. */
+export const docsGapInput = z.object({
+    reason: z.enum(DOCS_GAP_REASONS).describe(
+        "not_in_docs: a Vercel question the documentation search does not answer. asked_for_person: the person asked to talk to a human. out_of_scope: a question that is not about Vercel, including how to configure another company's product (AWS, Netlify, Cloudflare and the like), even when Vercel has a similar feature.",
+    ),
+})
 
 // Phrases a grounded answer uses when the retrieved docs do not answer the
 // question (the shared system prompt tells every model to say so plainly).

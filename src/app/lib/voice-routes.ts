@@ -8,6 +8,8 @@ type VoiceRouteConfig = {
     model: string
     provider: string
     label: string
+    /** What a caller can say to switch to this model, for the transfer tool. */
+    spokenAs: string
     voice?: string
     turnDetection?: "server-vad" | "semantic-vad"
 }
@@ -19,6 +21,7 @@ export const VOICE_ROUTES = {
         model: "openai/gpt-realtime-2.1",
         provider: "OpenAI",
         label: "GPT Realtime 2.1",
+        spokenAs: 'OpenAI or GPT Realtime ("switch to OpenAI")',
     },
     gemini: {
         agent: "gemini",
@@ -26,6 +29,7 @@ export const VOICE_ROUTES = {
         model: "google/gemini-3.8-live",
         provider: "Google",
         label: "Gemini 3.8 Live",
+        spokenAs: 'Gemini or Google ("switch to Gemini")',
     },
     grok: {
         agent: "grok",
@@ -33,6 +37,7 @@ export const VOICE_ROUTES = {
         model: "spacexai/grok-voice-3.0",
         provider: "xAI",
         label: "Grok Voice 3.0",
+        spokenAs: 'Grok or xAI ("switch to Grok")',
     },
     elevenlabs: {
         agent: "elevenlabs",
@@ -40,6 +45,7 @@ export const VOICE_ROUTES = {
         model: "elevenlabs/eleven-realtime-v1-max",
         provider: "ElevenLabs",
         label: "Eleven Realtime v1 Max",
+        spokenAs: 'ElevenLabs or Eleven ("switch to ElevenLabs")',
         voice: "6WwXjDDEMyNmFG95zycZ",
         turnDetection: "semantic-vad",
     },
@@ -51,6 +57,7 @@ export const VOICE_ROUTES = {
         model: "gpt-realtime-2.1-mini",
         provider: "OpenAI",
         label: "GPT Realtime 2.1 mini (direct WebRTC)",
+        spokenAs: 'the direct OpenAI mini model ("switch to the direct mini model")',
     },
 } as const satisfies Record<string, VoiceRouteConfig>
 

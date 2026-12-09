@@ -1,36 +1,13 @@
+import type { ToolSet } from "ai"
+
 export type SessionStatus = "DISCONNECTED" | "CONNECTING" | "CONNECTED"
-
-export interface ToolParameterProperty {
-    type: string
-    description?: string
-    enum?: string[]
-    pattern?: string
-    properties?: Record<string, ToolParameterProperty>
-    required?: string[]
-    additionalProperties?: boolean
-    items?: ToolParameterProperty
-}
-
-export interface ToolParameters {
-    type: string
-    properties: Record<string, ToolParameterProperty>
-    required?: string[]
-    additionalProperties?: boolean
-}
-
-export interface Tool {
-    type: "function"
-    name: string
-    description: string
-    parameters: ToolParameters
-}
 
 export interface AgentConfig {
     name: string
     publicDescription: string // gives context to agent transfer tool
     instructions: string
-    tools: Tool[]
-    toolLogic?: Record<string, (args: any, transcriptLogsFiltered: TranscriptItem[]) => Promise<any> | any>
+    /** AI SDK tools. A tool with execute runs in the browser; transferAgents has none and switches the voice model. */
+    tools: ToolSet
     downstreamAgents?: AgentConfig[] | { name: string; publicDescription: string }[]
 }
 

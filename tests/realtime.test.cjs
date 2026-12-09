@@ -4,8 +4,10 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 const responseCoordinator = load("src/app/lib/realtimeResponseCoordinator.ts")
+const realtimeTools = load("src/app/lib/realtimeTools.ts", { dependencies: { ai: require("ai") } })
 const voiceDependencies = {
     "@/app/lib/voice-routes": load("src/app/lib/voice-routes.ts"),
+    "@/app/lib/realtimeTools": realtimeTools,
     "./gatewayRealtimeTransport": {},
 }
 const next = { NextResponse: { json: (body, options) => Response.json(body, options) } }
@@ -131,14 +133,15 @@ function eventFixture(transcriptItems = [], handlerOverrides = {}) {
                 updateTranscriptMessage: (...args) => updates.push(args), updateTranscriptItemStatus: (...args) => statuses.push(args),
             }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logServerEvent() {} }) },
+            "@/app/lib/realtimeTools": realtimeTools,
         },
         globals: { window: {}, console: { log() {}, warn() {}, error() {} } },
     })
     const handler = api.useHandleServerEvent({
         selectedAgentName: "openai-direct",
         selectedAgentConfigSet: [
-            { name: "openai-direct", downstreamAgents: [{ name: "gemini" }, { name: "elevenlabs" }, { name: "grok" }] },
-            { name: "gemini" }, { name: "elevenlabs", instructions: "Answer from the Vercel docs." }, { name: "grok" }, { name: "openai" },
+            { name: "openai-direct", tools: {}, downstreamAgents: [{ name: "gemini" }, { name: "elevenlabs" }, { name: "grok" }] },
+            { name: "gemini", tools: {} }, { name: "elevenlabs", instructions: "Answer from the Vercel docs.", tools: {} }, { name: "grok", tools: {} }, { name: "openai", tools: {} },
         ],
         sendClientEvent: event => sent.push(event),
         switchVoiceAgent() {},
@@ -236,9 +239,9 @@ function voiceTransferFixture({ gatewayConnectError } = {}) {
     const props = {
         selectedAgentName: "openai-direct",
         selectedAgentConfigSet: [
-            { name: "openai-direct", instructions: "Greet." },
-            { name: "elevenlabs", instructions: "Answer from the Vercel docs." },
-            { name: "gemini", instructions: "Answer from the Vercel docs." },
+            { name: "openai-direct", instructions: "Greet.", tools: {} },
+            { name: "elevenlabs", instructions: "Answer from the Vercel docs.", tools: {} },
+            { name: "gemini", instructions: "Answer from the Vercel docs.", tools: {} },
         ],
         setSelectedAgentName: (name) => { props.selectedAgentName = name },
     }

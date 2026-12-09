@@ -7,7 +7,7 @@ const voiceRoutes = load("src/app/lib/voice-routes.ts")
 const models = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": voiceRoutes } })
 const requestJson = load("src/app/lib/request-json.ts")
 const evaluation = load("src/app/lib/evaluation.ts")
-const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
+const outcomes = load("src/app/lib/outcomes.ts", { dependencies: { zod: require("zod") } })
 
 // Modules run in a separate VM realm; compare their values as plain JSON.
 const plain = (value) => JSON.parse(JSON.stringify(value))

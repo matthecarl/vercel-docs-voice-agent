@@ -3,7 +3,7 @@ const test = require("node:test")
 const assert = require("node:assert/strict")
 const load = require("./helpers/load-typescript.cjs")
 
-const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
+const outcomes = load("src/app/lib/outcomes.ts", { dependencies: { zod: require("zod") } })
 const { voiceAnswerChecks, voiceDocsGaps, voiceGapSignals } = load("src/app/lib/voice-docs-gap.ts", { dependencies: { "./outcomes": outcomes } })
 
 // Modules run in a separate VM realm; compare their values as plain JSON.
