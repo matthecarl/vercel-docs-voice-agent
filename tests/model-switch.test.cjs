@@ -5,7 +5,7 @@ const load = require("./helpers/load-typescript.cjs")
 
 const voiceRoutes = load("src/app/lib/voice-routes.ts")
 const models = load("src/app/lib/models.ts", { dependencies: { "./voice-routes": voiceRoutes } })
-const outcomes = load("src/app/lib/outcomes.ts", { env: {} })
+const outcomes = load("src/app/lib/outcomes.ts", { dependencies: { zod: require("zod") } })
 const modelSwitch = load("src/app/lib/model-switch.ts")
 
 // Modules run in a separate VM realm; compare their values as plain JSON.

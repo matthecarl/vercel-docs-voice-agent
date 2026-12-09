@@ -1,9 +1,10 @@
 "use client"
 
-import { ServerEvent, FunctionCallParams, UseHandleServerEventParams, TranscriptItem } from "@/app/types"
+import { ServerEvent, FunctionCallParams, UseHandleServerEventParams } from "@/app/types"
 import { useTranscript } from "@/app/contexts/TranscriptContext"
 import { useEvent } from "@/app/contexts/EventContext"
 import { useLayoutEffect, useRef } from "react"
+import { runRealtimeTool } from "@/app/lib/realtimeTools"
 
 /**
  * Custom hook to handle server events from the WebRTC data channel
@@ -63,17 +64,11 @@ export function useHandleServerEvent({
     /**
      * Process standard agent tool calls
      */
-    const executeAgentTool = async (
-        fn: (args: any, transcriptLogsFiltered: TranscriptItem[]) => Promise<any> | any,
-        args: any,
-        name: string,
-        callId?: string,
-        scope?: ToolExecutionScope,
-    ) => {
+    const executeAgentTool = async (run: () => Promise<Record<string, unknown> | undefined>, name: string, callId?: string, scope?: ToolExecutionScope) => {
         const send = scope?.send ?? sendClientEvent
         try {
             // Execute the function and get result
-            const result = await fn(args, transcriptItems)
+            const result = await run()
             if (scope && !scope.isCurrent()) return
 
             // Log the result to transcript
@@ -214,10 +209,10 @@ export function useHandleServerEvent({
             try {
                 const currentAgent = selectedAgentConfigSet.find((a) => a.name === selectedAgentName)
 
-                if (currentAgent?.toolLogic?.[name]) {
-                    // Execute agent-specific tool
-                    const fn = currentAgent.toolLogic[name]
-                    await executeAgentTool(fn, args, name, call_id, scope)
+                const tool = currentAgent?.tools[name]
+                if (tool?.execute) {
+                    // Validate the arguments against the tool's schema, then run it
+                    await executeAgentTool(() => runRealtimeTool(name, tool, args, call_id ?? ""), name, call_id, scope)
                 } else if (name === "transferAgents") {
                     // Handle agent transfer requests
                     handleAgentTransfer(args, call_id)

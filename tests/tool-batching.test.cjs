@@ -1,19 +1,25 @@
 /* global require */
 const test = require("node:test")
 const assert = require("node:assert/strict")
+const { z } = require("zod")
 const load = require("./helpers/load-typescript.cjs")
 
-function fixture(toolLogic = {}) {
+const realtimeTools = load("src/app/lib/realtimeTools.ts", { dependencies: { ai: require("ai") } })
+
+// Each executor becomes an AI SDK-shaped tool whose schema accepts any object.
+function fixture(executors = {}) {
+    const tools = Object.fromEntries(Object.entries(executors).map(([name, execute]) => [name, { inputSchema: z.looseObject({}), execute }]))
     const sent = [], breadcrumbs = [], switches = []
     const api = load("src/app/hooks/useHandleServerEvent.ts", {
         dependencies: {
             react: { useRef: current => ({ current }), useLayoutEffect: (effect) => effect() },
             "@/app/contexts/TranscriptContext": { useTranscript: () => ({ transcriptItems: [], addTranscriptBreadcrumb: (...args) => breadcrumbs.push(args), addTranscriptMessage() {}, updateTranscriptMessage() {}, updateTranscriptItemStatus() {} }) },
             "@/app/contexts/EventContext": { useEvent: () => ({ logServerEvent() {} }) },
+            "@/app/lib/realtimeTools": realtimeTools,
         },
         globals: { window: {}, console: { log() {}, warn() {}, error() {} } },
     })
-    const handle = api.useHandleServerEvent({ selectedAgentName: "openai", selectedAgentConfigSet: [{ name: "openai", toolLogic, downstreamAgents: [{ name: "gemini" }] }, { name: "gemini" }], sendClientEvent: event => sent.push(event), switchVoiceAgent: (...args) => switches.push(args) }).current
+    const handle = api.useHandleServerEvent({ selectedAgentName: "openai", selectedAgentConfigSet: [{ name: "openai", tools, downstreamAgents: [{ name: "gemini" }] }, { name: "gemini", tools: {} }], sendClientEvent: event => sent.push(event), switchVoiceAgent: (...args) => switches.push(args) }).current
     return { handle, sent, breadcrumbs, switches }
 }
 function deferred() {

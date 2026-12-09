@@ -39,8 +39,8 @@ Two transports, chosen per voice route in `src/app/lib/voice-routes.ts`:
 How one turn works in code:
 
 1. `src/app/components/zeit/RealtimeView.tsx` renders `Main` (session strip, transcript, events pane) and drives `useRealtimeConnection`.
-2. `src/app/hooks/useRealtimeConnection.ts` fetches the credential, opens the transport, sends the session config (instructions and the `searchVercelDocs` tool from `src/app/agentConfigs/zeitDocs.ts`), and routes every server event to `useHandleServerEvent`.
-3. `src/app/hooks/useHandleServerEvent.ts` builds the transcript, runs tool calls (`executeAgentTool` → `searchVercelDocsUtil` in `src/app/agentConfigs/utility.ts` → `/api/docs/search`), and records one `tool_call` telemetry event per call.
+2. `src/app/hooks/useRealtimeConnection.ts` fetches the credential, opens the transport, sends the session config (instructions and the AI SDK tools from `src/app/agentConfigs/zeitDocs.ts`, as JSON from `realtimeToolDefinitions` in `src/app/lib/realtimeTools.ts`), and routes every server event to `useHandleServerEvent`.
+3. `src/app/hooks/useHandleServerEvent.ts` builds the transcript, runs tool calls (`runRealtimeTool` checks the arguments against the tool's schema, then its `execute` runs: `searchVercelDocsUtil` in `src/app/agentConfigs/utility.ts` → `/api/docs/search`), and records one `tool_call` telemetry event per call.
 4. `src/app/lib/realtimeResponseCoordinator.ts` serializes `response.create` and `response.cancel`: parallel tool calls finish before exactly one continuation, interruptions wait for the cancelled response to complete, and queued speech is replayed once.
 5. `src/app/lib/realtimeTrace.ts` collects per-turn timings and usage. `src/app/lib/client-telemetry.ts` posts them to `/api/telemetry`, and `src/app/lib/server/realtime-trace.ts` turns them into OpenTelemetry spans: `invoke_agent {model}` > `step {n}` > `chat {model}` / `execute_tool {name}`.
 
@@ -72,7 +72,7 @@ sequenceDiagram
 | Agent | `agent/agent.ts` | `defineDynamic` reads the session's pinned model and returns its id and provider options from `src/app/lib/models.ts`. eve's default tools and its built-in `tool` capability are off, so the only capabilities are `search_docs` and `report_docs_gap`. |
 | Instructions | `agent/instructions.ts` | Persona and grounding rules shared with `/api/chat` (`src/app/lib/docs-instructions.ts`), plus when to search. |
 | Tool | `agent/tools/search_docs.ts` | Calls `retrieveVercelDocs`, keeps the full documents for the browser's source list, and gives the model only the numbered excerpts (`toModelOutput`). |
-| Docs-gap report | `agent/tools/report_docs_gap.ts` | The model records why it cannot answer (`not_in_docs`, `asked_for_person`, `out_of_scope`) before it replies. Hidden from activity (`label: false`); it contacts no one. `turnAnswer` in `src/app/lib/client/eve-chat.ts` reads the call, and Chat's handoff rules decide what to offer. Every `search_docs` result ends with a reminder to call it. |
+| Docs-gap report | `agent/tools/report_docs_gap.ts` | Its input schema, `docsGapInput` in `src/app/lib/outcomes.ts`, is shared with the voice tool. The model records why it cannot answer (`not_in_docs`, `asked_for_person`, `out_of_scope`) before it replies. Hidden from activity (`label: false`); it contacts no one. `turnAnswer` in `src/app/lib/client/eve-chat.ts` reads the call, and Chat's handoff rules decide what to offer. Every `search_docs` result ends with a reminder to call it. |
 | Channel | `agent/channels/eve.ts` | The same demo Basic-auth check as `src/proxy.ts` (`src/app/lib/demo-access.ts`), cross-origin rejection against the forwarded host, `localDev()` for `eve eval`, and model validation. The proxy skips `/eve/` so the agent sees the `Authorization` header. |
 | Continuity | `agent/lib/prior-history.ts` | A new session's first message may name the session it continues (`continueFrom`). The channel reads that session with `sessions.attach()` and `transcriptOf()`, checks that the same principal started it, and seeds the answered questions and replies as `history`. Chat uses it after a failed model call ends a session and for **Try another model**, so the failed attempt is not in the model's history. |
 | Hook | `agent/hooks/gateway-usage.ts` | Per model call: `gateway.*` custom metrics and `[zeit.usage]` log lines with latency, tokens, and cost. |
@@ -150,7 +150,7 @@ Options, in order of value:
 | Page shell and views | `src/app/page.tsx` (redirect), `src/app/(views)/*`, `src/app/App.tsx`, `src/app/components/Header.tsx`, `src/app/components/zeit/*View.tsx` |
 | Realtime voice UI | `src/app/components/zeit/RealtimeView.tsx`, `src/app/components/{Main,Transcript,Events,AudioDancerComponent}.tsx`, `src/app/components/BottomToolbar.tsx` (push-to-talk), `src/app/hooks/useAgentSelection.ts` (voice profile picker), `src/app/contexts/*` |
 | Realtime voice engine | `src/app/hooks/useRealtimeConnection.ts`, `src/app/hooks/useHandleServerEvent.ts`, `src/app/hooks/gatewayRealtimeTransport.ts`, `src/app/lib/realtimeConnection.ts`, `src/app/lib/webrtcMicrophoneGate.ts`, `src/app/lib/realtimeResponseCoordinator.ts` |
-| Voice agent instructions and tool | `src/app/agentConfigs/zeitDocs.ts`, `src/app/agentConfigs/utility.ts` |
+| Voice agent instructions and tools | `src/app/agentConfigs/zeitDocs.ts`, `src/app/agentConfigs/utility.ts`, `src/app/lib/realtimeTools.ts` |
 | Model registry | `src/app/lib/models.ts`, `src/app/lib/voice-routes.ts` |
 | Retrieval | `src/app/lib/server/retrieval.ts`, `src/app/api/docs/search`, `src/app/lib/server/elasticsearch.ts` (one cached client for retrieval, dashboards and task results) |
 | Gateway client, error mapping, usage logging | `src/app/lib/server/gateway.ts` |
